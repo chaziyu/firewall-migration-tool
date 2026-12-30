@@ -26,6 +26,7 @@ interface ReportFiltersProps {
   activeSubtype: string
   onSelectSubtype: (id: string) => void
   isSingletonGrid: boolean
+  hideSingletonActions?: boolean
   unifiedInterfaces: boolean
   search: string
   onSearchChange: (value: string) => void
@@ -57,6 +58,7 @@ export function ReportFilters({
   activeSubtype,
   onSelectSubtype,
   isSingletonGrid,
+  hideSingletonActions = false,
   unifiedInterfaces,
   search,
   onSearchChange,
@@ -84,25 +86,31 @@ export function ReportFilters({
       activeId={activeSubtype} onChange={onSelectSubtype}
       tabs={subtypeTabs.map(sub => ({ id: sub.id, label: `${sub.label} (${sub.count.toLocaleString()})` }))} />
   ) : null
+  const singletonActions = isSingletonGrid ? (
+    <>
+      {scopes.length > 1 && (
+        <label className="report-scope-filter">Scope <select aria-label="Filter settings scope" value={effectiveScope} onChange={event => onScopeChange(event.target.value)}>
+          <option value="">All scopes</option>
+          {scopes.map(item => <option key={item} value={item}>{item}</option>)}
+        </select></label>
+      )}
+      <button type="button" className="secondary-button button-compact fw-csv-btn" disabled={!filteredRows.length}
+        title="Export settings for the selected scope to CSV" onClick={() => {
+          const rows = filteredRows.map(row => asRecord(safeValue(row)))
+          const keys = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(key => key !== 'Source section')
+          downloadCsvRows(keys, rows, reportExportName(data.source_evidence?.source_name, data.vendor, activeObjectSection, 'csv'),
+            key => tableColumnLabel(key, activeObjectSection, data.vendor), activeObjectSection)
+        }}>CSV</button>
+    </>
+  ) : null
+  const inlineSingletonActions = Boolean(isSingletonGrid && categories)
   return (
-    <ReportTableLayout controlsOnly categories={categories}>
-      {isSingletonGrid && scopes.length > 1 && (
-        <div className="report-toolbar">
-          <label>Scope <select aria-label="Filter settings scope" value={effectiveScope} onChange={event => onScopeChange(event.target.value)}>
-            <option value="">All scopes</option>
-            {scopes.map(item => <option key={item} value={item}>{item}</option>)}
-          </select></label>
+    <ReportTableLayout controlsOnly categories={categories} categoryActions={inlineSingletonActions && !hideSingletonActions ? singletonActions : undefined}>
+      {isSingletonGrid && !inlineSingletonActions && !hideSingletonActions && (
+        <div className="report-action-bar">
+          {singletonActions}
         </div>
       )}
-      {isSingletonGrid && <div className="report-toolbar">
-        <button type="button" className="secondary-button button-compact fw-csv-btn" disabled={!filteredRows.length}
-          title="Export settings for the selected scope to CSV" onClick={() => {
-            const rows = filteredRows.map(row => asRecord(safeValue(row)))
-            const keys = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(key => key !== 'Source section')
-            downloadCsvRows(keys, rows, reportExportName(data.source_evidence?.source_name, data.vendor, activeObjectSection, 'csv'),
-              key => tableColumnLabel(key, activeObjectSection, data.vendor), activeObjectSection)
-          }}>CSV</button>
-      </div>}
       {!isSingletonGrid && (
         <FilterToolbar
           query={search}

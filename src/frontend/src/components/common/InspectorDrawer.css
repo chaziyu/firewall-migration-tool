@@ -28,8 +28,8 @@
   z-index: 35;
   width: clamp(320px, 400px, 600px);
   max-width: calc(100vw - 36px);
-  height: calc(100dvh / var(--app-zoom, 1) - 2 * var(--space-3));
-  max-height: calc(100dvh / var(--app-zoom, 1) - 2 * var(--space-3));
+  height: calc(100dvh - 2 * var(--space-3));
+  max-height: calc(100dvh - 2 * var(--space-3));
   min-height: 0;
   overflow: hidden;
   background: var(--surface);
@@ -54,7 +54,7 @@
     inset: 0;
     width: 100%;
     max-width: 100%;
-    max-height: calc(100dvh / var(--app-zoom, 1));
+    max-height: 100dvh;
     margin: 0;
     border-radius: 0;
     overflow: hidden;
@@ -77,17 +77,6 @@
 
   .report-details.fw-inspector-drawer.report-details-mobile[open] {
     animation: fwDialogFadeIn var(--duration-base) var(--ease-out);
-  }
-  .report-details.fw-inspector-drawer[open][data-closing]:not(.report-details-mobile) {
-    animation: fwDrawerSlideIn var(--duration-base) var(--ease-standard) reverse both;
-    pointer-events: none;
-  }
-  .report-details.fw-inspector-drawer.report-details-mobile[open][data-closing] {
-    animation: fwDialogFadeIn var(--duration-base) var(--ease-standard) reverse both;
-    pointer-events: none;
-  }
-  .report-details-mobile[data-closing]::backdrop {
-    animation: fwContentFadeIn var(--duration-base) var(--ease-standard) reverse both;
   }
 }
 

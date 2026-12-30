@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type Ref } from 'react'
 import { Button } from '../common/Button'
 import { BrandMark } from './BrandMark'
 import type { SidebarWorkspaceMeta } from './Sidebar'
-import styles from './Sidebar.module.css'
+import styles from './PageHeader.module.css'
 
 export type WorkspaceTopbarActions = {
   canSearch: boolean

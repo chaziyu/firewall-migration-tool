@@ -11,7 +11,6 @@ from fwmigrate.vendors.checkpoint.collection_source import CheckPointCollectedSo
 from fwmigrate.vendors.checkpoint.gaia import is_gaia_confd_initial, sanitize_gaia_confd_text
 from fwmigrate.vendors.checkpoint.source_report import CheckPointSourceReporter
 from fwmigrate.web import create_app
-from fwmigrate.web_support.chat_service import detect_vendor_from_content
 
 _FAKE_SECRETS = (
     "FAKE_PW_HASH_XYZ",
@@ -133,7 +132,6 @@ def test_gaia_confd_detection_and_sanitization():
     assert is_gaia_confd_initial("set interface eth0 ipv4-address 192.0.2.1 mask-length 24\n") is False
     assert is_gaia_confd_initial("config system interface\n  edit port1\nend\n") is False
     assert is_gaia_confd_initial("<config><devices/></config>") is False
-    assert detect_vendor_from_content(SYNTHETIC_GAIA_INITIAL) == "checkpoint"
 
     sanitized = sanitize_gaia_confd_text(SYNTHETIC_GAIA_INITIAL)
     assert sanitized == CheckPointCollectedSourceSanitizer().sanitize(SYNTHETIC_GAIA_INITIAL)

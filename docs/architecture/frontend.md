@@ -11,7 +11,7 @@ The React/Vite frontend under `src/frontend/` is strictly presentation-only.
 
 ## Browser-local transport
 
-The experimental Pages target uses the same frontend, API client and Flask application. Its early bootstrap intercepts API fetches and dispatches them to a dedicated Python WASM worker; it does not forward them to a remote API server. Vite's relative base keeps navigation within the project subdirectory. Browser-specific readiness handling permits file selection during startup; actual processing waits for the worker. The Pages footer displays the build identifier instead of the desktop updater. Ask AI opens a compact informational dialog without making a chat API request; all AI API routes remain blocked in the browser adapter.
+The experimental Pages target uses the same frontend, API client and Flask application. Its early bootstrap intercepts API fetches and dispatches them to a dedicated Python WASM worker; it does not forward them to a remote API server. Vite's relative base keeps navigation within the project subdirectory. Browser-specific readiness handling permits file selection during startup; actual processing waits for the worker. The Pages footer displays the build identifier instead of the desktop updater.
 
 Only versioned static runtime assets are eligible for Service Worker caching. Conversion uses the same API contracts in the local worker and desktop Flask. Semantic validation remains in Python. The detailed runtime contract and restrictions are maintained in the [browser runtime guide](../../browser-runtime/README.md).
 
@@ -19,7 +19,7 @@ Only versioned static runtime assets are eligible for Service Worker caching. Co
 
 - AppLayout, Sidebar and PageHeader provide one application shell. Feature workspaces reuse the Explorer layout (navigation, filters, shared DataTable and inspector) or Flat Content layout (structured ContentSection blocks and tool/workflow templates).
 - Reuse shared templates in src/components/templates/ and primitives in src/components/common/. Keep CSS ownership in tokens, themes, primitives and component modules; feature CSS is reserved for domain-specific exceptions.
-- Large shared tables use fixed 35px rows and frame-batched virtualization; native prose/evidence tables retain natural height. Config Assistant Markdown tables use semantic HTML headers, theme tokens and a horizontally scrollable wrapper; model output remains escaped and no raw HTML is evaluated. Keep row geometry, sorting, filtering and scrolling immediate; use the shared motion policy only for non-table interactions.
+- Large shared tables use fixed 35px rows and frame-batched virtualization; native prose/evidence tables retain natural height. Keep row geometry, sorting, filtering and scrolling immediate; use the shared motion policy only for non-table interactions.
 - See the [frontend styling guide](../../src/frontend/STYLE_GUIDE.md) for current visual parameters, accessibility, layout exceptions and Browser/WebView2 verification.
 
 FortiGate EMS inventory counts only reportable connector entries. Command-free numeric slots remain in the extracted model and source inventory; explicit settings, unknown attributes and unset-only evidence are not silently hidden. Preview and Excel share backend classification; the existing empty-tab control exposes the zero-count EMS subsection. Configuration state does not imply live EMS registration.

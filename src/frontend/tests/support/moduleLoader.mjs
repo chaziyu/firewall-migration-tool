@@ -1,6 +1,6 @@
 // Test-only TS/TSX compilation. Keep the production Vite pipeline independent.
 import assert from 'node:assert/strict'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { transformSync } from 'esbuild'
@@ -69,7 +69,8 @@ export function loadLocalCjs(entry) {
     const req = (spec) => {
       assert.ok(spec.startsWith('.'), 'Unexpected non-local import: ' + spec)
       const base = path.resolve(path.dirname(norm), spec)
-      const target = [base, base + '.ts', base + '.tsx'].find(p => existsSync(p))
+      const target = [base, base + '.ts', base + '.tsx', path.join(base, 'index.ts'), path.join(base, 'index.tsx')]
+        .find(p => statSync(p, { throwIfNoEntry: false })?.isFile())
       if (!target) throw new Error('Cannot resolve ' + spec + ' from ' + norm)
       return load(target)
     }

@@ -1,4 +1,4 @@
-"""Tests for native Windows download helper, auto-updater endpoints, and AI chatbox API."""
+"""Tests for native Windows download helper and auto-updater endpoints."""
 
 from __future__ import annotations
 
@@ -6,12 +6,11 @@ import hashlib
 import io
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from fwmigrate.web import create_app
-from fwmigrate.web_support import chat_service, desktop_downloads, update_service
+from fwmigrate.web_support import desktop_downloads, update_service
 
 
 def test_unique_export_path_avoids_collisions(tmp_path: Path):
@@ -25,13 +24,14 @@ def test_unique_export_path_avoids_collisions(tmp_path: Path):
     assert third == tmp_path / "edge_report-2.xlsx"
 
 
-def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, monkeypatch):
-    public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
-    cloud_check = public_client.get("/api/update/check")
-    assert cloud_check.status_code == 200
-    assert cloud_check.get_json()["mode"] == "cloud"
-    assert cloud_check.get_json()["update_available"] is False
-    assert public_client.post("/api/update/install").status_code == 403
+def test_retired_update_endpoints_and_parse_release(tmp_path: Path, monkeypatch):
+    for mode in ("local", "public"):
+        app = create_app({"TESTING": True, "WEB_MODE": mode})
+        routes = {rule.rule for rule in app.url_map.iter_rules()}
+        assert "/api/update/check" not in routes
+        assert "/api/update/install" not in routes
+        assert "/api/update/prepare-shutdown" in routes
+        assert "/api/update/cancel-shutdown" in routes
 
     release_json = {
         "tag_name": "v9.9.9",
@@ -153,17 +153,9 @@ def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, 
     assert no_sums_info["can_auto_install"] is False
     assert no_sums_info["install_method"] is None
 
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
     monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: False)
-    monkeypatch.setattr(update_service, "is_local_git_checkout", lambda: True)
-    monkeypatch.setattr(
-        update_service.subprocess,
-        "run",
-        lambda *a, **kw: SimpleNamespace(returncode=0, stdout="Already up to date.\n", stderr=""),
-    )
-    res = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert res.status_code == 200
-    assert res.get_json()["method"] == "git_pull"
+    with pytest.raises(RuntimeError, match="only supported by the desktop executable"):
+        update_service.download_and_trigger_install()
 
 
 def test_update_shutdown_gate_blocks_and_resumes_loopback_api_work():
@@ -174,82 +166,16 @@ def test_update_shutdown_gate_blocks_and_resumes_loopback_api_work():
     assert prepared.status_code == 200
     assert prepared.get_json() == {"success": True, "drained": True}
 
-    blocked = client.get("/api/chat", base_url=base_url)
+    blocked = client.get("/api/vendors", base_url=base_url)
     assert blocked.status_code == 503
     assert blocked.get_json()["error_code"] == "server_shutting_down"
 
     resumed = client.post("/api/update/cancel-shutdown", base_url=base_url)
     assert resumed.status_code == 200
-    assert client.get("/api/chat", base_url=base_url).status_code == 200
+    assert client.get("/api/vendors", base_url=base_url).status_code == 200
 
 
-def test_chat_endpoints_key_isolation_summary_and_history(monkeypatch):
-    from fwmigrate.web_support import chat_providers
-
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_ENABLED", "1")
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "https://inference.example.invalid/api")
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_MODEL", "synthetic")
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "0")
-    public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
-    assert public_client.get("/api/chat").get_json()["key_status"]["configured"] is False
-    assert public_client.post("/api/chat/key", json={"api_key": "synthetic"}).status_code == 403
-
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
-    local = "http://127.0.0.1:5000"
-    assert local_client.get("/api/chat", base_url=local).get_json()["key_status"]["configured"] is False
-    set_res = local_client.post("/api/chat/key", base_url=local, json={"api_key": "synthetic-token"})
-    assert set_res.status_code == 200
-    assert set_res.get_json()["key_status"]["configured"] is True
-    assert set_res.get_json()["key_status"]["source"] == "session"
-
-    monkeypatch.setattr(chat_providers, "call_ctc", lambda **_kwargs: "**ALLOW** via `port1`.")
-    ask_res = local_client.post(
-        "/api/chat", base_url=local,
-        json={
-            "question": "Which policy matches?",
-            "vendor": "palo_alto",
-            "filename": "fortigate.conf",
-            "source_text": "config firewall policy\n  edit 1\n  next\nend\n",
-            "preview": {
-                "summary": {"hostname": "fg-branch", "objects": {"policies": 1}},
-                "sections": {"policies": [{"policy_id": 1, "srcintf": ["port1"], "action": "accept"}]},
-            },
-        },
-    )
-    assert ask_res.status_code == 200
-    data = ask_res.get_json()
-    assert data["ok"] is True
-    assert data["reply"] == "**ALLOW** via `port1`."
-    assert len(data["history"]) == 2
-    assert "Looks like fortigate" in (data["vendor_mismatch"] or "").replace("looks like fortigate", "Looks like fortigate")
-
-    del_res = local_client.delete("/api/chat", base_url=local)
-    assert del_res.status_code == 200
-    assert local_client.get("/api/chat", base_url=local).get_json()["history"] == []
-
-
-def test_chat_session_store_ttl_and_clear_all(monkeypatch):
-    assert chat_service.SESSION_TTL_SECONDS == 1800
-
-    now = [1000.0]
-    monkeypatch.setattr(chat_service.time, "time", lambda: now[0])
-
-    store = chat_service.ChatSessionStore(ttl_seconds=chat_service.SESSION_TTL_SECONDS)
-    sess, created = store.get_or_create(None)
-    assert created is True
-    assert store.get(sess.session_id) is sess
-
-    now[0] += chat_service.SESSION_TTL_SECONDS + 1
-    assert store.get(sess.session_id) is None
-
-    sess2, _ = store.get_or_create(None)
-    sess2.ctc_api_key = "synthetic-key"
-    store.clear_all()
-    assert store.get(sess2.session_id) is None
-
-
-def test_update_install_requires_checksums_and_sanitizes_unexpected_errors(monkeypatch):
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+def test_update_install_requires_checksums(monkeypatch):
     monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: True)
     monkeypatch.setattr(
         update_service,
@@ -273,20 +199,9 @@ def test_update_install_requires_checksums_and_sanitizes_unexpected_errors(monke
 
     monkeypatch.setattr(update_service, "_download_bytes", fake_download)
 
-    missing_sums = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert missing_sums.status_code == 400
-    assert "SHA256SUMS.txt" in missing_sums.get_json()["error"]
+    with pytest.raises(RuntimeError, match="SHA256SUMS.txt"):
+        update_service.download_and_trigger_install()
     assert download_calls == []
-
-    monkeypatch.setattr(
-        update_service,
-        "check_for_updates",
-        lambda **_kw: (_ for _ in ()).throw(OSError("C:\\secret\\internal\\path")),
-    )
-    unexpected = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert unexpected.status_code == 500
-    assert unexpected.get_json()["error"] == "Update installation failed."
-    assert "secret" not in unexpected.get_json()["error"]
 
 
 def test_installer_update_restarts_native_launcher(tmp_path, monkeypatch):
@@ -384,10 +299,7 @@ def test_native_installer_update_stages_and_safely_resumes_after_reopen(tmp_path
         record["target_version"] = "9.9.8"
         (attempt / "handoff.json").write_text(json.dumps(record), encoding="utf-8")
 
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
-    retry = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert retry.status_code == 200
-    resumed = retry.get_json()
+    resumed = update_service.download_and_trigger_install()
     assert resumed["staged"] is True
     assert (resumed["attempt_id"] == result["attempt_id"]) == (staged_change is None)
     assert len(downloads) == (1 if staged_change is None else 2)

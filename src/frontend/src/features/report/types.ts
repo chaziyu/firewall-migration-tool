@@ -58,7 +58,7 @@ const DEFERRED_SECTIONS_BY_VENDOR: Record<string, ReadonlySet<string>> = {
     'profile_groups', 'ips_sensors', 'antivirus_profiles', 'webfilter_profiles', 'dnsfilter_profiles', 'application_lists', 'ssl_ssh_profiles', 'file_filter_profiles', 'emailfilter_profiles', 'voip_profiles', 'waf_profiles', 'dlp_profiles', 'proxy_policies']),
   palo_alto: new Set(['addresses', 'source_inventory', 'policies', 'unresolved_references', 'certificates',
     'security_profile_groups', 'vulnerability_profiles', 'antivirus_profiles', 'anti_spyware_profiles', 'url_filtering_profiles', 'wildfire_profiles', 'file_blocking_profiles', 'data_filtering_profiles', 'dos_protection_profiles', 'decryption_profiles', 'default_security_rules', 'decryption_rules', 'dos_rules']),
-  cisco_asa: new Set(['addresses', 'source_inventory', 'policies']),
+  cisco_asa: new Set(['addresses', 'source_inventory', 'policies', 'extraction_coverage']),
   cisco_ftd: new Set(['addresses', 'address_groups', 'policies', 'source_inventory', 'extraction_coverage', 'unresolved_references', 'generated_objects', 'inspection_policies',
     'security_intelligence', 'url_objects', 'archived_vpn_evidence', 'archived_ha_evidence',
     'archived_interface_evidence', 'archived_acl_evidence', 'archived_object_evidence', 'archived_platform_evidence', 'system_settings', 'fmc_coverage',

@@ -10,42 +10,42 @@
   padding: var(--space-3) var(--space-4);
   background: var(--surface);
   color: var(--text-main);
-  border: 1px solid var(--line-strong);
-  border-left-width: 4px;
+  border: var(--border-width) solid var(--line-strong);
+  border-left-width: var(--space-1);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-popover);
   font-family: var(--font-ui);
   font-size: var(--font-size-small);
-  line-height: 1.45;
+  line-height: var(--line-height-small);
 }
 
 .success {
-  border-left-color: var(--success);
+  border-left-color: var(--fw-allow);
 }
 
 .info {
-  border-left-color: var(--color-primary);
+  border-left-color: var(--fw-info);
 }
 
 .danger {
-  border-left-color: var(--danger);
+  border-left-color: var(--fw-deny);
 }
 
 .dot {
-  width: 8px;
-  height: 8px;
-  margin-top: 5px;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-top: 6px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: var(--success);
+  background: var(--fw-allow);
 }
 
 .info .dot {
-  background: var(--color-primary);
+  background: var(--fw-info);
 }
 
 .danger .dot {
-  background: var(--danger);
+  background: var(--fw-deny);
 }
 
 .message {
@@ -56,15 +56,16 @@
 
 .close {
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  margin: -2px -4px -2px 0;
+  inline-size: var(--control-height-compact);
+  min-inline-size: var(--control-height-compact);
+  block-size: var(--control-height-compact);
+  margin: -6px -8px -6px 0;
   padding: 0;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: 16px;
+  font-size: var(--font-size-section);
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
@@ -77,10 +78,17 @@
   color: var(--text-heading);
 }
 
+@media (pointer: coarse) {
+  .close {
+    inline-size: var(--touch-target-size);
+    min-inline-size: var(--touch-target-size);
+    block-size: var(--touch-target-size);
+    margin: -12px -12px -12px 0;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .toast { animation: toastSlideIn var(--duration-base) var(--ease-out); }
-  .toast.closing { animation: toastSlideIn var(--duration-base) var(--ease-standard) reverse both; }
-
 }
 
 @keyframes toastSlideIn {

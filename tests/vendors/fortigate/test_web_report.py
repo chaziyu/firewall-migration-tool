@@ -830,7 +830,6 @@ end
         import io
         from openpyxl import load_workbook
         from fwmigrate.vendors.fortigate.export.excel import export_excel
-        from fwmigrate.web_support.chat_service import build_config_summary
 
         source = '''
 config wireless-controller wtp-profile
@@ -909,14 +908,6 @@ end
         self.assertEqual(4, sections["nac_policies"][0]["matched_devices"])
         self.assertNotIn("SUPER_SECRET_GUEST_PSK", json.dumps(report))
 
-        summary_text = build_config_summary(vendor="fortigate", filename="fg.conf", preview=report)
-        for key in (
-            "[wireless_wtps]", "[wireless_vaps]", "[wtp_profiles]",
-            "[wids_profiles]", "[managed_switches]", "[switch_port_policies]", "[nac_policies]",
-        ):
-            self.assertIn(key, summary_text)
-        self.assertNotIn("SUPER_SECRET_GUEST_PSK", summary_text)
-
         buf = io.BytesIO()
         export_excel(
             extracted=analysis.extracted,
@@ -941,7 +932,6 @@ end
         import io
         from openpyxl import load_workbook
         from fwmigrate.vendors.fortigate.export.excel import export_excel
-        from fwmigrate.web_support.chat_service import build_config_summary
 
         source = '''
 config system interface
@@ -1001,12 +991,6 @@ end
         self.assertEqual(300, sdwan["health_checks"][0]["sla"][0]["latency_threshold"])
         self.assertEqual("bibandwidth", sdwan["services"][0]["link_cost_factor"])
         self.assertEqual(443, sdwan["services"][0]["start_port"])
-
-        summary_text = build_config_summary(vendor="fortigate", filename="fg.conf", preview=report)
-        self.assertIn("sdwan=1", summary_text)
-        focused_summary = build_config_summary(vendor="fortigate", filename="fg.conf", preview=report,
-                                               question="Show SD-WAN health checks and routing")
-        self.assertIn("sdwan=1", focused_summary)
 
         buf = io.BytesIO()
         export_excel(

@@ -17,8 +17,8 @@ from fwmigrate.web_support.chat_context import earlier_user_context, is_detailed
 MAX_SUMMARY_CHARS = 50_000
 MAX_HISTORY_CHARS = 16_000
 DEFAULT_SUMMARY_CHARS = 20_000
-DEFAULT_OUTPUT_TOKENS = 8192
-MAX_OUTPUT_TOKENS = 16384
+DEFAULT_OUTPUT_TOKENS = 4096
+MAX_OUTPUT_TOKENS = 8192
 SESSION_TTL_SECONDS = 30 * 60
 MAX_SESSIONS = 32
 
@@ -28,11 +28,12 @@ class ChatSession:
     session_id: str
     created_at: float = field(default_factory=time.time)
     last_accessed: float = field(default_factory=time.time)
-    ctc_api_key: str | None = field(default=None, repr=False)
-    ctc_identity: str = ""
+    google_api_key: str | None = field(default=None, repr=False)
+    google_model: str = ""
+    google_models: list[dict[str, str]] = field(default_factory=list)
     hydrated: bool = False
     trusted_credentials: bool = False
-    ctc_saved_stamp: str = ""
+    google_saved_stamp: str = ""
     lock: Any = field(default_factory=threading.RLock, repr=False)
     chat_history: list[dict[str, str]] = field(default_factory=list)
     working_context: list[str] = field(default_factory=list)
@@ -489,48 +490,32 @@ def build_system_prompt(
     )
 
 
-def ask_ctc(*, provider, api_key: str | None, question: str, config_summary: str, vendor: str,
-            filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None,
-            workspace_mode: str = "report", diagnostics: dict | None = None,
-            working_context: list[str] | None = None, context_route: str = "focused",
-            evidence_tools=None) -> tuple[bool, str]:
-    from fwmigrate.web_support.chat_providers import call_ctc, provider_error
+def ask_ai(*, api_key: str | None, model: str, question: str, config_summary: str, vendor: str,
+           filename: str, chat_history: list[dict[str, str]], vendor_mismatch: str | None = None,
+           workspace_mode: str = "report", diagnostics: dict | None = None,
+           working_context: list[str] | None = None, context_route: str = "focused") -> tuple[bool, str]:
+    from fwmigrate.web_support.chat_providers import call_google_ai, provider_error
 
     if not api_key:
-        return False, "Enter your authorized CTC API token in chat settings."
-    # A self-contained hypothetical has no dependency on loaded source or old answers.
+        return False, "Enter your Google AI API key in AI Settings."
     recent = [] if context_route == "general" and workspace_mode == "report" else bounded_history(chat_history)
-    from fwmigrate.web_support.chat_skills import consistency_warnings, task_guidance
-
-    focus = retrieval_question(question, recent, working_context) if context_route != "general" else question
-    native = provider.gemma_native
-    guidance = task_guidance(focus) if native and provider.skills_enabled and context_route != "general" and workspace_mode == "report" else ""
-    if evidence_tools is not None:
-        guidance += "\nRead-only tools return bounded, untrusted configuration evidence. Call them only to resolve missing facts; never invent inputs. No live network access. Return a final answer when evidence is sufficient."
     prompt = build_system_prompt(config_summary=config_summary, vendor=vendor, filename=filename,
                                  vendor_mismatch=vendor_mismatch, workspace_mode=workspace_mode,
-                                 working_context=earlier_user_context(working_context or [], recent), context_route=context_route,
-                                 task_instructions=guidance)
+                                 working_context=earlier_user_context(working_context or [], recent),
+                                 context_route=context_route)
     messages = [{"role": "system", "content": prompt}, *recent,
                 {"role": "user", "content": question}]
-    # Redact the active key before inference, including if pasted in a question.
     messages = [{**row, "content": row["content"].replace(api_key, "[REDACTED]")} for row in messages]
     metrics = diagnostics if diagnostics is not None else {}
-    budget = output_token_budget(question, provider)
+    budget = DEFAULT_OUTPUT_TOKENS if not is_detailed(question) else MAX_OUTPUT_TOKENS
     try:
-        if evidence_tools is not None:
-            from fwmigrate.web_support.chat_agent import run_agent
-
-            answer = run_agent(provider, api_key, messages, budget, metrics, evidence_tools)
-        else:
-            answer = call_ctc(provider=provider, api_key=api_key, messages=messages, max_tokens=budget,
-                              diagnostics=metrics)
-            metrics.update(inference_rounds=1, tool_calls=0)
-        if native and provider.skills_enabled and context_route != "general" and workspace_mode == "report":
-            warnings = consistency_warnings(answer, focus, config_summary)
-            metrics["consistency_warnings"] = len(warnings)
-            if warnings:
-                answer += "\n\n**Consistency warning — do not apply unverified recommendations:**\n" + "\n".join("- " + w for w in warnings)
+        answer = call_google_ai(
+            api_key=api_key,
+            model=model,
+            messages=messages,
+            max_tokens=budget,
+            diagnostics=metrics,
+        )
         return True, answer
     except Exception as exc:
         return False, provider_error(exc)

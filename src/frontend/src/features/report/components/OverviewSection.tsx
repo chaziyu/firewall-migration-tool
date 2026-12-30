@@ -134,7 +134,7 @@ export function OverviewSection({
   }
 
   function renderOverviewMetric(item: OverviewMetric) {
-    const className = `ui-kv-item fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
+    const className = `fw-summary-tile${item.tone ? ` is-${item.tone}` : ''}${item.section ? '' : ' is-static'}`
     const content = (
       <>
         <span className="fw-summary-tile-top">
@@ -220,15 +220,15 @@ export function OverviewSection({
           </div>
         </section>
 
-        <section aria-label="Configuration assessment status" className="ui-kv-grid ui-kv-grid-bordered fw-overview-status">
-          <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment && !exposure}
+        <section aria-label="Configuration assessment status" className="fw-overview-status">
+          <button type="button" className="fw-summary-tile" disabled={!supportsAssessment && !exposure}
             onClick={() => document.getElementById('overview-public-exposure')?.scrollIntoView({ block: 'nearest' })}>
             <span className="fw-summary-tile-label">Management exposure</span>
             <strong className={`fw-assessment-value${exposure?.some(item => item.severity === 'critical') ? ' is-danger' : exposure?.length ? ' is-warning' : ''}`}>
               {exposureUnknown ? 'Not reported' : exposure !== null ? exposure.length.toLocaleString() : overviewLoading ? 'Checking…' : overviewError ? 'Unavailable' : 'Not assessed'}
             </strong>
           </button>
-          <button type="button" className="ui-kv-item fw-summary-tile" disabled={!supportsAssessment}
+          <button type="button" className="fw-summary-tile" disabled={!supportsAssessment}
             onClick={() => changeSection('Security Audit')}>
             <span className="fw-summary-tile-label">Audit findings (High / Medium)</span>
             <strong className={`fw-assessment-value${auditData?.quick_audit.high_count ? ' is-danger' : auditFindings ? ' is-warning' : ''}`}>
@@ -237,7 +237,7 @@ export function OverviewSection({
             {auditData && (auditData.certificate_summary.expired > 0 || auditData.certificate_summary.expiring_soon > 0) &&
               <span className="fw-overview-detail">{auditData.certificate_summary.expired} expired · {auditData.certificate_summary.expiring_soon} expiring certificates</span>}
           </button>
-          <button type="button" className="ui-kv-item fw-summary-tile"
+          <button type="button" className="fw-summary-tile"
             onClick={() => { changeSection('Diagnostics & Coverage'); setSourceSection('config_warnings', 'Diagnostics & Coverage') }}>
             <span className="fw-summary-tile-label">Config warnings / errors</span>
             <strong className={`fw-assessment-value${errorCount ? ' is-danger' : warningTotal ? ' is-warning' : ''}`}>{warningTotal.toLocaleString()}</strong>
@@ -304,7 +304,7 @@ export function OverviewSection({
               </span>
             )}
           </div>
-          <div className="ui-kv-grid ui-kv-grid-bordered fw-summary-strip" role="region" aria-labelledby="configuration-summary-title">
+          <div className="fw-summary-strip" role="region" aria-labelledby="configuration-summary-title">
             {overviewMetrics.map(renderOverviewMetric)}
           </div>
         </section>

@@ -4,14 +4,14 @@ const STORAGE_KEY = 'fwmigrate-user-preferences'
 const VENDORS = new Set(['fortigate', 'palo_alto', 'juniper_srx', 'cisco_asa', 'cisco_ftd', 'checkpoint'])
 const IDENTIFIER = /^[A-Za-z0-9 _-]{1,128}$/
 const TABLE_ID = /^(fortigate|palo_alto|juniper_srx|cisco_asa|cisco_ftd|checkpoint):[a-z0-9_-]{1,128}$/
-const HEX_COLOR = /^#[\da-f]{6}$/i
 
 export function validatePreferences(value: unknown): UserPreferences {
   const result: UserPreferences = { schema_version: 1, excel_profiles: {}, report_columns: {} }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result
   const source = value as Record<string, unknown>
   if (source.theme === 'light' || source.theme === 'dark') result.theme = source.theme
-  if (typeof source.theme_color === 'string' && HEX_COLOR.test(source.theme_color)) result.theme_color = source.theme_color.toLowerCase()
+  if (typeof source.zoom === 'number' && Number.isInteger(source.zoom)
+    && source.zoom >= 70 && source.zoom <= 150 && source.zoom % 10 === 0) result.zoom = source.zoom
   if (source.excel_profiles && typeof source.excel_profiles === 'object' && !Array.isArray(source.excel_profiles)) {
     for (const [vendor, profile] of Object.entries(source.excel_profiles)) {
       if (VENDORS.has(vendor) && (profile === 'fast' || profile === 'full')) result.excel_profiles[vendor] = profile
@@ -40,10 +40,8 @@ export function loadBrowserPreferences(): UserPreferences {
   // Preserve the appearance settings used by earlier browser releases.
   try {
     if (prefs.theme === undefined) prefs.theme = localStorage.getItem('fwmigrate-theme') === 'dark' ? 'dark' : 'light'
-    if (prefs.theme_color === undefined) {
-      const legacyColor = localStorage.getItem('fwmigrate-color')
-      if (legacyColor && HEX_COLOR.test(legacyColor)) prefs.theme_color = legacyColor.toLowerCase()
-    }
+    localStorage.removeItem('fwmigrate-color')
+    localStorage.removeItem('fwmigrate-zoom')
   } catch { /* Browser storage may be disabled. */ }
   return prefs
 }
@@ -52,8 +50,7 @@ export function saveBrowserPreferences(preferences: UserPreferences): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences))
   if (preferences.theme) localStorage.setItem('fwmigrate-theme', preferences.theme)
   else localStorage.removeItem('fwmigrate-theme')
-  if (preferences.theme_color) localStorage.setItem('fwmigrate-color', preferences.theme_color)
-  else localStorage.removeItem('fwmigrate-color')
+  localStorage.removeItem('fwmigrate-color')
 }
 
 export function applyBrowserPatch(current: UserPreferences, patch: PreferencePatch): UserPreferences {
@@ -71,7 +68,7 @@ export function resetBrowserPreference(current: UserPreferences, key: string): U
     excel_profiles: { ...current.excel_profiles },
     report_columns: { ...current.report_columns },
   }
-  if (key === 'theme' || key === 'theme_color') delete next[key]
+  if (key === 'theme' || key === 'zoom') delete next[key]
   else {
     const separator = key.indexOf(':')
     const group = key.slice(0, separator)

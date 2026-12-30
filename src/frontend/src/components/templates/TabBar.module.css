@@ -47,7 +47,7 @@
 }
 
 .tab:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -119,7 +119,7 @@
 .segment svg { width: 16px; height: 16px; flex: none; }
 .segment[aria-pressed='true'] { background: var(--color-primary-subtle); color: var(--color-primary); font-weight: 600; box-shadow: inset 0 0 0 1px var(--color-primary); }
 .segment:hover:not([aria-pressed='true']):not(:disabled) { background: var(--surface-hover); }
-.segment:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.segment:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: -2px; }
 .segment:disabled { opacity: .5; cursor: not-allowed; }
 @media (pointer: coarse) { .segment { min-height: 48px; } }
 @media (forced-colors: active) { .segment[aria-pressed='true'] { outline: 2px solid Highlight; outline-offset: -2px; } }

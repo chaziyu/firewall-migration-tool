@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styles from './DataTable.module.css'
 import { useVirtualRows } from './useVirtualRows'
 
-// Minimum row height; the virtualizer measures expanded rows.
-const ROW_HEIGHT = 35
+// Pre-mount fallback estimate; CSS --table-row-height and measured rows own actual height.
+const DEFAULT_ROW_HEIGHT_FALLBACK = 32
 const DEFAULT_VIRTUAL_OVERSCAN = 8
 const DEFAULT_VIRTUAL_THRESHOLD = 50
 
@@ -69,10 +69,8 @@ export function DataTable<T>({
   layout?: 'fill' | 'flow'
   flowPageSize?: number
 }) {
-  const [fallbackFlow, setFallbackFlow] = useState(false)
   const [pageState, setPageState] = useState({ key: resetKey, count: rows.length, page: 0 })
   const flow = layout === 'flow'
-  const scrollFallback = layout === 'fill' && fallbackFlow
   const pageSize = Math.max(1, Math.floor(flowPageSize))
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
   const currentPage = Object.is(pageState.key, resetKey) && pageState.count === rows.length ? Math.min(pageState.page, pageCount - 1) : 0
@@ -113,25 +111,13 @@ export function DataTable<T>({
 
   const { wrapRef, onScroll, virtualize: virtualized, startIndex: virtualStart, visibleRows: virtualRows, topSpacerHeight, bottomSpacerHeight } = useVirtualRows(
     rows,
-    ROW_HEIGHT,
+    DEFAULT_ROW_HEIGHT_FALLBACK,
     virtualThreshold,
     virtualOverscan,
     resetKey,
     layout === 'fill' ? columns.map((column, index) => column.key + ':' + (colWidths[index] ?? '')).join('|') : undefined,
   )
 
-  const hasRows = rows.length > 0
-  useEffect(() => {
-    if (layout !== 'fill' || !hasRows || typeof MutationObserver === 'undefined') return
-    const main = wrapRef.current?.closest<HTMLElement>('.app-content')
-    if (!main) return
-    const sync = () => setFallbackFlow(main.dataset.workspaceLayout !== 'fit')
-    // The shell may finish allocating space after this effect has mounted.
-    const frame = requestAnimationFrame(sync)
-    const observer = new MutationObserver(sync)
-    observer.observe(main, { attributes: true, attributeFilter: ['data-workspace-layout'] })
-    return () => { cancelAnimationFrame(frame); observer.disconnect() }
-  }, [layout, hasRows, wrapRef])
   // Primary inventories always use the same virtualized scroll window.
   const virtualize = !flow && virtualized
   const startIndex = flow ? currentPage * pageSize : virtualStart
@@ -205,7 +191,7 @@ export function DataTable<T>({
       ref={wrapRef}
       data-shared-table="true"
       data-workspace-viewport={layout === 'fill' ? 'fill' : undefined}
-      data-table-layout={flow ? 'flow' : scrollFallback ? 'scroll' : 'fill'}
+      data-table-layout={flow ? 'flow' : 'fill'}
       data-virtualized={virtualize ? "true" : undefined}
       className={[styles.wrap, wrapClassName].filter(Boolean).join(' ')}
       role="region"
@@ -216,7 +202,7 @@ export function DataTable<T>({
       <table
         data-shared-table="true"
         className={[styles.table, tableClassName].filter(Boolean).join(' ')}
-        style={{ ...tableStyle, '--data-row-height': `${ROW_HEIGHT}px` } as React.CSSProperties}
+        style={tableStyle}
         aria-rowcount={rows.length + 1}
       >
         <colgroup>

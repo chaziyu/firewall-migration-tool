@@ -322,7 +322,7 @@ export function TsfEvidencePanel({
                   <Button
                     type="button"
                     variant="secondary"
-                    className="button-compact"
+                    size="compact"
                     disabled={!result.events.length}
                     onClick={() => downloadCsvRows(['Timestamp', 'Level hint', 'Level source', 'File', 'Line', 'Text', 'Context'], result.events, 'events.csv')}
                   >

@@ -36,7 +36,7 @@ TypeScript 7 provides project type checking, Oxlint provides native TypeScript a
 
 ### Browser-runtime verification
 
-Follow the [browser runtime guide](../../browser-runtime/README.md) and use synthetic data only. The static web build gate exercises FortiGate preview, Excel export, automatic conversion, optional mapping overrides and native PAN-OS download using 12,000 synthetic address objects in Chromium. Browser tests verify that chat API routes return 403 and Ask AI displays only desktop/local hosting instructions without credential controls. Validate actual results in workflow logs, not merely a queued run or successful packaging. Safari on physical iPhone/iPad is tested manually; the Chromium fixture does not establish iOS memory stability or complete vendor-pair or production-configuration coverage. Keep frontend regression and documentation checks separate from deployment success.
+Follow the [browser runtime guide](../../browser-runtime/README.md) and use synthetic data only. The static web build gate exercises FortiGate preview, Excel export, automatic conversion, optional mapping overrides and native PAN-OS download using 12,000 synthetic address objects in Chromium. Validate actual results in workflow logs, not merely a queued run or successful packaging. Safari on physical iPhone/iPad is tested manually; the Chromium fixture does not establish iOS memory stability or complete vendor-pair or production-configuration coverage. Keep frontend regression and documentation checks separate from deployment success.
 
 ## Baselines and benchmarks
 

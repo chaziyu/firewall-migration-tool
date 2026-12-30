@@ -54,23 +54,35 @@ export function useVirtualRows<T>(
   const pendingAnchor = useRef<{ index: number; within: number } | null>(null)
   const count = rows.length
   const virtualize = count > threshold
-  const offsets = virtualize && measuredState.count === count && measuredState.rowHeight === rowHeight && measuredState.virtualize
+  const [resolvedRowHeight, setResolvedRowHeight] = useState(rowHeight)
+  const effectiveRowHeight = resolvedRowHeight > 0 ? resolvedRowHeight : rowHeight
+  const offsets = virtualize && measuredState.count === count && measuredState.rowHeight === effectiveRowHeight && measuredState.virtualize
     ? measuredState.offsets
     : null
   const syncOffsets = useCallback(() => {
     setMeasuredState({
       count,
-      rowHeight,
+      rowHeight: effectiveRowHeight,
       virtualize,
-      offsets: buildOffsets(measurements.current, count, rowHeight, virtualize),
+      offsets: buildOffsets(measurements.current, count, effectiveRowHeight, virtualize),
     })
-  }, [count, rowHeight, virtualize])
-  const [range, setRange] = useState(() => visibleRange(count, rowHeight, threshold, overscan, 0, DEFAULT_VIRTUAL_VIEWPORT_HEIGHT))
+  }, [count, effectiveRowHeight, virtualize])
+  const [range, setRange] = useState(() => visibleRange(count, effectiveRowHeight, threshold, overscan, 0, DEFAULT_VIRTUAL_VIEWPORT_HEIGHT))
 
   const updateRange = useCallback((top: number, height: number) => {
-    const next = visibleRange(count, rowHeight, threshold, overscan, top, height > 0 ? height : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT, offsets)
+    const next = visibleRange(count, effectiveRowHeight, threshold, overscan, top, height > 0 ? height : DEFAULT_VIRTUAL_VIEWPORT_HEIGHT, offsets)
     setRange(current => current.startIndex === next.startIndex && current.endIndex === next.endIndex ? current : next)
-  }, [count, rowHeight, threshold, overscan, offsets])
+  }, [count, effectiveRowHeight, threshold, overscan, offsets])
+
+  useEffect(() => {
+    const element = wrapRef.current
+    if (!element || typeof getComputedStyle !== 'function') return
+    const cssVal = getComputedStyle(element).getPropertyValue('--data-row-height').trim()
+    const parsed = Number.parseFloat(cssVal)
+    if (Number.isFinite(parsed) && parsed > 0 && Math.abs(parsed - effectiveRowHeight) >= 0.5) {
+      setResolvedRowHeight(parsed)
+    }
+  }, [effectiveRowHeight, wrapRef])
 
   useEffect(() => {
     const element = wrapRef.current
@@ -84,8 +96,8 @@ export function useVirtualRows<T>(
     const resettingMeasurements = (changed || geometryChanged) && measurements.current.size > 0
     if (resettingMeasurements) {
       if (!changed && element) {
-        const index = rowAt(offsets, rowHeight, count, element.scrollTop)
-        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * rowHeight) }
+        const index = rowAt(offsets, effectiveRowHeight, count, element.scrollTop)
+        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * effectiveRowHeight) }
       }
       measurements.current.clear()
       syncOffsets()
@@ -100,7 +112,7 @@ export function useVirtualRows<T>(
       else if (!resettingMeasurements && pendingAnchor.current) {
         const { index, within } = pendingAnchor.current
         pendingAnchor.current = null
-        element.scrollTop = (offsets?.[index] ?? index * rowHeight) + within
+        element.scrollTop = (offsets?.[index] ?? index * effectiveRowHeight) + within
       }
       if (element.clientHeight > 0) viewportHeight.current = element.clientHeight
     }
@@ -118,7 +130,7 @@ export function useVirtualRows<T>(
       if (frame.current !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame.current)
       frame.current = null
     }
-  }, [rows, resetKey, layoutKey, updateRange, offsets, rowHeight, count, syncOffsets])
+  }, [rows, resetKey, layoutKey, updateRange, offsets, effectiveRowHeight, count, syncOffsets])
 
   const hasRows = count > 0
   useEffect(() => {
@@ -129,8 +141,8 @@ export function useVirtualRows<T>(
       if (element.clientHeight <= 0) return
       viewportHeight.current = element.clientHeight
       if (layoutKey !== undefined && lastWidth.current && lastWidth.current !== element.clientWidth && measurements.current.size) {
-        const index = rowAt(offsets, rowHeight, count, element.scrollTop)
-        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * rowHeight) }
+        const index = rowAt(offsets, effectiveRowHeight, count, element.scrollTop)
+        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * effectiveRowHeight) }
         measurements.current.clear()
         syncOffsets()
       }
@@ -139,7 +151,7 @@ export function useVirtualRows<T>(
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [hasRows, updateRange, layoutKey, offsets, rowHeight, count, syncOffsets])
+  }, [hasRows, updateRange, layoutKey, offsets, effectiveRowHeight, count, syncOffsets])
 
   function onScroll(event: React.UIEvent<HTMLDivElement>) {
     if (!virtualize || frame.current !== null) return
@@ -159,7 +171,7 @@ export function useVirtualRows<T>(
   const endIndex = virtualize ? Math.min(count, Math.max(startIndex + 1, range.endIndex)) : count
   const visibleRows = useMemo(() => virtualize ? rows.slice(startIndex, endIndex) : rows, [rows, virtualize, startIndex, endIndex])
 
-  // One observer for the mounted window only. Unknown rows retain the 35px
+  // One observer for the mounted window only. Unknown rows retain the CSS row-height
   // estimate; measured rows supply exact spacers, including fractional zoom.
   useEffect(() => {
     const element = wrapRef.current
@@ -173,22 +185,22 @@ export function useVirtualRows<T>(
         if (!Number.isInteger(index) || index < 0 || index >= count) continue
         const height = node.getBoundingClientRect().height
         if (!Number.isFinite(height) || height <= 0) continue
-        const previous = measurements.current.get(index) ?? rowHeight
+        const previous = measurements.current.get(index) ?? effectiveRowHeight
         if (Math.abs(previous - height) < 0.1) continue
-        if (Math.abs(height - rowHeight) < 0.1) measurements.current.delete(index)
+        if (Math.abs(height - effectiveRowHeight) < 0.1) measurements.current.delete(index)
         else measurements.current.set(index, height)
         changed = true
       }
       if (changed) {
         // Preserve the viewport's leading row when heights above it change.
-        const index = rowAt(offsets, rowHeight, count, element.scrollTop)
-        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * rowHeight) }
+        const index = rowAt(offsets, effectiveRowHeight, count, element.scrollTop)
+        pendingAnchor.current = { index, within: element.scrollTop - (offsets?.[index] ?? index * effectiveRowHeight) }
         syncOffsets()
       }
     })
     element.querySelectorAll<HTMLElement>('tr[data-virtual-row]').forEach(node => observer.observe(node))
     return () => observer.disconnect()
-  }, [rows, startIndex, endIndex, virtualize, layoutKey, offsets, count, rowHeight, syncOffsets])
+  }, [rows, startIndex, endIndex, virtualize, layoutKey, offsets, count, effectiveRowHeight, syncOffsets])
 
   return {
     wrapRef,
@@ -196,7 +208,7 @@ export function useVirtualRows<T>(
     virtualize,
     startIndex,
     visibleRows,
-    topSpacerHeight: offsets?.[startIndex] ?? startIndex * rowHeight,
-    bottomSpacerHeight: offsets ? offsets[count] - offsets[endIndex] : (count - endIndex) * rowHeight,
+    topSpacerHeight: offsets?.[startIndex] ?? startIndex * effectiveRowHeight,
+    bottomSpacerHeight: offsets ? offsets[count] - offsets[endIndex] : (count - endIndex) * effectiveRowHeight,
   }
 }

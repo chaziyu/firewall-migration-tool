@@ -142,7 +142,7 @@ def dispatch(metadata, body, mounted=None, progress=None):
     route = parsed.path.rstrip("/")
     # Only offline operations are supported; TSF runs inline in the worker.
     # Snapshot import is offline and intentionally retained.
-    if (route.startswith(("/api/chat", "/api/update"))
+    if (route.startswith("/api/update")
             or route in {"/api/source/exposure-probe", "/api/collection/test",
                          "/api/collection/discover", "/api/collection/collect"}):
         return reply(403, {"success": False, "ok": False,

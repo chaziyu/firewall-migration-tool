@@ -8,7 +8,7 @@ import {
 } from 'react'
 import { apiFetch } from '../api/client'
 import runtimeDefaults from '../platform/runtimeDefaults.json'
-import { markStartupMilestone } from '../utils/startupTelemetry.js'
+import { markStartupMilestone } from '../platform/desktop/startupTelemetry.ts'
 import { notifyDesktopBackendReady, subscribeToDesktopReset } from '../platform/desktop/lifecycle'
 import {
   getCapabilityRetryDelay,
@@ -23,11 +23,6 @@ import { clearWorkspace, workspaceExpired } from '../storage/workspaceStore'
 import { resetWorkspaceChat } from '../features/chat/chatApi'
 import { preferences, updatePreferences } from '../storage/preferencesStore'
 import { useUserPreferences } from '../storage/useUserPreferences'
-import {
-  buildColorTheme,
-  CUSTOM_COLOR_PROPERTIES,
-  normalizeHex,
-} from '../styles/themeColor'
 import {
   WorkspaceContext,
   type SidebarSlot,
@@ -167,13 +162,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (colorScheme) colorScheme.content = theme
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     if (themeColor) themeColor.content = theme === 'dark' ? '#0f172a' : '#ffffff'
-    const savedHex = normalizeHex(userPreferences.theme_color)
-    const properties = savedHex ? buildColorTheme(savedHex, theme) : null
-    for (const property of CUSTOM_COLOR_PROPERTIES) {
-      if (properties) root.style.setProperty(property, properties[property])
-      else root.style.removeProperty(property)
-    }
-  }, [theme, userPreferences.theme_color])
+  }, [theme])
 
   const resettingRef = useRef(false)
   const newWorkspace = useCallback(async () => {

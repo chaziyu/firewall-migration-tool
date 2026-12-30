@@ -62,4 +62,4 @@ Bind your internal TLS certificate to the site in IIS Manager before opening it 
 - Customer firewall configurations are processed strictly in browser memory inside the tab-local Web Worker.
 - `0 bytes` of configuration content or generated reports are transmitted to IIS.
 - `Reset Workspace` terminates and recreates the Web Worker to reclaim WebAssembly linear memory.
-- Live device collection, active exposure probing, Ask AI, desktop updates, and TSF indexing are disabled/blocked in the static web runtime.
+- Live device collection, active exposure probing, desktop updates, and TSF indexing are disabled/blocked in the static web runtime.

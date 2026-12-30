@@ -1,6 +1,7 @@
 """Loopback-only experimental FMC TAR intake and selected-revision reporting."""
 from __future__ import annotations
 
+import atexit
 from functools import wraps
 import logging
 
@@ -33,6 +34,7 @@ def register_fmc_backup_routes(app):
         operations = BackupOperations()
         workspace = BackupWorkspace(threaded_expiry=not browser)
         app.extensions["fmc_backup_workspace"] = workspace
+        atexit.register(workspace.clear)
 
     # Preserve desktop initialization and defer the browser-only workspace until
     # an authorized FMC request. Hosted mode never constructs the workspace.

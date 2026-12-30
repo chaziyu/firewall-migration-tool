@@ -170,7 +170,7 @@ def test_invalid_web_mode_fails_closed():
         create_app({'TESTING': True, 'WEB_MODE': 'typo'})
 
 
-@pytest.mark.parametrize('path', ['/api/chat', '/api/vendors'])
+@pytest.mark.parametrize('path', ['/api/vendors'])
 @pytest.mark.parametrize('headers', [
     {'Origin': 'http://attacker.example'},
     {'Origin': 'null'},
@@ -183,7 +183,7 @@ def test_cross_origin_api_reads_are_rejected(path, headers):
     assert response.headers['Cache-Control'] == 'no-store, private'
 
 
-@pytest.mark.parametrize('path', ['/api/chat', '/api/vendors'])
+@pytest.mark.parametrize('path', ['/api/vendors'])
 def test_same_origin_api_reads_succeed(path):
     client = create_app({'TESTING': True, 'WEB_MODE': 'local'}).test_client()
     assert client.get(path).status_code == 200
