@@ -11,9 +11,7 @@ import pytest
 from scripts import desktop_server
 
 
-def test_desktop_server_clears_chat_and_closes_on_shutdown(monkeypatch, tmp_path) -> None:
-    from fwmigrate.web_support.chat_service import chat_store
-
+def test_desktop_server_closes_on_shutdown(monkeypatch, tmp_path) -> None:
     events = []
 
     class Server:
@@ -36,15 +34,8 @@ def test_desktop_server_clears_chat_and_closes_on_shutdown(monkeypatch, tmp_path
     monkeypatch.setenv("FWMIGRATE_FRONTEND_DIST_DIR", str(tmp_path))
     monkeypatch.delenv("FWMIGRATE_DESKTOP_TOKEN", raising=False)
     monkeypatch.delenv("FWMIGRATE_DESKTOP_ACTIVITY", raising=False)
-    chat_store.clear_all()
-    session, _ = chat_store.get_or_create(None)
-    session.ctc_api_key = "synthetic-key"
-    try:
-        assert desktop_server.main(["--browser-mode"]) == 0
-        assert chat_store.get(session.session_id) is None
-        assert events == ["shutdown", "close"]
-    finally:
-        chat_store.clear_all()
+    assert desktop_server.main(["--browser-mode"]) == 0
+    assert events == ["shutdown", "close"]
 
 
 def _ok_application(_environ, start_response):

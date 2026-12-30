@@ -193,17 +193,7 @@ function syntheticFmcArchive() {
         if (invalid.status !== 400) throw new Error('Mounted invalid archive status: ' + invalid.status + ' ' + (await invalid.text()).slice(0, 500));
       }
       const denied = await fetch('/api/collection/test', {method: 'POST'});
-      const ai = [];
-      for (const [path, method] of [
-        ['/api/chat','GET'], ['/api/chat','POST'], ['/api/chat','DELETE'],
-        ['/api/chat/provisioning','POST'], ['/api/chat/provisioning','DELETE'],
-        ['/api/chat/test','POST'], ['/api/chat/settings','POST'],
-        ['/api/chat/browser-context','POST'],
-      ]) {
-        const response = await fetch(path,{method});
-        ai.push(response.status);
-      }
-      return {capabilities, exposure, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status, ai};
+      return {capabilities, exposure, vendors: sources.length, excel: [...bytes.slice(0, 4)], denied: denied.status};
     });
     assert.equal(result.capabilities.live_device_access, false);
     assert.equal(result.capabilities.tsf_enabled, true);
@@ -224,7 +214,6 @@ function syntheticFmcArchive() {
       {interface:'wan2', severity:'warn', targets:0},
     ]);
     assert.equal(result.denied, 403);
-    assert.deepEqual(result.ai,Array(8).fill(403));
     assert.deepEqual(forbidden, []);
     // A valid two-device archive must discover both groups before mapping either.
     const fmc = await page.evaluate(async encoded => {
@@ -298,16 +287,6 @@ function syntheticFmcArchive() {
     }
     assert.deepEqual(forbidden, []);
     await page.locator('#root').waitFor({state: 'visible'});
-    // Ask AI is a local explanatory dialog, not a provisioning or inference UI.
-    await page.getByRole('button',{name:'Ask AI about the current workspace',exact:true}).click();
-    const notice = page.getByRole('dialog',{name:'CTC Internal AI'});
-    await notice.waitFor({state:'visible'});
-    assert.ok(await notice.getByText('CTC AI is unavailable in Static Web.',{exact:true}).isVisible());
-    assert.ok(await notice.getByRole('link',{name:'Download Desktop'}).isVisible());
-    assert.ok(await notice.getByText(/Local Mode Web\.bat/).isVisible());
-    assert.equal(await notice.locator('input,textarea,select').count(),0);
-    await notice.getByRole('button',{name:'Close',exact:true}).click();
-    await notice.waitFor({state:'hidden'});
     // Basic responsive smoke coverage, not a pixel-level layout specification.
     const strip = page.locator('.fw-read-source-options .fw-supported-chips');
     await strip.waitFor({state:'visible'});

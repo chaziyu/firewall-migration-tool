@@ -2,15 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import type { SourcePreviewData } from '../source/types'
-import { CHAT_LABELS } from './chatModes'
 import type { ChatMode, ToolChatSnapshot } from './workspaceChatContext'
-import { CHAT_PROVIDER_LABEL, useChatSettings, type KeyStatus } from './useChatSettings'
+import { useChatSettings } from './useChatSettings'
 import { useChatSession, type ChatMessage } from './useChatSession'
 import { ChatSettingsDrawer } from './ChatSettings'
 import { ChatMessages } from './ChatMessages'
 import styles from './ConfigChatWidget.module.css'
 
-export type { ChatMessage, KeyStatus }
+export type { ChatMessage }
 
 export function ConfigChatWidget({
   vendor,
@@ -64,14 +63,11 @@ export function ConfigChatWidget({
     settingsReady: settings.settingsReady,
     setSettingsReady: settings.setSettingsReady,
     settingsLoadAttempt: settings.settingsLoadAttempt,
-    setSettingsLoadAttempt: settings.setSettingsLoadAttempt,
     setSettingsMessage: settings.setSettingsMessage,
-    setSettingsOpen: settings.setSettingsOpen,
-    settingsInFlight: settings.settingsInFlight,
-    keyStatus: settings.provider.keyStatus,
-    ctcAvailable: settings.provider.ctcAvailable,
+    setSettingsTone: settings.setSettingsTone,
+    configured: settings.settings.configured,
+    model: settings.settings.model,
     applySettings: settings.applySettings,
-    runSettingsAction: settings.runSettingsAction,
     inputRef,
   })
 
@@ -81,8 +77,9 @@ export function ConfigChatWidget({
     resetConversationRef.current = () => sessionReset()
   }, [sessionSending, sessionReset])
 
-  const busy = session.sending || settings.settingsBusy || session.waitingForSession
-  const showingSettings = settings.settingsOpen && settings.readyToChat
+  const busy = session.sending || settings.settingsBusy
+  const readyToChat = settings.settingsReady && settings.settings.configured
+  const showingSettings = settings.settingsOpen && settings.settingsReady
 
   useEffect(() => {
     if (!showingSettings) messagesEndRef.current?.scrollIntoView({ block: 'end' })
@@ -103,25 +100,15 @@ export function ConfigChatWidget({
   useEffect(() => {
     if (!isOpen) return
     if (showingSettings) settingsBackRef.current?.focus()
-    else if (settings.readyToChat) inputRef.current?.focus()
-  }, [isOpen, settings.readyToChat, showingSettings])
+    else if (readyToChat) inputRef.current?.focus()
+  }, [isOpen, readyToChat, showingSettings])
 
   useEffect(() => {
     const input = inputRef.current
     if (!input) return
     input.style.height = 'auto'
     input.style.height = Math.min(input.scrollHeight + 2, 96) + 'px'
-  }, [session.question, isOpen, settings.readyToChat, showingSettings])
-
-  const privacyNotice = settings.provider.ctcInsecureHttp ? (
-    <AlertBox tone="warn" compact>
-      HTTP test mode · Token and config summary unencrypted. Use approved non-sensitive test data.
-    </AlertBox>
-  ) : (
-    <p className={styles.privacyText} role="note">
-      Questions and {session.sourcePreview ? 'redacted configuration summaries' : 'limited workspace metadata'} sent to {CHAT_PROVIDER_LABEL} · Do not paste secrets.
-    </p>
-  )
+  }, [session.question, isOpen, readyToChat, showingSettings])
 
   return (
     <>
@@ -146,7 +133,10 @@ export function ConfigChatWidget({
           id="fw-chat-panel"
           className={`fw-chat-panel ${styles.panel}`}
           aria-labelledby="fw-chat-title"
-          onCancel={(e) => { e.preventDefault(); setIsOpen(false) }}
+          onCancel={(e) => {
+            e.preventDefault()
+            setIsOpen(false)
+          }}
         >
           <header className={styles.header}>
             {showingSettings ? (
@@ -166,7 +156,9 @@ export function ConfigChatWidget({
                       <path d="M19 12H5m6 6-6-6 6-6" />
                     </svg>
                   </Button>
-                  <h2 id="fw-chat-title" className={styles.title}>Settings</h2>
+                  <h2 id="fw-chat-title" className={styles.title}>
+                    AI Settings
+                  </h2>
                 </div>
                 <div className={styles.controls}>
                   <Button
@@ -186,10 +178,9 @@ export function ConfigChatWidget({
             ) : (
               <>
                 <div className={styles.heading}>
-                  <h2 id="fw-chat-title" className={styles.title}>CTC AI</h2>
-                  <div className={styles.subtitle} title={filename}>
-                    {CHAT_LABELS[mode]}{session.sourcePreview ? ` · ${session.chatFilename}` : snapshot?.mode === mode ? ' · Summary only' : ' · No result context'}
-                  </div>
+                  <h2 id="fw-chat-title" className={styles.title}>
+                    AI Assistant - Google Gemini (Do not paste secrets.)
+                  </h2>
                 </div>
                 <div className={styles.controls}>
                   <Button
@@ -200,10 +191,12 @@ export function ConfigChatWidget({
                     iconOnly
                     aria-label="New chat"
                     title="New chat"
-                    disabled={busy || !settings.readyToChat}
+                    disabled={busy || !readyToChat}
                     onClick={() => void session.clearConversation()}
                   >
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
                   </Button>
                   <Button
                     type="button"
@@ -211,18 +204,21 @@ export function ConfigChatWidget({
                     variant="outline"
                     size="compact"
                     iconOnly
-                    aria-label="Provider settings"
-                    title="Provider settings"
-                    disabled={busy || !settings.readyToChat}
+                    aria-label="AI settings"
+                    title="AI settings"
+                    disabled={busy || !settings.settingsReady}
                     aria-expanded={showingSettings}
                     aria-controls="fw-chat-key-drawer"
-                    onClick={() => { settings.setSettingsMessage(''); settings.setSettingsOpen(true) }}
+                    onClick={() => {
+                      settings.setSettingsMessage('')
+                      settings.setSettingsOpen(true)
+                    }}
                   >
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                      <path d="M4 6h16M4 12h16M4 18h16"/>
-                      <circle cx="8" cy="6" r="2" fill="var(--surface)"/>
-                      <circle cx="15" cy="12" r="2" fill="var(--surface)"/>
-                      <circle cx="10" cy="18" r="2" fill="var(--surface)"/>
+                      <path d="M4 6h16M4 12h16M4 18h16" />
+                      <circle cx="8" cy="6" r="2" fill="var(--surface)" />
+                      <circle cx="15" cy="12" r="2" fill="var(--surface)" />
+                      <circle cx="10" cy="18" r="2" fill="var(--surface)" />
                     </svg>
                   </Button>
                   <Button
@@ -243,108 +239,99 @@ export function ConfigChatWidget({
           </header>
 
           {showingSettings ? (
-            <>
-              <div className={styles.settingsBody}>
-                <ChatSettingsDrawer
-                  provider={settings.provider}
-                  busy={busy}
-                  settingsReady={settings.settingsReady}
-                  showManualKey={settings.showManualKey}
-                  keyInput={settings.keyInput}
-                  setKeyInput={settings.setKeyInput}
-                  remember={settings.remember}
-                  setRemember={settings.setRemember}
-                  onSaveKey={(value) => void settings.saveApiKey(value)}
-                  onImportProvider={(file) => void settings.importProvider(file)}
-                  onRemoveProvider={() => void settings.removeProvider()}
-                  onTestConnection={() => void settings.testConnection()}
-                />
-                {settings.settingsMessage && (
-                  <AlertBox tone="info" compact>
-                    {settings.settingsMessage}
-                  </AlertBox>
-                )}
-                {privacyNotice}
-              </div>
-              <footer className={styles.settingsFooter}>
-                <Button type="button" variant="secondary" onClick={() => settings.setSettingsOpen(false)}>
-                  Back to chat
-                </Button>
-              </footer>
-            </>
+            <ChatSettingsDrawer
+              settings={settings.settings}
+              busy={busy}
+              message={settings.settingsMessage}
+              tone={settings.settingsTone}
+              onSaveKey={(apiKey) => void settings.saveApiKey(apiKey)}
+              onRemove={() => void settings.removeCredentials()}
+            />
           ) : (
             <>
-              <div className={styles.noticeStack}>
-                {settings.settingsMessage && (
-                  <AlertBox tone="info" compact>
-                    {settings.settingsMessage}
-                  </AlertBox>
-                )}
-                {session.vendorMismatch && (
+              {session.vendorMismatch && (
+                <div className={styles.noticeStack}>
                   <AlertBox tone="warn" compact>
                     {session.vendorMismatch}
                   </AlertBox>
-                )}
-                {privacyNotice}
-              </div>
+                </div>
+              )}
               <ChatMessages
                 mode={mode}
                 hasSourcePreview={Boolean(session.sourcePreview)}
                 settingsReady={settings.settingsReady}
-                readyToChat={settings.readyToChat}
-                waitingForSession={session.waitingForSession}
+                settings={settings.settings}
                 settingsMessage={settings.settingsMessage}
-                provider={settings.provider}
-                showManualKey={settings.showManualKey}
                 busy={busy}
-                keyInput={settings.keyInput}
-                setKeyInput={settings.setKeyInput}
-                remember={settings.remember}
-                setRemember={settings.setRemember}
-                onSaveKey={(value) => void settings.saveApiKey(value)}
-                onImportProvider={(file) => void settings.importProvider(file)}
-                onRetryLoad={settings.retryLoad}
+                onSaveKey={(apiKey) => void settings.saveApiKey(apiKey)}
+                onRetryLoad={() => settings.setSettingsLoadAttempt((attempt) => attempt + 1)}
                 messages={session.messages}
                 sending={session.sending}
                 elapsed={session.elapsed}
                 timing={session.timing}
-                onSendQuestion={(q) => void session.sendQuestion(q)}
+                onSendQuestion={(q) => void session.sendMessage(q)}
                 messagesEndRef={messagesEndRef}
               />
-              {settings.readyToChat && (
-                <form className={styles.inputBar} onSubmit={(e) => { e.preventDefault(); void session.sendQuestion(session.question) }}>
+              {readyToChat && (
+                <div className={styles.inputBar}>
+                  {settings.settings.models.length > 0 && (
+                    <select
+                      aria-label="Gemini model"
+                      title="Select Gemini model"
+                      className={styles.send}
+                      style={{
+                        height: 'var(--control-height)',
+                        padding: '0 var(--space-2)',
+                        borderRadius: 'var(--radius-sm)',
+                        border: 'var(--border-width) solid var(--line-strong)',
+                        background: 'var(--bg-input)',
+                        color: 'var(--text-main)',
+                        fontSize: 'var(--font-size-small)',
+                        maxWidth: '150px',
+                      }}
+                      value={settings.settings.model}
+                      disabled={busy}
+                      onChange={(event) => void settings.changeModel(event.target.value)}
+                    >
+                      {settings.settings.models.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.id === 'gemini-4-helium'
+                            ? 'Helium'
+                            : item.id === 'gemini-4-hydrogen'
+                              ? 'Hydrogen'
+                              : item.id === 'gemini-flash-lite-latest'
+                                ? 'Flash-Lite'
+                                : item.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <textarea
                     ref={inputRef}
-                    className={styles.input}
-                    placeholder="Ask about this workspace..."
-                    aria-label="Question"
                     rows={1}
-                    title="Enter to send · Shift+Enter for new line"
-                    autoComplete="off"
-                    disabled={settings.settingsBusy}
+                    className={styles.input}
                     value={session.question}
-                    onChange={(e) => session.setQuestion(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
-                        e.preventDefault()
-                        void session.sendQuestion(session.question)
+                    disabled={busy}
+                    placeholder="Ask a question about this workspace…"
+                    aria-label="Message"
+                    onChange={(event) => session.setQuestion(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault()
+                        void session.sendMessage()
                       }
                     }}
                   />
                   <Button
-                    type="submit"
+                    type="button"
                     variant="primary"
-                    iconOnly
                     className={styles.send}
-                    aria-label="Send question"
-                    title="Send (Enter)"
                     disabled={busy || !session.question.trim()}
+                    onClick={() => void session.sendMessage()}
                   >
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 19V5m-6 6 6-6 6 6"/>
-                    </svg>
+                    Send
                   </Button>
-                </form>
+                </div>
               )}
             </>
           )}

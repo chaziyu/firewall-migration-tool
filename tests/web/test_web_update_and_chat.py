@@ -1,4 +1,4 @@
-"""Tests for native Windows download helper, auto-updater endpoints, and AI chatbox API."""
+"""Tests for native Windows download helper and auto-updater endpoints."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from fwmigrate.web import create_app
-from fwmigrate.web_support import chat_service, desktop_downloads, update_service
+from fwmigrate.web_support import desktop_downloads, update_service
 
 
 def test_unique_export_path_avoids_collisions(tmp_path: Path):
@@ -166,78 +166,13 @@ def test_update_shutdown_gate_blocks_and_resumes_loopback_api_work():
     assert prepared.status_code == 200
     assert prepared.get_json() == {"success": True, "drained": True}
 
-    blocked = client.get("/api/chat", base_url=base_url)
+    blocked = client.get("/api/vendors", base_url=base_url)
     assert blocked.status_code == 503
     assert blocked.get_json()["error_code"] == "server_shutting_down"
 
     resumed = client.post("/api/update/cancel-shutdown", base_url=base_url)
     assert resumed.status_code == 200
-    assert client.get("/api/chat", base_url=base_url).status_code == 200
-
-
-def test_chat_endpoints_key_isolation_summary_and_history(monkeypatch):
-    from fwmigrate.web_support import chat_providers
-
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_ENABLED", "1")
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_BASE_URL", "https://inference.example.invalid/api")
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_MODEL", "synthetic")
-    monkeypatch.setenv("FWMIGRATE_AI_CTC_ALLOW_HTTP", "0")
-    public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
-    assert public_client.get("/api/chat").get_json()["key_status"]["configured"] is False
-    assert public_client.post("/api/chat/key", json={"api_key": "synthetic"}).status_code == 403
-
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
-    local = "http://127.0.0.1:5000"
-    assert local_client.get("/api/chat", base_url=local).get_json()["key_status"]["configured"] is False
-    set_res = local_client.post("/api/chat/key", base_url=local, json={"api_key": "synthetic-token"})
-    assert set_res.status_code == 200
-    assert set_res.get_json()["key_status"]["configured"] is True
-    assert set_res.get_json()["key_status"]["source"] == "session"
-
-    monkeypatch.setattr(chat_providers, "call_ctc", lambda **_kwargs: "**ALLOW** via `port1`.")
-    ask_res = local_client.post(
-        "/api/chat", base_url=local,
-        json={
-            "question": "Which policy matches?",
-            "vendor": "palo_alto",
-            "filename": "fortigate.conf",
-            "source_text": "config firewall policy\n  edit 1\n  next\nend\n",
-            "preview": {
-                "summary": {"hostname": "fg-branch", "objects": {"policies": 1}},
-                "sections": {"policies": [{"policy_id": 1, "srcintf": ["port1"], "action": "accept"}]},
-            },
-        },
-    )
-    assert ask_res.status_code == 200
-    data = ask_res.get_json()
-    assert data["ok"] is True
-    assert data["reply"] == "**ALLOW** via `port1`."
-    assert len(data["history"]) == 2
-    assert "Looks like fortigate" in (data["vendor_mismatch"] or "").replace("looks like fortigate", "Looks like fortigate")
-
-    del_res = local_client.delete("/api/chat", base_url=local)
-    assert del_res.status_code == 200
-    assert local_client.get("/api/chat", base_url=local).get_json()["history"] == []
-
-
-def test_chat_session_store_ttl_and_clear_all(monkeypatch):
-    assert chat_service.SESSION_TTL_SECONDS == 1800
-
-    now = [1000.0]
-    monkeypatch.setattr(chat_service.time, "time", lambda: now[0])
-
-    store = chat_service.ChatSessionStore(ttl_seconds=chat_service.SESSION_TTL_SECONDS)
-    sess, created = store.get_or_create(None)
-    assert created is True
-    assert store.get(sess.session_id) is sess
-
-    now[0] += chat_service.SESSION_TTL_SECONDS + 1
-    assert store.get(sess.session_id) is None
-
-    sess2, _ = store.get_or_create(None)
-    sess2.ctc_api_key = "synthetic-key"
-    store.clear_all()
-    assert store.get(sess2.session_id) is None
+    assert client.get("/api/vendors", base_url=base_url).status_code == 200
 
 
 def test_update_install_requires_checksums(monkeypatch):

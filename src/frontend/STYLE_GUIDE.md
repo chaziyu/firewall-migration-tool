@@ -71,7 +71,6 @@ Reuse the base layouts and existing domain components; do not generalize a one-o
 - Upload and comparison: shared adaptive FileUpload; avoid redundant submit actions. Preserve coverage, ambiguity, original ordering and scoped CSV.
 - Conversion, SSL-to-IPsec, Portable CLI and sanitizer: compact setup/review and output, one active viewer, explicit warnings and approval gates. Edited inputs invalidate stale results. Copy/download exact complete artifacts, not partial previews; preserve redaction consent and confidentiality.
 - TSF: retain lazy archive tree, bounded log paging, sticky line numbers and real metric charts; no full editor dependency.
-- Ask AI: shared source-scoped panel, lazy mounting, in-memory conversation and request state; invalidate on source/result changes. Never expose credentials, raw sensitive payloads or sanitizer originals.
 
 ## 7. Interaction, accessibility and verification
 

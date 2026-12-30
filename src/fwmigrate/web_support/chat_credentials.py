@@ -1,4 +1,4 @@
-"""Windows current-user DPAPI persistence for explicitly remembered chat credentials."""
+"""Windows current-user DPAPI persistence for Google AI (Gemini) API credentials."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 _lock = threading.RLock()
+_LEGACY_KEYS = ("gemini", "selected", "ctc", "ctc_config", "ctc_revision", "cloudflare", "cf_revision")
 
 
 def available() -> bool:
@@ -67,41 +68,42 @@ def load() -> dict:
             return {}
 
 
-def save(provider: str, key: str | None, identity: str) -> None:
-    """Store only remembered CTC credentials."""
-    if provider != "ctc":
-        raise ValueError("Unknown provider")
+def save_google_ai(*, api_key: str, model: str) -> None:
+    """Persist Google AI API key and selected model in one atomic DPAPI record."""
     with _lock:
         state = load()
-        state.pop("gemini", None)  # retire legacy encrypted credentials on write
-        state.pop("selected", None)
-        if key:
-            state[provider] = {"key": key, "identity": identity}
-        else:
-            state.pop(provider, None)
+        for legacy in _LEGACY_KEYS:
+            state.pop(legacy, None)
+        state["google_ai"] = {
+            "api_key": api_key,
+            "model": model,
+        }
+        state["google_revision"] = uuid.uuid4().hex
         _write(state)
 
 
-def save_provisioning(metadata: dict, key: str, identity: str) -> None:
-    """Commit the complete profile and credential in one DPAPI-protected record."""
+def save_model(model: str) -> None:
+    """Update the remembered model without replacing the API key."""
     with _lock:
         state = load()
-        state.pop("gemini", None)  # retire legacy encrypted credentials on write
-        state.pop("selected", None)
-        state["ctc_config"] = metadata
-        state["ctc_revision"] = uuid.uuid4().hex
-        state["ctc"] = {"key": key, "identity": identity}
+        entry = state.get("google_ai")
+        if not isinstance(entry, dict):
+            return
+        for legacy in _LEGACY_KEYS:
+            state.pop(legacy, None)
+        entry["model"] = model
+        state["google_revision"] = uuid.uuid4().hex
         _write(state)
 
 
-def remove_provisioning() -> None:
+def remove_google_ai() -> None:
+    """Delete persisted Google AI credentials and retire any legacy entries."""
     with _lock:
         state = load()
-        state.pop("gemini", None)  # retire legacy encrypted credentials on write
-        state.pop("selected", None)
-        state.pop("ctc_config", None)
-        state.pop("ctc", None)
-        state["ctc_revision"] = uuid.uuid4().hex
+        for legacy in _LEGACY_KEYS:
+            state.pop(legacy, None)
+        state.pop("google_ai", None)
+        state["google_revision"] = uuid.uuid4().hex
         _write(state)
 
 
@@ -122,5 +124,6 @@ def _write(state: dict) -> None:
             raise
     try:
         os.replace(tmp, path)
-    finally:
+    except BaseException:
         tmp.unlink(missing_ok=True)
+        raise

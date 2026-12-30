@@ -1,91 +1,28 @@
 import { useCallback, useRef, useState } from 'react'
-import { chatFetch } from './chatApi'
+import {
+  GOOGLE_AI_DEFAULT_MODEL,
+  GOOGLE_AI_FALLBACK_MODELS,
+  removeGoogleApiKey,
+  saveGoogleApiKey,
+  selectGoogleModel,
+  type ChatModelOption,
+  type ChatStatusPayload,
+} from './chatApi'
 
-export interface KeyStatus {
+export const CHAT_PROVIDER_LABEL = 'Google AI (Gemini)'
+
+export interface GoogleAISettings {
   configured: boolean
-  source: string | null
-  masked: string | null
-  remembered?: boolean
-}
-
-export type CapabilityChecks = {
-  connection?: boolean
-  thinking_requested?: boolean
-  reasoning_observed?: boolean
-  sampling_sent?: boolean
-  tools_verified?: boolean
-  structured_verified?: boolean
-}
-
-export type ChatSettingsPayload = {
-  ctc_available?: boolean
-  ctc_import_allowed?: boolean
-  ctc_imported?: boolean
-  ctc_insecure_http?: boolean
-  ctc_reasoning_effort?: string | null
-  ctc_inference_profile?: string | null
-  ctc_agent_enabled?: boolean
-  ctc_capabilities?: CapabilityChecks
-  capabilities?: CapabilityChecks
-  ctc_generation_tokens?: number | null
-  ctc_detailed_generation_tokens?: number | null
-  can_remember?: boolean
-  key_status?: KeyStatus
-  ok?: boolean
-  error?: string
-  message?: string
-}
-
-export interface ProviderSettings {
-  ctcAvailable: boolean
-  ctcImportAllowed: boolean
-  ctcImported: boolean
-  ctcInsecureHttp: boolean
-  reasoningEffort: string | null
-  inferenceProfile: string | null
-  agentEnabled: boolean
-  capabilities: CapabilityChecks
-  generationBudget: string | null
+  model: string
+  models: ChatModelOption[]
   canRemember: boolean
-  keyStatus: KeyStatus
 }
 
-export const EMPTY_KEY_STATUS: KeyStatus = { configured: false, source: null, masked: null }
-
-export const DEFAULT_PROVIDER_SETTINGS: ProviderSettings = {
-  ctcAvailable: false,
-  ctcImportAllowed: false,
-  ctcImported: false,
-  ctcInsecureHttp: false,
-  reasoningEffort: null,
-  inferenceProfile: null,
-  agentEnabled: false,
-  capabilities: {},
-  generationBudget: null,
+const DEFAULT_SETTINGS: GoogleAISettings = {
+  configured: false,
+  model: GOOGLE_AI_DEFAULT_MODEL,
+  models: GOOGLE_AI_FALLBACK_MODELS,
   canRemember: false,
-  keyStatus: EMPTY_KEY_STATUS,
-}
-
-export const CHAT_PROVIDER_LABEL = 'CTC Internal AI'
-
-function mergeProviderSettings(current: ProviderSettings, data: ChatSettingsPayload): ProviderSettings {
-  const next: ProviderSettings = { ...current }
-  if (data.ctc_available !== undefined) next.ctcAvailable = data.ctc_available
-  if (data.ctc_import_allowed !== undefined) next.ctcImportAllowed = data.ctc_import_allowed
-  if (data.ctc_imported !== undefined) next.ctcImported = data.ctc_imported
-  if (data.ctc_insecure_http !== undefined) next.ctcInsecureHttp = data.ctc_insecure_http
-  if (data.ctc_reasoning_effort !== undefined) next.reasoningEffort = data.ctc_reasoning_effort
-  if (data.ctc_inference_profile !== undefined) next.inferenceProfile = data.ctc_inference_profile
-  if (data.ctc_capabilities !== undefined) next.capabilities = data.ctc_capabilities
-  if (data.ctc_agent_enabled !== undefined) next.agentEnabled = data.ctc_agent_enabled
-  if (data.ctc_generation_tokens !== undefined) {
-    next.generationBudget = data.ctc_generation_tokens == null
-      ? null
-      : `${data.ctc_generation_tokens.toLocaleString()} / ${data.ctc_detailed_generation_tokens?.toLocaleString() ?? '—'}`
-  }
-  if (data.can_remember !== undefined) next.canRemember = data.can_remember
-  if (data.key_status) next.keyStatus = data.key_status
-  return next
 }
 
 export function useChatSettings({
@@ -95,170 +32,87 @@ export function useChatSettings({
   isSending: () => boolean
   onConversationReset: () => void
 }) {
-  const [provider, setProvider] = useState<ProviderSettings>(DEFAULT_PROVIDER_SETTINGS)
-  const [remember, setRemember] = useState(false)
-  const [keyInput, setKeyInput] = useState('')
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsBusy, setSettingsBusy] = useState(false)
+  const [settings, setSettings] = useState<GoogleAISettings>(DEFAULT_SETTINGS)
   const [settingsReady, setSettingsReady] = useState(false)
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsMessage, setSettingsMessage] = useState('')
+  const [settingsTone, setSettingsTone] = useState<'info' | 'ok' | 'error'>('info')
   const settingsInFlight = useRef(false)
 
-  const applySettings = useCallback((data: ChatSettingsPayload) => {
-    setProvider((current) => mergeProviderSettings(current, data))
-    if (data.key_status) {
-      setRemember(Boolean(data.key_status.remembered || (!data.key_status.configured && data.can_remember === true)))
-    }
+  const applySettings = useCallback((data: ChatStatusPayload) => {
+    setSettings({
+      configured: Boolean(data.configured),
+      model: data.model || GOOGLE_AI_DEFAULT_MODEL,
+      models: Array.isArray(data.models) && data.models.length > 0 ? data.models : GOOGLE_AI_FALLBACK_MODELS,
+      canRemember: Boolean(data.can_remember),
+    })
   }, [])
 
-  const runSettingsAction = useCallback(async (
-    action: () => Promise<void>,
-    fallbackMessage: string,
-    { requireReady = true, clearMessage = true }: { requireReady?: boolean; clearMessage?: boolean } = {},
-  ) => {
-    if ((requireReady && !settingsReady) || settingsInFlight.current || isSending()) return
+  const runAction = useCallback(async (action: () => Promise<void>, fallbackMessage: string) => {
+    if (isSending() || settingsInFlight.current) return
     settingsInFlight.current = true
     setSettingsBusy(true)
-    if (clearMessage) setSettingsMessage('')
     try {
       await action()
-    } catch {
-      setSettingsMessage(fallbackMessage)
+    } catch (cause) {
+      setSettingsTone('error')
+      setSettingsMessage(cause instanceof Error ? cause.message : fallbackMessage)
     } finally {
       settingsInFlight.current = false
       setSettingsBusy(false)
     }
-  }, [isSending, settingsReady])
+  }, [isSending])
 
-  function finishProviderChange(data: ChatSettingsPayload, message: string) {
-    applySettings(data)
-    setKeyInput('')
-    onConversationReset()
-    setSettingsOpen(false)
-    setSettingsMessage(message)
-  }
+  const saveApiKey = useCallback(async (apiKey: string) => {
+    await runAction(async () => {
+      setSettingsTone('info')
+      setSettingsMessage('Verifying API key and fetching available Gemini models…')
+      const data = await saveGoogleApiKey(apiKey, settings.model)
+      applySettings(data)
+      onConversationReset()
+      setSettingsTone('ok')
+      setSettingsMessage(data.message || 'API key verified and models loaded.')
+    }, 'Failed to verify API key.')
+  }, [applySettings, onConversationReset, runAction, settings.model])
 
-  async function saveApiKey(value: string | undefined) {
-    await runSettingsAction(async () => {
-      const res = await chatFetch('/api/chat/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: value, remember: value ? remember : false }),
-      })
-      const data = (await res.json()) as ChatSettingsPayload
-      if (!res.ok || data.ok === false) {
-        setSettingsMessage(data.error || 'Could not save AI settings.')
-        return
-      }
-      finishProviderChange(data, value === '' ? 'Saved credential removed.' : 'Settings saved.')
-    }, 'Could not save AI settings.')
-  }
+  const removeCredentials = useCallback(async () => {
+    await runAction(async () => {
+      const data = await removeGoogleApiKey()
+      applySettings(data)
+      onConversationReset()
+      setSettingsTone('info')
+      setSettingsMessage('API key removed.')
+    }, 'Failed to remove API key.')
+  }, [applySettings, onConversationReset, runAction])
 
-  async function importProvider(file: File) {
-    if (!provider.ctcImportAllowed) return
-    await runSettingsAction(async () => {
-      if (!file.name.toLowerCase().endsWith('.json') || file.size < 1 || file.size > 16384) {
-        setSettingsMessage('Select a JSON provisioning file up to 16 KB.')
-        return
-      }
-      const payload: unknown = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
-      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-        setSettingsMessage('Invalid provider JSON.')
-        return
-      }
-      const profile = payload as { base_url?: unknown; model?: unknown }
-      if (typeof profile.base_url !== 'string' || typeof profile.model !== 'string' ||
-          profile.base_url.length > 2048 || profile.model.length > 256) {
-        setSettingsMessage('Invalid endpoint or model in provider JSON.')
-        return
-      }
-      const warning = profile.base_url.toLowerCase().startsWith('http://')
-        ? '\nHTTP is unencrypted. Use approved synthetic test data only.' : ''
-      if (!window.confirm(
-        'Import or replace CTC provider settings for this Windows account?\nEndpoint: '
-        + profile.base_url + '\nModel: ' + profile.model + warning
-        + '\nOnly import a file supplied by your department.',
-      )) return
-      const res = await chatFetch('/api/chat/provisioning', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      const data = (await res.json()) as ChatSettingsPayload
-      if (!res.ok || !data.ok) {
-        setSettingsMessage(data.error || 'Provider import failed.')
-        return
-      }
-      finishProviderChange(data, 'Provider imported and saved on this device. Test connection before sending data.')
-    }, 'Provider import failed. Check the approved JSON file.')
-  }
-
-  async function removeProvider() {
-    if (!provider.ctcImported || !settingsReady || settingsInFlight.current || isSending() ||
-        !window.confirm('Remove the imported CTC settings and saved token from this Windows account?')) return
-    await runSettingsAction(async () => {
-      const res = await chatFetch('/api/chat/provisioning', { method: 'DELETE' })
-      const data = (await res.json()) as ChatSettingsPayload
-      if (!res.ok || !data.ok) {
-        setSettingsMessage(data.error || 'Could not remove provider.')
-        return
-      }
-      finishProviderChange(data, 'Imported provider and credential removed.')
-    }, 'Could not remove provider.', { clearMessage: false })
-  }
-
-  async function testConnection() {
-    await runSettingsAction(async () => {
-      const res = await chatFetch('/api/chat/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: keyInput.trim() || undefined,
-          capabilities: provider.inferenceProfile === 'gemma' && provider.agentEnabled,
-        }),
-      })
-      const data = (await res.json()) as ChatSettingsPayload
-      if (data.capabilities) {
-        setProvider((current) => ({ ...current, capabilities: data.capabilities! }))
-      }
-      setSettingsMessage(
-        res.ok && data.ok
-          ? (data.capabilities ? 'Capability probe completed.' : 'Connection verified.')
-          : data.error || 'Connection failed.',
-      )
-    }, 'Connection failed.', { requireReady: false })
-  }
-
-  const retryLoad = () => {
-    setSettingsMessage('')
-    setSettingsLoadAttempt((attempt) => attempt + 1)
-  }
+  const changeModel = useCallback(async (model: string) => {
+    await runAction(async () => {
+      const data = await selectGoogleModel(model)
+      applySettings(data)
+      setSettingsTone('ok')
+      setSettingsMessage('Model updated.')
+    }, 'Failed to update model.')
+  }, [applySettings, runAction])
 
   return {
-    provider,
-    remember,
-    setRemember,
-    keyInput,
-    setKeyInput,
-    settingsOpen,
-    setSettingsOpen,
-    settingsBusy,
+    settings,
     settingsReady,
     setSettingsReady,
     settingsLoadAttempt,
     setSettingsLoadAttempt,
+    settingsOpen,
+    setSettingsOpen,
+    settingsBusy,
     settingsMessage,
     setSettingsMessage,
+    settingsTone,
+    setSettingsTone,
     settingsInFlight,
     applySettings,
-    runSettingsAction,
     saveApiKey,
-    importProvider,
-    removeProvider,
-    testConnection,
-    retryLoad,
-    readyToChat: settingsReady && provider.keyStatus.configured && provider.ctcAvailable,
-    showManualKey: provider.ctcAvailable && !provider.ctcImportAllowed,
+    removeCredentials,
+    changeModel,
   }
 }
