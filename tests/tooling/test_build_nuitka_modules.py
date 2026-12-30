@@ -253,3 +253,126 @@ def test_stage_workspace_replaces_selected_third_party_submodule(tmp_path, monke
     assert not (staged_deps / "demo_package/hot.py").exists()
     assert (staged_deps / "demo_package" / compiled.name).is_file()
     assert (staged_deps / "demo_package/other.py").is_file()
+
+
+def test_module_fingerprint_ignores_project_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_nuitka_modules, "ROOT", tmp_path)
+    monkeypatch.setattr(build_nuitka_modules, "_compiler_identity", lambda: "compiler")
+    project = tmp_path / "pyproject.toml"
+    source = tmp_path / "hot.py"
+    project.write_text('[project]\nversion = "1.0"\n', encoding="utf-8")
+    source.write_text("x = 1\n", encoding="utf-8")
+    before = build_nuitka_modules.module_fingerprint("sample.hot", source)
+    project.write_text('[project]\nversion = "2.0"\n', encoding="utf-8")
+    assert before == build_nuitka_modules.module_fingerprint("sample.hot", source)
+    monkeypatch.setattr(build_nuitka_modules, "_compiler_identity", lambda: "other-compiler")
+    assert before != build_nuitka_modules.module_fingerprint("sample.hot", source)
+
+
+def test_parallel_modules_share_budget_and_preserve_order(tmp_path, monkeypatch):
+    from threading import Barrier, Lock
+    barrier = Barrier(2, timeout=5)
+    lock = Lock()
+    calls = []
+    def fake_compile(name, source, cache_dir, *, jobs, force, lto):
+        with lock:
+            calls.append((name, jobs))
+        barrier.wait()
+        return cache_dir / (name + ".pyd")
+    monkeypatch.setattr(build_nuitka_modules, "_compiler_identity", lambda: "compiler")
+    monkeypatch.setattr(build_nuitka_modules, "compile_nuitka_module", fake_compile)
+    sources = {name: tmp_path / (name + ".py") for name in ("a", "b")}
+    results = build_nuitka_modules.compile_modules(sources, tmp_path, jobs=6, workers=2)
+    assert list(results) == ["a", "b"]
+    assert sorted(calls) == [("a", 3), ("b", 3)]
+
+
+def test_sync_preserves_unchanged_files_and_removes_deleted_files(tmp_path):
+    import os
+    source = tmp_path / "source.py"
+    source.write_text("x = 1", encoding="utf-8")
+    dest = tmp_path / "staged"
+    desired = {Path("module.py"): source}
+    build_nuitka_modules._sync_files(dest, desired)
+    target = dest / "module.py"
+    os.utime(target, (100, 100))
+    (dest / "obsolete.py").write_text("old", encoding="utf-8")
+    build_nuitka_modules._sync_files(dest, desired)
+    assert target.stat().st_mtime == 100
+    assert not (dest / "obsolete.py").exists()
+    source.write_text("x = 2", encoding="utf-8")
+    build_nuitka_modules._sync_files(dest, desired)
+    assert target.read_text(encoding="utf-8") == "x = 2"
+    assert target.stat().st_mtime > 100
+
+
+def test_incremental_packaging_reuses_verified_output_and_invalidates(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    backend = tmp_path / "pyinstaller_dist/fwmigrate-server"
+    executable = backend / "fwmigrate-server.exe"
+    keys = ["env-a", "input-a"]
+    calls = []
+    def fake_run(command, **kwargs):
+        calls.append(list(command))
+        backend.mkdir(parents=True, exist_ok=True)
+        executable.write_bytes(b"new executable")
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(build_nuitka_modules, "_packaging_inputs", lambda *_: tuple(keys))
+    monkeypatch.setattr(build_nuitka_modules, "verify_frozen_backend", lambda *_: None)
+    monkeypatch.setattr(build_nuitka_modules.subprocess, "run", fake_run)
+    def run(args=None):
+        return build_nuitka_modules._run_incremental_packaging(
+            tmp_path, args or [], ["python", "-m", "PyInstaller", *(args or [])], {})
+    assert run() == 0
+    assert "--clean" in calls[-1]
+    assert run() == 0
+    assert len(calls) == 1
+    keys[1] = "input-b"
+    assert run() == 0
+    assert "--clean" not in calls[-1]
+    keys[0] = "env-b"
+    keys[1] = "input-c"
+    assert run() == 0
+    assert "--clean" in calls[-1]
+    executable.write_bytes(b"corrupted")
+    assert run() == 0
+    assert "--clean" in calls[-1]
+    assert run(["--clean"]) == 0
+    assert "--clean" in calls[-1]
+    assert len(calls) == 5
+
+
+def test_failed_packaging_invalidates_previous_state(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    backend = tmp_path / "pyinstaller_dist/fwmigrate-server"
+    backend.mkdir(parents=True)
+    (backend / "fwmigrate-server.exe").write_bytes(b"old")
+    state = tmp_path / "pyinstaller.fingerprint.json"
+    state.write_text('{"environment":"env","fingerprint":"old"}', encoding="utf-8")
+    monkeypatch.setattr(build_nuitka_modules, "_packaging_inputs", lambda *_: ("env", "new"))
+    monkeypatch.setattr(build_nuitka_modules.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=1))
+    assert build_nuitka_modules._run_incremental_packaging(tmp_path, [], ["python", "-m", "PyInstaller"], {}) == 1
+    assert not state.exists()
+
+
+def test_failed_nuitka_rebuild_removes_stale_binary_and_marker(tmp_path, monkeypatch):
+    import subprocess
+    source = tmp_path / "hot.py"
+    source.write_text("x = 1", encoding="utf-8")
+    module = "sample.hot"
+    cache = tmp_path / "cache"
+    output = cache / module / "hot.pyd"
+    output.parent.mkdir(parents=True)
+    output.write_bytes(b"stale")
+    marker = output.with_suffix(".pyd.fingerprint")
+    marker.write_text("old", encoding="ascii")
+    monkeypatch.setattr(build_nuitka_modules, "_ext_suffix", lambda: ".pyd")
+    monkeypatch.setattr(build_nuitka_modules, "module_fingerprint", lambda *a, **kw: "new")
+    monkeypatch.setattr(build_nuitka_modules, "_check_nuitka_version", lambda: None)
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, args[0])
+    monkeypatch.setattr(build_nuitka_modules.subprocess, "run", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        build_nuitka_modules.compile_nuitka_module(module, source, cache, jobs=1)
+    assert not output.exists()
+    assert not marker.exists()

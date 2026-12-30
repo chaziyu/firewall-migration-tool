@@ -6,20 +6,29 @@ import argparse
 import ast
 import hashlib
 import importlib.machinery
+import importlib.metadata
 import importlib.util
 import os
+import json
 import shutil
 import subprocess
 import sys
 import sysconfig
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import lru_cache
+from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 DEFAULT_INSTALLER_BUILD = ROOT / "installer/build"
 
-from scripts.build.build_native_exts import native_extension_modules
+from scripts.build.build_native_exts import native_extension_modules, _compiler_identity as native_compiler_identity
+
+# Bump only when the generated-code or cache contract changes.
+NUITKA_CACHE_SCHEMA = "2"
+NUITKA_COMPILE_OPTIONS = ("--module", "--msvc=latest")
 
 # Single-file pure-computation modules (never use --include-package on PEP 420 namespaces).
 TARGET_MODULES: tuple[str, ...] = (
@@ -222,6 +231,7 @@ def extract_hidden_imports(module_name: str, source_path: Path) -> set[str]:
     return imports
 
 
+@lru_cache(maxsize=1)
 def _compiler_identity() -> str:
     if os.name == "nt":
         cl = shutil.which("cl.exe")
@@ -229,7 +239,7 @@ def _compiler_identity() -> str:
             proc = subprocess.run([cl, "/Bv"], capture_output=True, text=True, check=False)
             lines = (proc.stdout + proc.stderr).strip().splitlines()
             return f"{Path(cl).resolve()}:{lines[0] if lines else 'unknown'}"
-        return "msvc-latest"
+        return native_compiler_identity()
     cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
     if cxx:
         proc = subprocess.run([cxx, "--version"], capture_output=True, text=True, check=False)
@@ -248,7 +258,8 @@ def module_fingerprint(module_name: str, source_path: Path, *, lto: str = "no") 
         ("platform", sysconfig.get_platform()),
         ("extension_suffix", _ext_suffix()),
         ("compiler", _compiler_identity()),
-        ("nuitka_options", f"--module --msvc=latest --lto={lto}"),
+        ("schema", NUITKA_CACHE_SCHEMA),
+        ("nuitka_options", " ".join((*NUITKA_COMPILE_OPTIONS, f"--lto={lto}"))),
     ):
         digest.update(label.encode("utf-8"))
         digest.update(b"\0")
@@ -261,7 +272,10 @@ def module_fingerprint(module_name: str, source_path: Path, *, lto: str = "no") 
         version = "missing"
     digest.update(version.encode("utf-8"))
     digest.update(b"\0")
-    for path in (source_path, ROOT / "pyproject.toml", ROOT / "scripts/build/build_nuitka_modules.py"):
+    for name in ("CC", "CXX", "CL", "_CL_", "LINK", "CFLAGS", "LDFLAGS",
+                 "VCToolsVersion", "WindowsSDKVersion", "INCLUDE", "LIB"):
+        digest.update(f"{name}={os.environ.get(name, '')}\0".encode("utf-8"))
+    for path in (source_path,):
         resolved = path.resolve()
         root = ROOT.resolve()
         identity = resolved.relative_to(root) if resolved.is_relative_to(root) else resolved
@@ -311,28 +325,32 @@ def compile_nuitka_module(
     force: bool = False,
     lto: str = "no",
 ) -> Path:
-    """Compile one Python module to a .pyd using Nuitka --module with mtime caching."""
+    """Compile one Python module using its content and toolchain fingerprint."""
     stem = module_name.rsplit(".", 1)[-1]
     mod_cache = cache_dir / module_name
     expected_pyd = mod_cache / f"{stem}{_ext_suffix()}"
     fingerprint = module_fingerprint(module_name, source_path, lto=lto)
-    if not needs_rebuild(source_path, expected_pyd, fingerprint=fingerprint, force=force):
-        print(f"[cache] {module_name} -> {expected_pyd.name}")
-        return expected_pyd
+    candidates = _compiled_extension_matches(mod_cache, stem)
+    cached_pyd = expected_pyd if expected_pyd.is_file() else (
+        candidates[0] if len(candidates) == 1 else expected_pyd
+    )
+    if not needs_rebuild(source_path, cached_pyd, fingerprint=fingerprint, force=force):
+        print(f"[cache] {module_name} -> {cached_pyd.name}")
+        return cached_pyd
 
     _check_nuitka_version()
     mod_cache.mkdir(parents=True, exist_ok=True)
-    for old_ext in _compiled_extension_matches(mod_cache, stem):
-        if old_ext != expected_pyd:
-            old_ext.unlink()
+    # Invalidate before starting: a failed compiler must never leave a valid marker.
+    for old_ext in candidates:
+        old_ext.with_suffix(old_ext.suffix + ".fingerprint").unlink(missing_ok=True)
+        old_ext.unlink()
 
     cmd = [
         sys.executable,
         "-m",
         "nuitka",
-        "--module",
+        *NUITKA_COMPILE_OPTIONS,
         f"--output-dir={mod_cache}",
-        "--msvc=latest",
         f"--lto={lto}",
         f"--jobs={jobs}",
         "--assume-yes-for-downloads",
@@ -351,6 +369,38 @@ def compile_nuitka_module(
     return matches[0]
 
 
+def compile_modules(
+    modules: dict[str, Path], cache_dir: Path, *, jobs: int, workers: int | None = None,
+    force: bool = False, lto: str = "no",
+) -> dict[str, tuple[Path, Path]]:
+    """Compile independent modules concurrently within a shared CPU budget."""
+    if jobs < 1 or (workers is not None and workers < 1):
+        raise ValueError("jobs and workers must be positive")
+    if not modules:
+        return {}
+    worker_count = min(workers if workers is not None else 4, jobs, len(modules))
+    compiler_jobs = max(1, jobs // worker_count)
+    _compiler_identity()  # Resolve once before concurrent subprocesses.
+    started = perf_counter()
+    print(f"[nuitka] {len(modules)} modules; {worker_count} workers x {compiler_jobs} compiler jobs")
+    results: dict[str, Path] = {}
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+        futures = {
+            executor.submit(compile_nuitka_module, name, source, cache_dir,
+                            jobs=compiler_jobs, force=force, lto=lto): name
+            for name, source in modules.items()
+        }
+        try:
+            for future in as_completed(futures):
+                results[futures[future]] = future.result()
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
+    print(f"[nuitka] Completed in {perf_counter() - started:.1f}s")
+    return {name: (source, results[name]) for name, source in modules.items()}
+
+
 def _third_party_package_dir(module_name: str) -> Path:
     """Support Python package submodules only; reject ambiguous package roots."""
     top_pkg, separator, _ = module_name.partition(".")
@@ -363,6 +413,35 @@ def _third_party_package_dir(module_name: str) -> Path:
     return Path(locations[0])
 
 
+def _source_files(root: Path) -> dict[Path, Path]:
+    """Return a relative-path map without generated bytecode."""
+    files: dict[Path, Path] = {}
+    for directory, dirs, names in os.walk(root):
+        dirs[:] = [name for name in dirs if name != "__pycache__"]
+        for name in names:
+            path = Path(directory) / name
+            if path.suffix not in {".pyc", ".pyo"} and path.is_file():
+                files[path.relative_to(root)] = path
+    return files
+
+
+def _sync_files(destination: Path, desired: dict[Path, Path]) -> None:
+    """Mirror exactly, preserving unchanged mtimes for PyInstaller's work cache."""
+    if destination.exists():
+        for path in sorted(destination.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            if path.is_file() and path.relative_to(destination) not in desired:
+                path.unlink()
+            elif path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+    for relative, source in desired.items():
+        target = destination / relative
+        if target.is_file() and target.read_bytes() == source.read_bytes():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # A new timestamp lets PyInstaller notice changed content even if source mtimes match.
+        shutil.copyfile(source, target)
+
+
 def stage_workspace(
     *,
     src_package_dir: Path,
@@ -372,63 +451,140 @@ def stage_workspace(
     compiled_first_party: dict[str, tuple[Path, Path]],
     compiled_third_party: dict[str, tuple[Path, Path]],
 ) -> None:
-    """Copy fwmigrate (and optional third-party packages), replacing compiled .py with .pyd."""
-    if staged_src.exists():
-        shutil.rmtree(staged_src)
-    staged_src.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        src_package_dir,
-        staged_src / "fwmigrate",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
-    )
+    """Mirror source and compiled binaries, deleting obsolete files and keeping unchanged ones."""
+    first = {Path("fwmigrate") / rel: path for rel, path in _source_files(src_package_dir).items()}
+    third: dict[Path, Path] = {}
+    packages = {name.split(".", 1)[0]: name for name in compiled_third_party}
+    for package, module in sorted(packages.items()):
+        third.update({Path(package) / rel: path for rel, path in _source_files(_third_party_package_dir(module)).items()})
 
     hidden_imports: set[str] = set()
-
-    for module_name, (source_path, pyd_path) in compiled_first_party.items():
-        hidden_imports |= extract_hidden_imports(module_name, source_path) - {module_name}
-        rel_parts = module_name.split(".")
-        target_py = staged_src.joinpath(*rel_parts).with_suffix(".py")
-        if target_py.is_file():
-            target_py.unlink()
-        target_pyd = staged_src.joinpath(*rel_parts[:-1], pyd_path.name)
-        target_pyd.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pyd_path, target_pyd)
-
-    if staged_deps.exists():
+    for desired, compiled in ((first, compiled_first_party), (third, compiled_third_party)):
+        for module, (source, binary) in compiled.items():
+            hidden_imports |= extract_hidden_imports(module, source) - {module}
+            relative = Path(*module.split("."))
+            desired.pop(relative.with_suffix(".py"), None)
+            desired[relative.parent / binary.name] = binary
+    _sync_files(staged_src, first)
+    if third:
+        _sync_files(staged_deps, third)
+    elif staged_deps.exists():
         shutil.rmtree(staged_deps)
-    if compiled_third_party:
-        staged_deps.mkdir(parents=True, exist_ok=True)
-        copied_roots: set[str] = set()
-        for module_name, (source_path, pyd_path) in compiled_third_party.items():
-            top_pkg = module_name.split(".", 1)[0]
-            if top_pkg not in copied_roots:
-                pkg_dir = _third_party_package_dir(module_name)
-                shutil.copytree(
-                    pkg_dir,
-                    staged_deps / top_pkg,
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
-                )
-                copied_roots.add(top_pkg)
-            hidden_imports |= extract_hidden_imports(module_name, source_path) - {module_name}
-            rel_parts = module_name.split(".")
-            target_py = staged_deps.joinpath(*rel_parts).with_suffix(".py")
-            if target_py.is_file():
-                target_py.unlink()
-            target_pyd = staged_deps.joinpath(*rel_parts[:-1], pyd_path.name)
-            target_pyd.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(pyd_path, target_pyd)
-
-    filtered_imports = sorted(hidden_imports)
     hidden_imports_file.parent.mkdir(parents=True, exist_ok=True)
-    hidden_imports_file.write_text(
-        "".join(f"{name}\n" for name in filtered_imports),
-        encoding="utf-8",
-    )
+    content = "".join(f"{name}\n" for name in sorted(hidden_imports))
+    if not hidden_imports_file.is_file() or hidden_imports_file.read_text(encoding="utf-8") != content:
+        hidden_imports_file.write_text(content, encoding="utf-8")
+
+
+def _hash_file(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _file_manifest(root: Path) -> dict[str, str]:
+    return {path.relative_to(root).as_posix(): _hash_file(path)
+            for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def _hash_json(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _installed_environment() -> dict[str, object]:
+    """Capture installed package versions and file identities, including metadata changes."""
+    packages = []
+    for dist in importlib.metadata.distributions():
+        files = []
+        for relative in sorted(dist.files or (), key=str):
+            if relative.suffix in {".pyc", ".pyo"}:
+                continue
+            path = Path(dist.locate_file(relative))
+            if path.is_file():
+                # RECORD describes package content; actual file hashes also catch local modifications.
+                files.append((str(relative), _hash_file(path)))
+            else:
+                files.append((str(relative), None))
+        packages.append((dist.metadata.get("Name", ""), dist.version, files))
+    return {
+        "python": sys.version,
+        "executable": sys.executable,
+        "prefix": sys.prefix,
+        "platform": sysconfig.get_platform(),
+        "packages": sorted(packages, key=lambda p: (p[0], p[1], str(p[2]))),
+        "environment": {name: os.environ.get(name, "") for name in
+                        ("PATH", "PYTHONPATH", "PYTHONOPTIMIZE", "PYINSTALLER_CONFIG_DIR")},
+    }
+
+
+def _packaging_inputs(build_root: Path, args: list[str]) -> tuple[str, str]:
+    staged = {name: _file_manifest(build_root / name) for name in ("staged_src", "staged_deps")}
+    # Changes to module inventory, external inputs or installed dependencies require fresh analysis.
+    external = {}
+    for path in (ROOT / "scripts/desktop_server.py", ROOT / "scripts/assets/app.ico",
+                 ROOT / "scripts/assets/FirewallMigrationTool.manifest", ROOT / "pyproject.toml",
+                 Path(__file__), build_root / "nuitka_hidden_imports.txt"):
+        external[str(path)] = _hash_file(path)
+    # Include optional Python ABI compatibility DLLs supplied by the pipeline.
+    for index, arg in enumerate(args):
+        if arg == "--add-binary" and index + 1 < len(args):
+            path = Path(args[index + 1].split(";", 1)[0])
+            external[str(path)] = _hash_file(path)
+    environment = _hash_json({
+        "args": [arg for arg in args if arg != "--clean"], "external": external,
+        "installed": _installed_environment(),
+        "inventory": {name: sorted(files) for name, files in staged.items()},
+    })
+    return environment, _hash_json({"environment": environment, "staged": staged})
+
+
+def _read_packaging_state(path: Path) -> dict:
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _run_incremental_packaging(build_root: Path, args: list[str], cmd: list[str], env: dict[str, str]) -> int:
+    """Reuse verified output, or retain work cache only with compatible analysis inputs."""
+    started = perf_counter()
+    state_path = build_root / "pyinstaller.fingerprint.json"
+    backend = build_root / "pyinstaller_dist/fwmigrate-server"
+    executable = backend / "fwmigrate-server.exe"
+    environment, fingerprint = _packaging_inputs(build_root, args)
+    previous = _read_packaging_state(state_path)
+    clean = "--clean" in args
+    if not clean and previous.get("fingerprint") == fingerprint and executable.is_file():
+        if previous.get("output") == _file_manifest(backend):
+            print(f"[pyinstaller] Reusing verified backend ({perf_counter() - started:.1f}s)")
+            return 0
+        clean = True  # Output was modified or incomplete.
+    if previous.get("environment") != environment or not executable.is_file():
+        clean = True
+    state_path.unlink(missing_ok=True)
+    if clean and backend.exists():
+        shutil.rmtree(backend)
+    if clean and "--clean" not in cmd:
+        cmd.insert(3, "--clean")
+    result = subprocess.run(cmd, cwd=ROOT, env=env, check=False)
+    if result.returncode:
+        return result.returncode
+    if not executable.is_file():
+        raise RuntimeError(f"PyInstaller did not produce {executable}")
+    verify_frozen_backend(backend)
+    state = {"environment": environment, "fingerprint": fingerprint, "output": _file_manifest(backend)}
+    temporary = state_path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
+    temporary.replace(state_path)
+    print(f"[pyinstaller] {'Clean' if clean else 'Incremental'} packaging completed in {perf_counter() - started:.1f}s")
+    return 0
 
 
 def run_pyinstaller_staged(
     build_root: Path,
     pyinstaller_args: list[str],
+    *,
+    incremental: bool = False,
 ) -> int:
     """Invoke PyInstaller with staged_src/staged_deps precedence and AST hidden imports."""
     staged_src = build_root / "staged_src"
@@ -459,6 +615,10 @@ def run_pyinstaller_staged(
 
     path_args = [arg for p in extra_paths for arg in ("--paths", p)]
     cmd = [sys.executable, "-m", "PyInstaller", *path_args, *hidden_args, *pyinstaller_args]
+    if incremental:
+        return _run_incremental_packaging(build_root, pyinstaller_args, cmd, env)
+    # Clean/manual packaging must invalidate a previously reusable backend.
+    (build_root / "pyinstaller.fingerprint.json").unlink(missing_ok=True)
     proc = subprocess.run(cmd, cwd=ROOT, env=env, check=False)
     return proc.returncode
 
@@ -510,7 +670,10 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_INSTALLER_BUILD,
         help="Build root under installer/ (default: installer/build).",
     )
-    parser.add_argument("--jobs", type=int, default=_physical_cpu_count(), help="Parallel C compiler jobs.")
+    parser.add_argument("--jobs", type=int, default=_physical_cpu_count(), help="Total C compiler job budget.")
+    parser.add_argument("--workers", type=int, default=None, help="Concurrent Nuitka modules (default: up to 4).")
+    parser.add_argument("--incremental-pyinstaller", action="store_true",
+                        help="Reuse the desktop backend output and compatible PyInstaller work cache.")
     parser.add_argument("--clean", action="store_true", help="Clean cached Nuitka builds before compiling.")
     parser.add_argument("--force", action="store_true", help="Recompile all target modules regardless of mtime.")
     parser.add_argument("--lto", choices=("no", "yes"), default="no",
@@ -541,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.run_pyinstaller:
         if not remainder:
             parser.error("--run-pyinstaller requires PyInstaller arguments after '--'")
-        return run_pyinstaller_staged(build_root, remainder)
+        return run_pyinstaller_staged(build_root, remainder, incremental=args.incremental_pyinstaller)
 
     if args.verify_dist is not None:
         verify_frozen_backend(args.verify_dist)
@@ -561,17 +724,13 @@ def main(argv: list[str] | None = None) -> int:
     for mod in THIRD_PARTY_MODULES:
         _third_party_package_dir(mod)
 
-    compiled_first_party: dict[str, tuple[Path, Path]] = {}
-    for mod in TARGET_MODULES:
-        src_path = _module_source_path(mod)
-        pyd_path = compile_nuitka_module(mod, src_path, cache_dir, jobs=args.jobs, force=args.force, lto=args.lto)
-        compiled_first_party[mod] = (src_path, pyd_path)
-
-    compiled_third_party: dict[str, tuple[Path, Path]] = {}
-    for mod in THIRD_PARTY_MODULES:
-        src_path = _module_source_path(mod)
-        pyd_path = compile_nuitka_module(mod, src_path, cache_dir, jobs=args.jobs, force=args.force, lto=args.lto)
-        compiled_third_party[mod] = (src_path, pyd_path)
+    if args.jobs < 1 or (args.workers is not None and args.workers < 1):
+        parser.error("--jobs and --workers must be positive")
+    sources = {mod: _module_source_path(mod) for mod in (*TARGET_MODULES, *THIRD_PARTY_MODULES)}
+    compiled = compile_modules(sources, cache_dir, jobs=args.jobs, workers=args.workers,
+                               force=args.force, lto=args.lto)
+    compiled_first_party = {mod: compiled[mod] for mod in TARGET_MODULES}
+    compiled_third_party = {mod: compiled[mod] for mod in THIRD_PARTY_MODULES}
 
     stage_workspace(
         src_package_dir=ROOT / "src/fwmigrate",

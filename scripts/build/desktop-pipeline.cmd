@@ -15,6 +15,9 @@ if /i not "%MODE%"=="fast" if /i not "%MODE%"=="production" if /i not "%MODE%"==
 )
 
 set "NUITKA_CLEAN_FLAG="
+set "PYINSTALLER_CLEAN_FLAG="
+set "NUITKA_WORKER_ARGS="
+if defined FWMIGRATE_NUITKA_WORKERS set "NUITKA_WORKER_ARGS=--workers %FWMIGRATE_NUITKA_WORKERS%"
 set "NATIVE_FORCE_FLAG="
 set "USE_BUILD_CACHE=1"
 set "PROD_VALIDATION=0"
@@ -25,6 +28,7 @@ if /i "%MODE%"=="release" (
     set "USE_BUILD_CACHE=0"
     set "PROD_VALIDATION=1"
     set "NUITKA_CLEAN_FLAG=--clean"
+    set "PYINSTALLER_CLEAN_FLAG=--clean"
     set "NATIVE_FORCE_FLAG=--force"
 )
 
@@ -136,7 +140,7 @@ if defined PYTHON3T_DLL (
     set "EXTRA_PYINSTALLER_ARGS=--add-binary "%PYTHON3T_DLL%;.""
 )
 
-set "COMMON_PYINSTALLER_ARGS=--noconfirm --clean --windowed --noupx --name fwmigrate-server --icon "%ROOT%\scripts\assets\app.ico" --manifest "%ROOT%\scripts\assets\FirewallMigrationTool.manifest" --workpath "%INSTALLER_BUILD%\pyinstaller_work" --specpath "%INSTALLER_BUILD%\pyinstaller_spec" --distpath "%INSTALLER_BUILD%\pyinstaller_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-submodules waitress --collect-data fwmigrate --collect-data tzdata --exclude-module webview --exclude-module pythonnet --exclude-module clr_loader --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module fwmigrate.main --exclude-module tkinter --exclude-module unittest --exclude-module doctest --exclude-module pdb"
+set "COMMON_PYINSTALLER_ARGS=--noconfirm %PYINSTALLER_CLEAN_FLAG% --windowed --noupx --name fwmigrate-server --icon "%ROOT%\scripts\assets\app.ico" --manifest "%ROOT%\scripts\assets\FirewallMigrationTool.manifest" --workpath "%INSTALLER_BUILD%\pyinstaller_work" --specpath "%INSTALLER_BUILD%\pyinstaller_spec" --distpath "%INSTALLER_BUILD%\pyinstaller_dist" %EXTRA_PYINSTALLER_ARGS% --copy-metadata firewall-migration-tool --collect-submodules fwmigrate --collect-submodules waitress --collect-data fwmigrate --collect-data tzdata --exclude-module webview --exclude-module pythonnet --exclude-module clr_loader --exclude-module pytest --exclude-module _pytest --exclude-module pip --exclude-module setuptools --exclude-module wheel --exclude-module fwmigrate.main --exclude-module tkinter --exclude-module unittest --exclude-module doctest --exclude-module pdb"
 
 set "WEBVIEW2_INC=%WEBVIEW2_DIR%\build\native\include"
 set "WEBVIEW2_LIB=%WEBVIEW2_DIR%\build\native\x64\WebView2LoaderStatic.lib"
@@ -199,12 +203,12 @@ if errorlevel 1 goto :failed
 
 echo.
 echo Compiling Nuitka hot modules and staging mixed source tree...
-"%PYTHON%" scripts\build\build_nuitka_modules.py %NUITKA_CLEAN_FLAG% --build-root "%INSTALLER_BUILD%"
+"%PYTHON%" scripts\build\build_nuitka_modules.py %NUITKA_CLEAN_FLAG% %NUITKA_WORKER_ARGS% --build-root "%INSTALLER_BUILD%"
 if errorlevel 1 goto :failed
 
 echo.
 echo Packaging hybrid Nuitka + PyInstaller backend ^(version %APP_VERSION%, mode %MODE%^)...
-"%PYTHON%" scripts\build\build_nuitka_modules.py --build-root "%INSTALLER_BUILD%" --run-pyinstaller -- --onedir %COMMON_PYINSTALLER_ARGS% scripts\desktop_server.py
+"%PYTHON%" scripts\build\build_nuitka_modules.py --build-root "%INSTALLER_BUILD%" --run-pyinstaller --incremental-pyinstaller -- --onedir %COMMON_PYINSTALLER_ARGS% scripts\desktop_server.py
 if errorlevel 1 goto :failed
 
 echo.
