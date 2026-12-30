@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
-from ...relationships.managed_switch_topology import port_identity
+from ...relationships.topology.managed_switches import port_identity
 from ...relationships.references import (
     ReferenceKind,
     resolve_scoped_reference,

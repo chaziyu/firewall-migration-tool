@@ -175,8 +175,8 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
     build_managed_switch_topology = None
-    if importlib.util.find_spec("fwmigrate.vendors.fortigate.relationships.managed_switch_topology"):
-        from fwmigrate.vendors.fortigate.relationships.managed_switch_topology import build_managed_switch_topology
+    if importlib.util.find_spec("fwmigrate.vendors.fortigate.relationships.topology.managed_switches"):
+        from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import build_managed_switch_topology
 
     source = make_source(args.switch_count)
     reporter = FortiGateSourceReporter()

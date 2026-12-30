@@ -10,7 +10,7 @@ from ..model.config import FortiGateConfig
 from ..relationships.references.models import owned_vdom
 from ..model.network.zone import FGZone
 
-from ..relationships.sdwan import resolve_sdwan_member_zone
+from ..relationships.topology.sdwan import resolve_sdwan_member_zone
 from ..relationships.references import (
     ReferenceIndex,
     ReferenceKind,

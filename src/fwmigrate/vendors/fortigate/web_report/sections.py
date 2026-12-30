@@ -8,7 +8,7 @@ from typing import Any
 
 from ..report_values import address_report_records
 from ..derived import DerivedViews
-from ..relationships.managed_switch_topology import port_identity
+from ..relationships.topology.managed_switches import port_identity
 from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 

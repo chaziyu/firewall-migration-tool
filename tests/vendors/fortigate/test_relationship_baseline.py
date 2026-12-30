@@ -55,3 +55,30 @@ def test_relationship_benchmark_records_scale_and_graph_work_counts():
             assert case["measured_runs"] == 7
             assert case["counts"]["where_used_graph_builds"] == 1
             assert case["native_graph_memory_bytes"] > 0
+
+
+def test_r2_canonical_topology_modules_share_compatibility_exports():
+    from fwmigrate.vendors.fortigate.derived import FSSOGroupEvidence as DerivedFSSOGroupEvidence
+    from fwmigrate.vendors.fortigate.relationships.identity import FSSOGroupEvidence, build_fsso_group_evidence
+    from fwmigrate.vendors.fortigate.relationships.interface_topology import (
+        build_interface_topology as legacy_interface_builder,
+    )
+    from fwmigrate.vendors.fortigate.relationships.managed_switch_topology import (
+        build_managed_switch_topology as legacy_switch_builder,
+    )
+    from fwmigrate.vendors.fortigate.relationships.topology.interfaces import (
+        build_interface_topology as interface_builder,
+    )
+    from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import (
+        build_managed_switch_topology as switch_builder,
+    )
+    from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdwan_member_zone
+    from fwmigrate.vendors.fortigate.relationships.sdwan import (
+        resolve_sdwan_member_zone as legacy_sdwan_resolver,
+    )
+
+    assert legacy_interface_builder is interface_builder
+    assert legacy_switch_builder is switch_builder
+    assert legacy_sdwan_resolver is resolve_sdwan_member_zone
+    assert DerivedFSSOGroupEvidence is FSSOGroupEvidence
+    assert callable(build_fsso_group_evidence)

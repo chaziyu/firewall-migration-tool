@@ -109,8 +109,8 @@ def make_source(root: Path, scale: int, group_shape: str = "mixed") -> str:
 def _worker(root: Path, scale: int, warmup: int, repeat: int, group_shape: str) -> dict[str, Any]:
     from fwmigrate.native_runtime import native_status
     from fwmigrate.source_reporting import SourceReportMetrics
-    from fwmigrate.vendors.fortigate.relationships.interface_topology import build_interface_topology
-    from fwmigrate.vendors.fortigate.relationships.managed_switch_topology import build_managed_switch_topology
+    from fwmigrate.vendors.fortigate.relationships.topology.interfaces import build_interface_topology
+    from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import build_managed_switch_topology
     from fwmigrate.vendors.fortigate.relationships.references import build_reference_index, collect_broken_references
     from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
