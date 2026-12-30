@@ -12,6 +12,21 @@ from fwmigrate.vendors.fortigate.relationships.identity import (
 from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
 
 
+def test_empty_fsso_projection_does_not_scan_reference_occurrences():
+    config = FortiGateConfig()
+    references = build_reference_index(config)
+
+    class UnreadOccurrences:
+        def __init__(self):
+            self.references = references
+
+        @property
+        def occurrences(self):
+            raise AssertionError("empty FSSO projection should not scan occurrences")
+
+    assert build_fsso_group_evidence(config, references, UnreadOccurrences()) == ()
+
+
 def test_fsso_reverse_indexes_preserve_scope_duplicates_and_policy_ids():
     config = FortiGateConfig(
         identity={

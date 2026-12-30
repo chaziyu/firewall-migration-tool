@@ -28,6 +28,15 @@ def build_fsso_group_evidence(
     work_counts: dict[str, int] | None = None,
 ) -> tuple[FSSOGroupEvidence, ...]:
     """Build the existing FSSO-to-user-group-to-policy evidence projection."""
+    if not config.identity.fsso_groups:
+        if (
+            relationship_context is not None
+            and relationship_context.references is not references
+        ):
+            raise ValueError(
+                "FSSO evidence and relationship context must share the same ReferenceIndex"
+            )
+        return ()
     relationship_context = relationship_context or build_relationship_context(
         config, references
     )
