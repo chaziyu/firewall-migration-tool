@@ -1,4 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { Button } from '../../components/common/Button'
+import { FormGrid } from '../../components/common/FormGrid'
 import { PacketTraceResult } from './components/PacketTraceResult'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
@@ -82,8 +84,8 @@ export function PacketTracePanel({
 
   const inputPanel = (
     <form className="fw-sim-form fw-trace-form" aria-label="End-to-end packet flow simulator" onSubmit={(e) => void handleSubmit(e)}>
-      <div className="fw-sim-grid">
-        <label className="fw-sim-field">
+      <FormGrid className="fw-sim-grid">
+        <label className="ui-form-field">
           <span>Source IPv4</span>
           <input
             type="text"
@@ -93,7 +95,7 @@ export function PacketTracePanel({
             required
           />
         </label>
-        <label className="fw-sim-field">
+        <label className="ui-form-field">
           <span>Destination IPv4 (pre-NAT)</span>
           <input
             type="text"
@@ -103,7 +105,7 @@ export function PacketTracePanel({
             required
           />
         </label>
-        <label className="fw-sim-field">
+        <label className="ui-form-field">
           <span>Protocol</span>
           <select value={protocol} disabled={loading} onChange={(e) => { setProtocol(e.target.value); clearResult() }}>
             <option value="tcp">TCP</option>
@@ -112,7 +114,7 @@ export function PacketTracePanel({
             <option value="any">Any (broad match)</option>
           </select>
         </label>
-        <label className="fw-sim-field">
+        <label className="ui-form-field">
           <span>Destination port</span>
           <input
             type="text"
@@ -123,7 +125,7 @@ export function PacketTracePanel({
           />
         </label>
         {isFortiGate && options.vdoms.length > 1 && (
-          <label className="fw-sim-field">
+          <label className="ui-form-field">
             <span>VDOM</span>
             <select value={vdom} disabled={loading} onChange={(e) => { setVdom(e.target.value); setIngressInterface(''); setResult(null); setError(null) }}>
               <option value="">All VDOMs</option>
@@ -132,7 +134,7 @@ export function PacketTracePanel({
           </label>
         )}
         {!isFortiGate && (isAsa ? asaContexts.length > 0 : options.scopes?.length > 0) && (
-          <label className="fw-sim-field">
+          <label className="ui-form-field">
             <span>{isAsa ? 'Security context' : 'Policy scope'}</span>
             <select value={policyScope} disabled={loading} onChange={e => { setPolicyScope(e.target.value); setIngressInterface(''); clearResult() }}>
               <option value="">All scopes</option>
@@ -141,7 +143,7 @@ export function PacketTracePanel({
           </label>
         )}
         {!isFortiGate && !isAsa && options.virtualRouters.length > 0 && (
-          <label className="fw-sim-field">
+          <label className="ui-form-field">
             <span>Virtual / Logical Router</span>
             <select value={virtualRouter} disabled={loading} onChange={(e) => { setVirtualRouter(e.target.value); clearResult() }}>
               <option value="all">All Routers</option>
@@ -149,11 +151,11 @@ export function PacketTracePanel({
             </select>
           </label>
         )}
-      </div>
+      </FormGrid>
 
       <div className="fw-sim-actions fw-trace-actions">
         {(isFortiGate || isAsa) && (
-          <label className="fw-sim-field">
+          <label className="ui-form-field">
             <span>Ingress interface</span>
             <select value={ingressInterface} disabled={loading} onChange={(e) => { setIngressInterface(e.target.value); clearResult() }}>
               <option value="">Auto (reverse route)</option>
@@ -164,9 +166,9 @@ export function PacketTracePanel({
             </select>
           </label>
         )}
-        <button type="submit" className="primary-button button-compact" disabled={loading || !srcIp.trim() || !dstIp.trim() || ((isFortiGate || isAsa) && invalidIngress)}>
+        <Button type="submit" variant="primary" size="compact" disabled={loading || !srcIp.trim() || !dstIp.trim() || ((isFortiGate || isAsa) && invalidIngress)}>
           {loading ? 'Tracing…' : 'Trace Packet'}
-        </button>
+        </Button>
       </div>
     </form>
   )

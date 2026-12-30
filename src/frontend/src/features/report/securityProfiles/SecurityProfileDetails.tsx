@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PropertyTable } from '../../../components/common/PropertyTable'
 import { defaultColumns, fieldLabel } from '../presentation/columns'
 import { cellSummary, safeValue, type ReportRow } from '../reportFormatting'
 import styles from './SecurityProfiles.module.css'
@@ -17,7 +18,7 @@ export function SecurityProfileReferences({ row, subsection = '', navigate, inli
     {row.reference_coverage != null && <p className="inspector-caption">{String(row.usage_status ?? 'Unverified')} · {String(row.reference_coverage)}</p>}
     {(inline || open) && <RelationshipViewer key={String(row.object_id ?? row.name ?? '')} model={securityProfileRelationshipModel(row, subsection)} navigate={navigate} />}
   </div>
-  return inline ? content : <details className="report-detail-group fw-expander" onToggle={event => setOpen(event.currentTarget.open)}><summary>Security profile relationships</summary>{content}</details>
+  return inline ? content : <details className="report-detail-group ui-collapsible" onToggle={event => setOpen(event.currentTarget.open)}><summary className="ui-collapsible-summary"><span>Security profile relationships</span></summary><div className="ui-collapsible-body">{content}</div></details>
 }
 
 function SecurityProfileRuleTable({ title, rows }: { title: string; rows: ReportRow[] }) {
@@ -51,8 +52,11 @@ export function SecurityProfileDetails({ row, subsection, vendor, onRelationship
     {Boolean(description) && <p>{String(description)}</p>}
     {(row.policy_references != null || row.rule_references != null) && <button type="button" className="text-button" onClick={onRelationships} disabled={!onRelationships}>Referencing policies / rules: {String(row.policy_references ?? row.rule_references)}</button>}
     {!!keys.length && <section className="report-detail-group"><h4>Configuration Summary</h4>
-      {Array.from(new Set(keys)).map(key => <div className="fw-kv-row" key={key}><span>{fieldLabel(key)}</span>
-        <strong>{cellSummary(safeValue(row[key], key))}</strong></div>)}
+      <PropertyTable columns="single" items={Array.from(new Set(keys)).map(key => ({
+        key,
+        label: fieldLabel(key),
+        value: cellSummary(safeValue(row[key], key)),
+      }))} />
     </section>}
     {Object.entries(collections).map(([key, title]) => {
       const value = row[key]

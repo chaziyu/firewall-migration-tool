@@ -17,6 +17,7 @@ void TryNavigateWhenReady(AppState& app);
 void RefreshBridgeBackendGeneration(AppState& app);
 void ResizeWebViewToClient(AppState& app);
 void SetWebViewDefaultBackgroundColor(AppState& app);
+void SetWebViewZoomPercent(AppState& app, int zoomPercent);
 void SetWebViewMemoryTargetLevel(AppState& app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL level);
 void ScheduleWebViewBackgroundMemoryTarget(AppState& app);
 void CancelWebViewBackgroundMemoryTarget(AppState& app);

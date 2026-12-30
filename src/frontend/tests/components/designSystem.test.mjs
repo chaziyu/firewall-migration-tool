@@ -9,14 +9,14 @@ import { loadCjs } from '../support/testHelpers.mjs'
 
 const { Button } = loadCjs('../src/components/common/Button.tsx', { 'react/jsx-runtime': jsxRuntime })
 
-test('button variants preserve legacy classes without conflicting styles', () => {
+test('button applies explicit variants and defaults to primary without parsing legacy classes', () => {
   assert.equal(Button({ children: 'Save' }).props.className, 'primary-button')
   for (const variant of ['primary', 'secondary', 'outline', 'text']) {
     assert.equal(Button({ children: 'Save', variant }).props.className, `${variant}-button`)
-    assert.equal(Button({ children: 'Save', className: `extra ${variant}-button` }).props.className, `${variant}-button extra`)
+    assert.equal(Button({ children: 'Save', variant, className: 'extra' }).props.className, `${variant}-button extra`)
   }
-  assert.equal(Button({ children: 'Save', variant: 'outline', className: 'primary-button secondary-button extra' }).props.className, 'outline-button extra')
-  assert.equal(Button({ children: 'Save', className: 'primary-button text-button' }).props.className, 'text-button')
+  assert.equal(Button({ children: 'Save', variant: 'outline', className: 'extra' }).props.className, 'outline-button extra')
+  assert.equal(Button({ children: 'Save', className: 'extra' }).props.className, 'primary-button extra')
 })
 
 test('button forwards native attributes, children, and callbacks', () => {
@@ -90,23 +90,35 @@ test('common design-system primitives render expected semantic markup and classe
   assert.equal(summary.props.className, 'ui-collapsible-summary')
   assert.equal(summary.props.children[1].props.className, 'ui-collapsible-meta')
 
-  const KeyValueGrid = loadCommon('KeyValueGrid.tsx', 'KeyValueGrid')
-  const grid = KeyValueGrid({
+  const PropertyTable = loadCjs('../src/components/common/PropertyTable.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    './PropertyTable.module.css': new Proxy({}, { get: (_t, prop) => String(prop) }),
+  }).PropertyTable
+  const grid = PropertyTable({
     items: [
-      { label: 'Vendor', value: 'FortiGate' },
-      { label: 'IP', value: '10.0.0.1', mono: true },
+      { key: 'vendor', label: 'Vendor', value: 'FortiGate' },
+      { key: 'ip', label: 'IP', value: '10.0.0.1', mono: true },
+      { key: 'count', label: 'Count', value: 0 },
     ],
   })
-  assert.equal(grid.type, 'dl')
-  assert.equal(grid.props.className, 'ui-kv-grid')
-  const rows = grid.props.children
-  assert.equal(rows.length, 2)
+  const dl = grid.props.children
+  assert.equal(dl.type, 'dl')
+  assert.equal(dl.props['data-property-table'], '')
+  assert.equal(dl.props['data-property-columns'], 'auto')
+  const rows = dl.props.children
+  assert.equal(rows.length, 3)
+  assert.equal(rows[0].props.children[1].props['data-property-value'], '')
   assert.equal(rows[0].props.children[1].props.className, undefined)
-  assert.equal(rows[1].props.children[1].props.className, 'ui-kv-mono')
-  const bordered = KeyValueGrid({ bordered: true, items: [{ label: 'Evidence', value: 'Complete value', wide: true }] })
-  assert.equal(bordered.props.className, 'ui-kv-grid ui-kv-grid-bordered')
-  assert.equal(bordered.props.children[0].props.className, 'ui-kv-item ui-kv-item-wide')
-  assert.equal(bordered.props.children[0].props.children[1].props.children, 'Complete value')
+  assert.equal(rows[1].props.children[1].props.className, 'mono')
+  assert.equal(rows[2].props.className, 'row full')
+  assert.equal(rows[2].props.children[1].props.children.props.children, 0)
+  const single = PropertyTable({
+    columns: 'single',
+    items: [{ key: 'ev', label: 'Evidence', value: 'Complete value', wide: true }],
+  })
+  assert.equal(single.props.children.props['data-property-columns'], 'single')
+  assert.equal(single.props.children.props.children[0].props.className, 'row full wide')
+  assert.equal(single.props.children.props.children[0].props.children[1].props.children.props.children, 'Complete value')
 })
 
 async function collectSourceFiles(dir) {

@@ -9,6 +9,50 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
+function loadChatWidget(hooks) {
+  const chatApi = loadCjs('../src/features/chat/chatApi.ts', {})
+  const chatModes = loadCjs('../src/features/chat/chatModes.ts', {})
+  const useChatSettings = loadCjs('../src/features/chat/useChatSettings.ts', {
+    react: hooks,
+    './chatApi': chatApi,
+  })
+  const useChatSession = loadCjs('../src/features/chat/useChatSession.ts', {
+    react: hooks,
+    './chatApi': chatApi,
+  })
+  const ChatSettings = loadCjs('../src/features/chat/ChatSettings.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    './useChatSettings': useChatSettings,
+  })
+  const ChatMessages = loadCjs('../src/features/chat/ChatMessages.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    './markdown': { renderMarkdownBlocks: (s) => [s] },
+    './chatModes': chatModes,
+    './useChatSettings': useChatSettings,
+    './ChatSettings': ChatSettings,
+  })
+  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    './chatModes': chatModes,
+    './useChatSettings': useChatSettings,
+    './useChatSession': useChatSession,
+    './ChatSettings': ChatSettings,
+    './ChatMessages': ChatMessages,
+    './ConfigChatWidget.css': {},
+  })
+  const chatComponents = new Set([ChatSettings.ChatImportControl, ChatSettings.ChatManualKeyControl, ChatSettings.ChatSettingsDrawer, ChatMessages.ChatMessages])
+  const expandChat = (node) => {
+    if (Array.isArray(node)) return node.flatMap(expandChat)
+    if (node && typeof node === 'object') {
+      if (chatComponents.has(node.type)) return expandChat(node.type(node.props))
+      return [node, ...expandChat(node.props?.children)]
+    }
+    return []
+  }
+  return { ConfigChatWidget, expandChat }
+}
+
 test('renderMarkdownBlocks formats markdown cleanly and escapes text without dangerouslySetInnerHTML', async () => {
   const { renderMarkdownBlocks } = await vite.load('/src/features/chat/markdown.tsx')
   const { ConfigChatWidget } = await vite.load('/src/features/chat/ConfigChatWidget.tsx')
@@ -67,17 +111,10 @@ test('chat Markdown renders tables with alignment, inline formatting and safe te
 test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt', async () => {
   const cleanups = []
   const { hooks, resetCursor, flushEffects } = createHookHarness()
-  const chatApi = loadCjs('../src/features/chat/chatApi.ts', {})
-  const modExports = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-    './chatApi': chatApi,
-    './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './markdown': { renderMarkdownBlocks: (s) => [s] },
-  })
+  const { ConfigChatWidget, expandChat } = loadChatWidget(hooks)
   const render = () => {
     resetCursor()
-    return nodes(modExports.ConfigChatWidget({
+    return expandChat(ConfigChatWidget({
       vendor: 'FortiGate',
       filename: 'edge.conf',
       preview: { vendor: 'fortigate', source_digest: 'synthetic-digest', evidence_id: 'synthetic-evidence', source_evidence: { source_name: 'edge.conf', source_text: 'config system global\nend' } },
@@ -159,17 +196,11 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
 
 test('CTC setup exposes JSON import before provisioning and restores without manual credential controls', async () => {
   const harness = createHookHarness()
-  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-    './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-    react: harness.hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './markdown': { renderMarkdownBlocks: (s) => [s] },
-  })
+  const { ConfigChatWidget, expandChat } = loadChatWidget(harness.hooks)
   const props = { vendor: 'FortiGate', filename: 'synthetic.conf', preview: { vendor: 'fortigate' }, open: true }
   const render = () => {
     harness.resetCursor()
-    return nodes(ConfigChatWidget(props))
+    return expandChat(ConfigChatWidget(props))
   }
   const emptyKey = { configured: false, source: null, masked: null }
   let status = {
@@ -250,17 +281,13 @@ test('CTC setup exposes JSON import before provisioning and restores without man
 
     // A fresh component restores the provider from the backend without setup.
     const fresh = createHookHarness()
-    const freshWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-      './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-      react: fresh.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
-    }).ConfigChatWidget
+    const freshLoaded = loadChatWidget(fresh.hooks)
     fresh.resetCursor()
-    freshWidget(props)
+    freshLoaded.ConfigChatWidget(props)
     fresh.flushEffects()
     await tick()
     fresh.resetCursor()
-    const restored = nodes(freshWidget(props))
+    const restored = freshLoaded.expandChat(freshLoaded.ConfigChatWidget(props))
     assert.ok(!restored.some(n => n.props?.id === 'fw-chat-provider'))
     assert.ok(restored.some(n => n.type === 'textarea'))
     assert.ok(!restored.some(n => n.props?.id === 'fw-chat-provider-file'))
@@ -275,17 +302,13 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     // Public/LAN permission flags must not expose import.
     status = { ...status, ctc_import_allowed: false, can_remember: false }
     const publicHarness = createHookHarness()
-    const publicWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-      './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-      react: publicHarness.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
-    }).ConfigChatWidget
+    const publicLoaded = loadChatWidget(publicHarness.hooks)
     publicHarness.resetCursor()
-    publicWidget(props)
+    publicLoaded.ConfigChatWidget(props)
     publicHarness.flushEffects()
     await tick()
     publicHarness.resetCursor()
-    const publicTree = nodes(publicWidget(props))
+    const publicTree = publicLoaded.expandChat(publicLoaded.ConfigChatWidget(props))
     assert.ok(!publicTree.some(n => n.props?.id === 'fw-chat-key-input'))
     assert.ok(!publicTree.some(n => n.props?.id === 'fw-chat-provider-file'))
   } finally {
@@ -376,19 +399,13 @@ test('workspace chat supports general and tool modes without source preview', as
 
 test('closing chat during inference preserves request, draft and unread response', async () => {
   const harness = createHookHarness()
-  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-    './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-    './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-    react: harness.hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './markdown': { renderMarkdownBlocks: s => [s] },
-  })
+  const { ConfigChatWidget, expandChat } = loadChatWidget(harness.hooks)
   let open = true
   const statuses = []
   const onStatusChange = status => statuses.push(status)
   const render = () => {
     harness.resetCursor()
-    return nodes(ConfigChatWidget({ vendor: 'firewall', filename: '', mode: 'general',
+    return expandChat(ConfigChatWidget({ vendor: 'firewall', filename: '', mode: 'general',
       open, onOpenChange: next => { open = next }, onStatusChange, hideFloatingTrigger: true }))
   }
   const originalFetch = globalThis.fetch

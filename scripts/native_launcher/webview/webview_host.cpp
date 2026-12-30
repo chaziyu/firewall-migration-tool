@@ -6,10 +6,12 @@
 #include "../utilities/com_callback.h"
 #include "../utilities/encoding.h"
 #include "../utilities/paths.h"
+#include "../utilities/preferences.h"
 
 #include <objbase.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <memory>
 #include <string_view>
 
@@ -142,6 +144,12 @@ void SetWebViewDefaultBackgroundColor(AppState& app) {
     controller2->put_DefaultBackgroundColor(color);
 }
 
+void SetWebViewZoomPercent(AppState& app, int zoomPercent) {
+    if (!app.webview_ctrl) return;
+    const int clamped = std::clamp(((zoomPercent + 5) / 10) * 10, 70, 150);
+    app.webview_ctrl->put_ZoomFactor(static_cast<double>(clamped) / 100.0);
+}
+
 void SetWebViewMemoryTargetLevel(AppState& app, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL level) {
     if (!app.hwnd || !app.webview || app.shutdown_started) return;
     Microsoft::WRL::ComPtr<ICoreWebView2_19> webview19;
@@ -166,9 +174,11 @@ void ApplyWebViewSettings(ICoreWebView2* webview) {
     if (!webview) return;
     ICoreWebView2Settings* settings = nullptr;
     if (FAILED(webview->get_Settings(&settings)) || !settings) return;
+    // Fail-closed: default context menus are enabled only after the restricted
+    // ContextMenuRequested filter is successfully registered below.
     settings->put_AreDefaultContextMenusEnabled(FALSE);
     settings->put_AreDevToolsEnabled(FALSE);
-    settings->put_IsZoomControlEnabled(FALSE);
+    settings->put_IsZoomControlEnabled(TRUE);
     settings->put_IsStatusBarEnabled(FALSE);
 
     ICoreWebView2Settings3* settings3 = nullptr;
@@ -208,11 +218,11 @@ bool VerifyWebViewSettings(ICoreWebView2* webview) {
         && SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings5))) && settings5
         && SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings6))) && settings6;
     BOOL value = TRUE;
+    auto enabled = [&](HRESULT result) { return SUCCEEDED(result) && value; };
     auto disabled = [&](HRESULT result) { return SUCCEEDED(result) && !value; };
     if (ok) {
-        ok = disabled(settings->get_AreDefaultContextMenusEnabled(&value));
         value = TRUE; ok = ok && disabled(settings->get_AreDevToolsEnabled(&value));
-        value = TRUE; ok = ok && disabled(settings->get_IsZoomControlEnabled(&value));
+        value = FALSE; ok = ok && enabled(settings->get_IsZoomControlEnabled(&value));
         value = TRUE; ok = ok && disabled(settings->get_IsStatusBarEnabled(&value));
         value = TRUE; ok = ok && disabled(settings3->get_AreBrowserAcceleratorKeysEnabled(&value));
         value = TRUE; ok = ok && disabled(settings4->get_IsPasswordAutosaveEnabled(&value));
@@ -286,6 +296,41 @@ void InitializeWebView2(AppState& app) {
 
                     if (app.webview) {
                         ApplyWebViewSettings(app.webview);
+                        Microsoft::WRL::ComPtr<ICoreWebView2_11> webview11;
+                        if (SUCCEEDED(app.webview->QueryInterface(IID_PPV_ARGS(&webview11))) && webview11) {
+                            auto* contextMenuHandler = ComCallback<ICoreWebView2ContextMenuRequestedEventHandler,
+                                ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs*>::Create(
+                                [](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) {
+                                    Microsoft::WRL::ComPtr<ICoreWebView2ContextMenuItemCollection> items;
+                                    UINT32 count = 0;
+                                    if (FAILED(args->get_MenuItems(&items)) || !items || FAILED(items->get_Count(&count))) return;
+                                    for (UINT32 i = count; i > 0; --i) {
+                                        Microsoft::WRL::ComPtr<ICoreWebView2ContextMenuItem> item;
+                                        if (FAILED(items->GetValueAtIndex(i - 1, &item)) || !item) continue;
+                                        PWSTR rawName = nullptr;
+                                        if (FAILED(item->get_Name(&rawName)) || !rawName) {
+                                            items->RemoveValueAtIndex(i - 1);
+                                            continue;
+                                        }
+                                        const std::wstring_view name(rawName);
+                                        const bool allowed = name == L"cut" || name == L"copy" || name == L"paste" || name == L"selectAll";
+                                        CoTaskMemFree(rawName);
+                                        if (!allowed) items->RemoveValueAtIndex(i - 1);
+                                    }
+                                });
+                            EventRegistrationToken contextMenuToken{};
+                            if (SUCCEEDED(webview11->add_ContextMenuRequested(contextMenuHandler, &contextMenuToken))) {
+                                Microsoft::WRL::ComPtr<ICoreWebView2Settings> menuSettings;
+                                if (SUCCEEDED(app.webview->get_Settings(&menuSettings)) && menuSettings) {
+                                    menuSettings->put_AreDefaultContextMenusEnabled(TRUE);
+                                }
+                            }
+                            contextMenuHandler->Release();
+                        }
+                        const JsonValue initialPrefs = LoadDesktopPreferences();
+                        if (const JsonValue* zoom = initialPrefs.Get("zoom"); zoom && zoom->type == JsonValue::Type::Int) {
+                            SetWebViewZoomPercent(app, static_cast<int>(zoom->int_val));
+                        }
 #ifdef FWMIGRATE_ACCEPTANCE_BUILD
                         RecordStartupEvent(VerifyWebViewSettings(app.webview)
                             ? "webview_security_settings_verified" : "webview_security_settings_failed");
@@ -362,6 +407,7 @@ void InitializeWebView2(AppState& app) {
       get_preferences: function() { return invoke('get_preferences', {}); },
       update_preferences: function(patch) { return invoke('update_preferences', { patch: patch || {} }); },
       reset_preference: function(key) { return invoke('reset_preference', { key: typeof key === 'string' ? key : '' }); },
+      set_zoom: function(percent) { return invoke('set_zoom', { percent: typeof percent === 'number' ? percent : 100 }); },
       open_file: function(accept) {
         return invoke('open_file', { accept: typeof accept === 'string' ? accept : '' });
       },

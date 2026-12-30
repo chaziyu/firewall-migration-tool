@@ -101,12 +101,9 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './DataTable.module.css': new Proxy({}, { get: (_t, prop) => String(prop) }),
     './useVirtualRows': { useVirtualRows },
   }).DataTable
-  const KeyValueGrid = loadCjs('../src/components/common/KeyValueGrid.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-  }).KeyValueGrid
   const PropertyTable = loadCjs('../src/components/common/PropertyTable.tsx', {
     'react/jsx-runtime': jsxRuntime,
+    './PropertyTable.module.css': new Proxy({}, { get: (_t, prop) => String(prop) }),
   }).PropertyTable
   const policyColumns = loadCjs('../src/features/report/schemas/policyColumns.ts', {
     '../reportFormatting.ts': reportShared,
@@ -118,7 +115,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
-    '../../components/common/KeyValueGrid': { KeyValueGrid },
     '../../components/common/PropertyTable': { PropertyTable },
     './presentation/columns': presentation,
     './presentation/singleton': presentation,
@@ -188,7 +184,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const identity = loadCjs('../src/features/report/identity/categories.ts', {})
   const fmcSettings = loadCjs('../src/features/report/fmcSettingsPresentation.ts', {})
   const baseMocks = {
-    '../../../components/common/KeyValueGrid': { KeyValueGrid },
     '../../../components/common/PropertyTable': { PropertyTable },
     '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     '../../../components/templates/TabBar': { TabBar },

@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../common/Button'
-import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { PageHeader, type WorkspaceTopbarActions } from './PageHeader'
 import { Sidebar, type SidebarWorkspaceMeta, type WorkspaceMode } from './Sidebar'
 import { WORKSPACE_MODES } from './workspaceModes'
 import { ToolHeaderContext } from './toolHeaderContext'
 import styles from './AppLayout.module.css'
-import { observeWorkspaceViewport } from './workspaceViewport'
 
 export function AppLayout({
   children,
@@ -52,8 +50,6 @@ export function AppLayout({
     return () => window.removeEventListener('keydown', onKey)
   }, [mobileOpen])
   const resetDialog = useRef<HTMLDialogElement>(null)
-  const mainRef = useRef<HTMLElement>(null)
-  useEffect(() => mainRef.current ? observeWorkspaceViewport(mainRef.current) : undefined, [])
   const [toolHeaderHost, setToolHeaderHost] = useState<HTMLDivElement | null>(null)
   const showSidebar = Boolean(workspaceMeta || onSelectMode)
 
@@ -77,7 +73,7 @@ export function AppLayout({
           onToggleTheme={onToggleTheme}
         />
       )}
-      <main ref={mainRef} className="app-content fw-main">
+      <main className="app-content fw-main">
         <PageHeader
           page={showSidebar && !workspaceMeta ? { ...page, title: WORKSPACE_MODES.find(mode => mode.id === (activeMode ?? 'report'))?.label ?? page.title } : page}
           hasSidebar={showSidebar}
@@ -95,7 +91,7 @@ export function AppLayout({
         aria-describedby="workspace-reset-description"
         onCancel={(event) => {
           event.preventDefault()
-          if (resetDialog.current) void closeDialogWithTransition(resetDialog.current)
+          resetDialog.current?.close()
         }}
       >
         <h2 id="workspace-reset-title">Load a new configuration?</h2>
@@ -105,7 +101,7 @@ export function AppLayout({
             type="button"
             variant="secondary"
             onClick={() => {
-              if (resetDialog.current) void closeDialogWithTransition(resetDialog.current)
+              resetDialog.current?.close()
             }}
           >
             Cancel
@@ -114,7 +110,7 @@ export function AppLayout({
             type="button"
             disabled={resetting || !workspaceMeta}
             onClick={() => {
-              if (resetDialog.current) void closeDialogWithTransition(resetDialog.current)
+              resetDialog.current?.close()
               setMobileOpen(false)
               onNewWorkspace()
             }}

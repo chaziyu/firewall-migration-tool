@@ -1,3 +1,3 @@
 export function ErrorBanner({ message }: { message: string }) {
-  return <p className="error-banner" role="alert">{message}</p>
+  return <p className="ui-alert ui-alert-danger error-banner" role="alert">{message}</p>
 }

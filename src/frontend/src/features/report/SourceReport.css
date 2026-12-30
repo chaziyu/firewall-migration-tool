@@ -33,9 +33,9 @@
 
 .excel-profile-control select {
   width: 84px;
-  min-height: 36px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
+  min-height: var(--control-height);
+  padding: 6px var(--space-2);
+  border: var(--border-width) solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
   color: var(--text-main);
@@ -44,9 +44,9 @@
 .excel-profile {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--font-size-small);
 }
 
 .excel-profile select {
@@ -103,31 +103,40 @@
   display: none;
 }
 
-.report-toolbar,
-.report-filter-controls {
+.report-action-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-}
-
-.report-toolbar {
   align-items: center;
-  justify-content: space-between;
-  margin: 12px 0;
+  gap: var(--space-2);
+  min-height: var(--control-height-compact);
+  margin: var(--space-1) 0;
 }
 
-.report-toolbar input,
-.report-toolbar select {
+.report-action-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-small);
+  color: var(--text-muted);
+}
+
+.report-action-bar select {
+  box-sizing: border-box;
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
   min-width: 145px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--line-strong);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
   color: var(--text-main);
+  font-size: var(--font-size-small);
 }
 
-.report-search-control input {
-  min-width: 240px;
+.report-action-bar select:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: var(--color-primary);
 }
 
 .report-empty {
@@ -138,10 +147,10 @@
 }
 
 .source-report .report-overview-heading {
-  margin: 0 0 10px;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.5;
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-section);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-section);
   color: var(--text-main);
 }
 
@@ -191,7 +200,7 @@
 }
 
 .source-report .configuration-summary tr:has(button:focus-visible) {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -287,7 +296,7 @@
 }
 
 .report-filter-button:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -309,8 +318,8 @@
   max-width: 100%;
   overflow: auto;
   scrollbar-gutter: stable;
-  border: 1px solid var(--table-outer-border);
-  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--table-outer-border);
+  border-radius: var(--radius-none);
   background: var(--surface);
 }
 
@@ -318,7 +327,8 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-regular);
   line-height: 1.3;
   text-align: start;
   background: var(--surface);
@@ -327,15 +337,15 @@
 .report-table:not([data-shared-table]) th,
 .report-table:not([data-shared-table]) td {
   box-sizing: border-box;
-  padding: 3px 8px;
-  border-bottom: 1px solid var(--table-border);
+  padding: 6px var(--space-2);
+  border-bottom: var(--border-width) solid var(--table-border);
   overflow-wrap: anywhere;
   vertical-align: top;
 }
 
 .report-table:not([data-shared-table]) th:not(:last-child),
 .report-table:not([data-shared-table]) td:not(:last-child) {
-  border-inline-end: 1px solid var(--table-border);
+  border-inline-end: var(--border-width) solid var(--table-border);
 }
 
 .report-table:not([data-shared-table]) th {
@@ -344,13 +354,13 @@
   top: 0;
   z-index: 2;
   height: var(--table-header-height);
-  padding: 4px 8px;
+  padding: 6px var(--space-2);
   text-align: start;
   vertical-align: middle;
   background: var(--surface-muted);
   color: var(--text-heading);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-semibold);
   line-height: 1.3;
 }
 
@@ -374,7 +384,7 @@
 .validation-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--font-size-small);
   text-align: left;
 }
 
@@ -454,8 +464,7 @@
   text-align: left;
 }
 
-.validation-group:hover,
-.report-column-selector summary:hover {
+.validation-group:hover {
   background: var(--surface-hover);
 }
 
@@ -557,8 +566,8 @@
   margin: auto;
   overflow: hidden;
   padding: clamp(16px, 2vw, 28px);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--text-main);
   box-shadow: var(--shadow-popover);
@@ -599,35 +608,23 @@ body:has(.finding-inspector[open]) {
   overscroll-behavior: contain;
 }
 
-.finding-details,
 .finding-nested {
   display: grid;
   gap: 10px;
   margin: 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
 }
 
-.finding-details {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 20px 24px;
-  align-items: start;
-}
-
-.finding-details dt,
 .finding-nested dt {
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
 }
 
-.finding-details dd,
 .finding-nested dd {
   margin: 2px 0 0;
   overflow-wrap: anywhere;
-}
-
-.finding-nested {
-  padding-left: 14px;
-  border-left: 2px solid var(--line);
 }
 
 .finding-object-target {
@@ -685,100 +682,6 @@ body:has(.finding-inspector[open]) {
   margin: 4px 0 0;
   color: var(--text-muted);
   font-size: 13px;
-}
-
-.report-column-selector {
-  position: relative;
-}
-
-.report-column-selector summary {
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.report-column-selector > div {
-  position: absolute;
-  right: 0;
-  z-index: 4;
-  display: grid;
-  gap: 8px;
-  width: min(260px, 75vw);
-  max-height: 55vh;
-  overflow: auto;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  box-shadow: var(--shadow-popover);
-}
-
-.report-column-selector label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
-}
-
-.source-report .report-filter-controls {
-  gap: 6px;
-  max-width: 100%;
-}
-
-.source-report .report-toolbar {
-  justify-content: flex-start;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 0;
-}
-
-.source-report .report-toolbar .report-search-control {
-  flex: 1 1 130px;
-  min-width: 110px;
-  max-width: 280px;
-}
-
-.source-report .report-toolbar .report-search-control input {
-  width: 100%;
-  min-width: 0;
-}
-
-.source-report .report-toolbar .report-filter-controls {
-  align-items: center;
-}
-
-.source-report .report-toolbar .report-column-selector {
-  margin-left: auto;
-}
-
-.source-report .report-toolbar input[type='search'],
-.source-report .report-toolbar select,
-.source-report .report-toolbar > .report-column-selector > summary,
-.source-report .report-toolbar .report-filter-controls > button,
-.source-report .report-toolbar .fw-table-toolbar-right > button,
-.source-report .report-toolbar .fw-table-toolbar-right > .report-column-selector > summary {
-  box-sizing: border-box;
-  height: var(--control-height-compact);
-  min-height: var(--control-height-compact);
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12.5px;
-  line-height: 20px;
-}
-
-.source-report .report-toolbar select {
-  max-width: 145px;
-}
-
-.source-report .report-toolbar .report-filter-controls > button {
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.source-report .report-toolbar .report-filter-controls > button:disabled {
-  opacity: .5;
-  cursor: default;
 }
 
 .source-report .report-table .finding-inline-link {

@@ -362,7 +362,7 @@ export function SourceIntakeView({
           <Button
             type="button"
             variant="secondary"
-            className="button-compact"
+            size="compact"
             onClick={() => onSwitchView('collect')}
           >
             Or collect from a live device

@@ -237,7 +237,7 @@ test('DataTable defaults to four-line limited wrapping and keeps full text in it
     rowKey: row => row.name,
   }))
   assert.match(html, /data-limited-wrap="true"/)
-  assert.match(html, /--data-row-height:35px/)
+  assert.doesNotMatch(html, /--data-row-height:/)
   assert.match(html, /data-cell-frame="true"/)
   assert.match(html, /title="A long value for configuration evidence"/)
 })

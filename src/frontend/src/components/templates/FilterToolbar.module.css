@@ -1,19 +1,19 @@
 .toolbar {
   container-type: inline-size;
-  min-height: 36px;
+  min-height: var(--control-height);
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .left {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   flex: 1 1 240px;
   min-width: 0;
 }
@@ -31,16 +31,16 @@
   width: 100%;
   height: var(--control-height-compact);
   padding: 0 var(--space-6) 0 var(--space-3);
-  border: 1px solid var(--line);
+  border: var(--border-width) solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
   color: var(--text-main);
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--font-size-small);
 }
 
 .searchInput:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -57,7 +57,7 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .clearBtn:hover {
@@ -67,7 +67,7 @@
 
 .countText {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
   white-space: nowrap;
 }
@@ -76,7 +76,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .actions {
@@ -84,7 +84,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 @container (max-width: 460px) {
@@ -94,7 +94,7 @@
 }
 
 @media (pointer: coarse) {
-  .searchInput { height: var(--control-height); }
+  .searchInput { height: var(--touch-target-size); }
 }
 
 /* Inline lookup toolbars allocate space to each filter, not a nested wrapping group. */

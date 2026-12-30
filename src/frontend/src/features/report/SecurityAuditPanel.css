@@ -35,10 +35,6 @@
   white-space: nowrap;
 }
 
-.security-audit-panel .fw-expander {
-  background: var(--surface);
-}
-
 .audit-posture-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

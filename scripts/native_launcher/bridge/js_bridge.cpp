@@ -80,6 +80,10 @@ void ProcessBridgeMessage(AppState& app, const BridgeMessage& message) {
             if (theme && theme->type == JsonValue::Type::String) {
                 ApplyMainWindowTheme(app, theme->str_val == "dark", true);
             }
+            const JsonValue* zoom = patch->Get("zoom");
+            if (zoom && zoom->type == JsonValue::Type::Int) {
+                SetWebViewZoomPercent(app, static_cast<int>(zoom->int_val));
+            }
         }
         ResolveJsBridgeCall(app, callId, saved, saved ? JsonValue::MakeBool(true) : JsonValue::MakeString(error.empty() ? "Preference update is invalid." : error));
     } else if (method == "reset_preference") {
@@ -87,7 +91,12 @@ void ProcessBridgeMessage(AppState& app, const BridgeMessage& message) {
         const std::string key = params.GetString("key");
         const bool reset = ResetDesktopPreference(key, error);
         if (reset && key == "theme") ApplyMainWindowTheme(app, IsSystemDarkMode(), false);
+        if (reset && key == "zoom") SetWebViewZoomPercent(app, 100);
         ResolveJsBridgeCall(app, callId, reset, reset ? JsonValue::MakeBool(true) : JsonValue::MakeString(error));
+    } else if (method == "set_zoom") {
+        const int percent = static_cast<int>(params.GetInt("percent", 100));
+        SetWebViewZoomPercent(app, percent);
+        ResolveJsBridgeCall(app, callId, true, JsonValue::MakeBool(true));
     } else if (method == "update_check") {
         if (!StartNativeUpdateWork(app, callId, false)) ResolveJsBridgeCall(app, callId, false, JsonValue::MakeString("An update operation is already running."));
     } else if (method == "update_download") {

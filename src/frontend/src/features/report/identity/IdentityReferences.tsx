@@ -30,5 +30,5 @@ export function IdentityReferences({ vendor, source, subsection, objectId, name,
       {(inline || open) && error && <p role="alert">Could not load references. <button type="button" className="text-button" onClick={retry}>Retry</button></p>}
       {(inline || open) && data && <RelationshipViewer key={objectId} model={identityRelationshipModel({ id: objectId, name, scope, section: subsection }, data)} navigate={navigate} />}
     </div>
-  return inline ? content : <details className="report-detail-group fw-expander" onToggle={event => setOpen(event.currentTarget.open)}><summary>Relationships · {count.toLocaleString()} referencing objects</summary>{content}</details>
+  return inline ? content : <details className="report-detail-group ui-collapsible" onToggle={event => setOpen(event.currentTarget.open)}><summary className="ui-collapsible-summary"><span>Relationships · {count.toLocaleString()} referencing objects</span></summary><div className="ui-collapsible-body">{content}</div></details>
 }

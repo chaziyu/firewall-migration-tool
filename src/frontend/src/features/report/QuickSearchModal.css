@@ -13,8 +13,8 @@
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border: var(--border-width) solid var(--line-strong);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
   overflow: hidden;
   inset: 58px 16px auto auto;
@@ -37,15 +37,15 @@
 .fw-qs-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
-  font-weight: 700;
+  gap: var(--space-2);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-bold);
   color: var(--text-heading);
 }
 
 .fw-qs-subtitle {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
   color: var(--text-muted);
 }
 
@@ -55,8 +55,8 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text-muted);
   cursor: pointer;
@@ -81,6 +81,6 @@
 
 .fw-qs-tip {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
 }

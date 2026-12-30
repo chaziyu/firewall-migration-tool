@@ -158,7 +158,7 @@ export function TsfHealthPanel({
               Palo Alto diagnostic snapshot — not live monitoring. Missing evidence is marked Unknown.
             </p>
           </div>
-          <Button type="button" variant="secondary" className="button-compact" disabled={loading} onClick={() => { setExportError(null); setRevision(n => n + 1) }}>
+          <Button type="button" variant="secondary" size="compact" disabled={loading} onClick={() => { setExportError(null); setRevision(n => n + 1) }}>
             {loading ? 'Refreshing…' : '↻ Re-run'}
           </Button>
         </div>
@@ -250,7 +250,7 @@ export function TsfHealthPanel({
             <Button
               type="button"
               variant="secondary"
-              className="button-compact"
+              size="compact"
               onClick={() => downloadCsvRows(['Metric', 'Value', 'Status', 'Source', 'Line', 'Command', 'Evidence'], rows, 'tsf_health.csv')}
             >
               ⬇ Download CSV

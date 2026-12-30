@@ -137,9 +137,49 @@ test('PWA manifest and initial HTML use a neutral light title bar', () => {
   assert.match(html, /<meta name="theme-color" content="#ffffff"\s*\/?>/)
 })
 
-test('default graphite dark palette has accessible text, controls and action colors', () => {
+function parsePaletteBlocks() {
   const css = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')
-  const tokens = Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map(match => [match[1], match[2]]))
+  const lightBlock = css.match(/:root\s*\{([^}]*)\}/)?.[1] ?? ''
+  const darkBlock = css.match(/:root\[data-theme='dark'\]\s*\{([^}]*)\}/)?.[1] ?? ''
+  const parse = (block) => Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]))
+  const lightRaw = parse(lightBlock)
+  const darkRaw = { ...lightRaw, ...parse(darkBlock) }
+  const resolve = (map, key, seen = new Set()) => {
+    const val = map[key]
+    if (!val) return val
+    const ref = val.match(/^var\((--[\w-]+)\)$/)
+    if (ref && !seen.has(ref[1])) {
+      seen.add(ref[1])
+      return resolve(map, ref[1], seen)
+    }
+    return val
+  }
+  const toHex = (raw) => Object.fromEntries(Object.keys(raw).map(k => [k, resolve(raw, k)]))
+  return { light: toHex(lightRaw), dark: toHex(darkRaw) }
+}
+
+test('light cool-slate palette has accessible text, controls and action colors', () => {
+  const { light: tokens } = parsePaletteBlocks()
+  for (const [fg, bg, minimum] of [
+    ['--text-heading', '--surface', 4.5],
+    ['--text-main', '--surface', 4.5],
+    ['--text-muted', '--surface', 4.5],
+    ['--text-muted', '--surface-muted', 4.5],
+    ['--color-primary', '--surface', 4.5],
+    ['--button-primary-text', '--button-primary-fill', 4.5],
+    ['--button-primary-text', '--button-primary-hover', 4.5],
+    ['--line-strong', '--surface', 3],
+    ['--success', '--surface', 4.5],
+    ['--warning', '--surface', 4.5],
+    ['--danger', '--surface', 4.5],
+    ['--fw-allow', '--surface', 4.5],
+    ['--fw-warn', '--surface', 4.5],
+    ['--fw-deny', '--surface', 4.5],
+  ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `light ${fg} on ${bg}`)
+})
+
+test('default graphite dark palette has accessible text, controls and action colors', () => {
+  const { dark: tokens } = parsePaletteBlocks()
   for (const [fg, bg, minimum] of [
     ['--text-main', '--editor-surface', 4.5],
     ['--text-muted', '--surface-muted', 4.5],
@@ -151,15 +191,13 @@ test('default graphite dark palette has accessible text, controls and action col
     ['--fw-allow', '--fw-allow-soft', 4.5],
     ['--fw-warn', '--fw-warn-soft', 4.5],
     ['--fw-deny', '--fw-deny-soft', 4.5],
-  ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `${fg} on ${bg}`)
+  ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `dark ${fg} on ${bg}`)
 })
 
 
 test('table separators remain independent of panel and accent colors', () => {
-  const light = readFileSync(new URL('../../src/styles/tokens.css', import.meta.url), 'utf8')
-  const dark = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')
-  for (const css of [light, dark]) {
-    const tokens = Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map(m => [m[1], m[2]]))
+  const { light, dark } = parsePaletteBlocks()
+  for (const tokens of [light, dark]) {
     assert.ok(contrastRatio(tokens['--table-border'], tokens['--surface']) >= 1.9)
     assert.ok(contrastRatio(tokens['--table-header-border'], tokens['--surface-muted']) > contrastRatio(tokens['--table-border'], tokens['--surface-muted']))
     assert.notEqual(tokens['--table-border'], tokens['--line-divider'])

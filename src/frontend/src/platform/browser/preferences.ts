@@ -10,6 +10,8 @@ export function validatePreferences(value: unknown): UserPreferences {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result
   const source = value as Record<string, unknown>
   if (source.theme === 'light' || source.theme === 'dark') result.theme = source.theme
+  if (typeof source.zoom === 'number' && Number.isInteger(source.zoom)
+    && source.zoom >= 70 && source.zoom <= 150 && source.zoom % 10 === 0) result.zoom = source.zoom
   if (source.excel_profiles && typeof source.excel_profiles === 'object' && !Array.isArray(source.excel_profiles)) {
     for (const [vendor, profile] of Object.entries(source.excel_profiles)) {
       if (VENDORS.has(vendor) && (profile === 'fast' || profile === 'full')) result.excel_profiles[vendor] = profile
@@ -39,6 +41,7 @@ export function loadBrowserPreferences(): UserPreferences {
   try {
     if (prefs.theme === undefined) prefs.theme = localStorage.getItem('fwmigrate-theme') === 'dark' ? 'dark' : 'light'
     localStorage.removeItem('fwmigrate-color')
+    localStorage.removeItem('fwmigrate-zoom')
   } catch { /* Browser storage may be disabled. */ }
   return prefs
 }
@@ -65,7 +68,7 @@ export function resetBrowserPreference(current: UserPreferences, key: string): U
     excel_profiles: { ...current.excel_profiles },
     report_columns: { ...current.report_columns },
   }
-  if (key === 'theme') delete next.theme
+  if (key === 'theme' || key === 'zoom') delete next[key]
   else {
     const separator = key.indexOf(':')
     const group = key.slice(0, separator)

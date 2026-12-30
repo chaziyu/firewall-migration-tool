@@ -176,7 +176,6 @@ export function SdwanDataTable({
   return (
     <section className="sdwan-section">
       <FilterToolbar
-        className="report-toolbar"
         query={search}
         onQueryChange={value => { setSearch(value); setSelectedRow(null) }}
         placeholder="Filter rows…"

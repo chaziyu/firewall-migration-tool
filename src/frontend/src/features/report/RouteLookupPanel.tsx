@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { FormGrid } from '../../components/common/FormGrid'
 import { PropertyTable } from '../../components/common/PropertyTable'
 import { Button } from '../../components/common/Button'
 import { ToolRunnerTemplate } from '../../components/templates'
@@ -286,8 +287,8 @@ export function RouteLookupPanel({
 
   const inputPanel = (
     <form className="fw-sim-form fw-route-form" aria-label="Route lookup" onSubmit={handleSubmit}>
-      <div className="fw-sim-grid">
-        <label className="fw-sim-field">
+      <FormGrid className="fw-sim-grid">
+        <label className="ui-form-field">
           <span>Destination IP</span>
           <input
             type="text"
@@ -300,7 +301,7 @@ export function RouteLookupPanel({
         </label>
 
         {isFortiGate && options.vdoms.length > 1 && (
-          <label className="fw-sim-field">
+          <label className="ui-form-field">
             <span>VDOM</span>
             <select value={vdom} disabled={loading} onChange={(e) => { setVdom(e.target.value); setVrf(''); clearResult() }}>
               <option value="">All VDOMs</option>
@@ -309,12 +310,12 @@ export function RouteLookupPanel({
           </label>
         )}
 
-        {isFortiGate && vrfs.length > 1 && <label className="fw-sim-field"><span>VRF</span><select value={vrf} disabled={loading} onChange={e => { setVrf(e.target.value); clearResult() }}><option value="">All VRFs</option>{vrfs.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
-        {isCiscoAsa && contexts.length > 1 && <label className="fw-sim-field"><span>Security context</span><select value={context} disabled={loading} onChange={e => { setContext(e.target.value); clearResult() }}><option value="">All contexts</option>{contexts.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
-        {(isJuniper || isCheckpoint) && instances.length > 1 && <label className="fw-sim-field"><span>Routing instance</span><select value={instance} disabled={loading} onChange={e => { setInstance(e.target.value); clearResult() }}><option value="">All instances</option>{instances.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
-        {isCheckpoint && gatewayOptions.length > 0 && <label className="fw-sim-field"><span>Gateway / member</span><select value={gatewayContext} disabled={loading} onChange={e => { setGatewayContext(e.target.value); setInstance(''); clearResult() }}><option value="">All collected contexts</option>{gatewayOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
+        {isFortiGate && vrfs.length > 1 && <label className="ui-form-field"><span>VRF</span><select value={vrf} disabled={loading} onChange={e => { setVrf(e.target.value); clearResult() }}><option value="">All VRFs</option>{vrfs.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+        {isCiscoAsa && contexts.length > 1 && <label className="ui-form-field"><span>Security context</span><select value={context} disabled={loading} onChange={e => { setContext(e.target.value); clearResult() }}><option value="">All contexts</option>{contexts.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+        {(isJuniper || isCheckpoint) && instances.length > 1 && <label className="ui-form-field"><span>Routing instance</span><select value={instance} disabled={loading} onChange={e => { setInstance(e.target.value); clearResult() }}><option value="">All instances</option>{instances.map(id => <option key={id} value={id}>{id}</option>)}</select></label>}
+        {isCheckpoint && gatewayOptions.length > 0 && <label className="ui-form-field"><span>Gateway / member</span><select value={gatewayContext} disabled={loading} onChange={e => { setGatewayContext(e.target.value); setInstance(''); clearResult() }}><option value="">All collected contexts</option>{gatewayOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}
         {!isFortiGate && !isJuniper && !isCheckpoint && !isCiscoAsa && (
-          <label className="fw-sim-field">
+          <label className="ui-form-field">
             <span>Virtual / Logical Router</span>
             <select value={virtualRouter} disabled={loading} onChange={(e) => { setVirtualRouter(e.target.value); clearResult() }}>
               <option value="all">All Routers</option>
@@ -322,7 +323,7 @@ export function RouteLookupPanel({
             </select>
           </label>
         )}
-      </div>
+      </FormGrid>
 
       <div className="fw-sim-actions">
         <Button type="submit" variant="primary" size="compact" disabled={loading || !destIp.trim()}>

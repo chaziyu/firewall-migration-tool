@@ -1,5 +1,81 @@
-:root[data-theme='light'] { color-scheme: light; }
+/* Cool-slate light palette (default) */
+:root {
+  color-scheme: light;
+  --canvas: #f8fafc;
+  --surface: #ffffff;
+  --surface-muted: #f1f5f9;
+  --surface-hover: #e2e8f0;
+  --sidebar: #ffffff;
+  --sidebar-line: var(--line);
+  --sidebar-text: var(--text-muted);
+  --sidebar-active: var(--color-primary-subtle);
+  --sidebar-hover: var(--surface-muted);
+  --text-heading: #0f172a;
+  --text-main: #1e293b;
+  --text-muted: #526174;
+  --text-label: #475569;
+  --property-divider: #d5dbe2;
+  --text-dim: #94a3b8;
+  --line: #9aa8bc;
+  --line-divider: #aebbd0;
+  --line-strong: #64748b;
+  --table-border: #98a4b5;
+  --table-header-border: #7c899c;
+  --table-outer-border: #94a0b1;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-on-primary: #ffffff;
+  --button-primary-fill: var(--color-primary);
+  --button-primary-hover: var(--color-primary-hover);
+  --button-primary-text: var(--color-on-primary);
+  --editor-surface: var(--surface);
+  --color-primary-subtle: #eff6ff;
+  --color-accent: #475569;
+  --warning: #92400e;
+  --danger: #b91c1c;
+  --success: #166534;
+  --bg-input: #ffffff;
+  --focus-ring: var(--color-primary);
+  --shadow-panel: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --backdrop: rgba(15, 23, 42, 0.45);
 
+  --terminal-bg: #0f172a;
+  --terminal-header: #1e293b;
+  --terminal-line: #334155;
+  --terminal-text: #f1f5f9;
+  --terminal-muted: #94a3b8;
+  --terminal-success: #4ade80;
+  --terminal-warning: #fbbf24;
+  --terminal-error: #f87171;
+
+  /* Firewall Config Reader semantic badges & row highlight tokens (light) */
+  --fw-allow: #166534;
+  --fw-allow-soft: rgba(22, 163, 74, 0.1);
+  --fw-warn: #92400e;
+  --fw-warn-soft: rgba(217, 119, 6, 0.1);
+  --fw-deny: #b91c1c;
+  --fw-deny-soft: rgba(220, 38, 38, 0.1);
+  --fw-info: #2563eb;
+  --fw-info-soft: rgba(37, 99, 235, 0.1);
+  --fw-purple: #7c3aed;
+  --fw-purple-soft: rgba(124, 58, 237, 0.1);
+
+  --fw-row-danger-bg: #fef2f2;
+  --fw-row-danger-text: #991b1b;
+  --fw-row-warn-bg: #fffbeb;
+  --fw-row-warn-text: #92400e;
+  --fw-row-success-bg: #f0fdf4;
+  --fw-row-success-text: #166534;
+  --fw-row-info-bg: #eff6ff;
+  --fw-row-info-text: #1e40af;
+  --fw-row-purple-bg: #faf5ff;
+  --fw-row-purple-text: #6b21a8;
+  --fw-row-muted-bg: #f1f5f9;
+  --fw-row-muted-text: #334155;
+}
+
+/* Neutral graphite dark palette */
 :root[data-theme='dark'] {
   color-scheme: dark;
   --canvas: #101113;
