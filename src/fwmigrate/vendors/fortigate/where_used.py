@@ -19,6 +19,7 @@ from fwmigrate.analysis.objects.ip_match import (
     query_matches_ip_text,
     query_matches_name,
 )
+from .relationships.dependencies import RelationshipContext
 from .model.config import FortiGateConfig
 
 
@@ -56,7 +57,12 @@ def _parse_node_key(node_id: str) -> tuple[str, str]:
     return vdom, name
 
 
-def _get_group_graph(config: FortiGateConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
+def _get_group_graph(
+    config: FortiGateConfig,
+    derived_cache=None,
+    cache_key=None,
+    relationship_context: RelationshipContext | None = None,
+) -> ReferenceGraphIndex:
     def _build() -> ReferenceGraphIndex:
         nodes: list[tuple[str, str, str, str, bool]] = []
         edges: list[tuple[str, str, str, str, str]] = []
@@ -64,14 +70,28 @@ def _get_group_graph(config: FortiGateConfig, derived_cache=None, cache_key=None
             vdom = _vdom_of(grp)
             src_id = _node_key(vdom, grp.name)
             nodes.append((src_id, vdom, "address_group", grp.name, True))
-            for member in grp.members or ():
-                edges.append((src_id, _node_key(vdom, member), "addrgrp_member", "members", "resolved"))
+            if relationship_context is None:
+                for member in grp.members or ():
+                    edges.append((src_id, _node_key(vdom, member), "addrgrp_member", "members", "configured"))
+            else:
+                occurrences = iter(relationship_context.occurrences_from(grp, field_name="members"))
+                for member in grp.members or ():
+                    occurrence = next(occurrences, None) if member else None
+                    raw_name = occurrence.reference if occurrence is not None else member
+                    edges.append((src_id, _node_key(vdom, raw_name), "addrgrp_member", "members", "configured"))
         for vgrp in ipv4_vip_groups(config):
             vdom = _vdom_of(vgrp)
             src_id = _node_key(vdom, vgrp.name)
             nodes.append((src_id, vdom, "vip_group", vgrp.name, True))
-            for member in vgrp.members:
-                edges.append((src_id, _node_key(vdom, member), "vipgrp_member", "members", "resolved"))
+            if relationship_context is None:
+                for member in vgrp.members:
+                    edges.append((src_id, _node_key(vdom, member), "vipgrp_member", "members", "configured"))
+            else:
+                occurrences = iter(relationship_context.occurrences_from(vgrp, field_name="members"))
+                for member in vgrp.members:
+                    occurrence = next(occurrences, None) if member else None
+                    raw_name = occurrence.reference if occurrence is not None else member
+                    edges.append((src_id, _node_key(vdom, raw_name), "vipgrp_member", "members", "configured"))
         return ReferenceGraphIndex.build(nodes, edges)
 
     if derived_cache is not None and cache_key is not None:
@@ -102,7 +122,14 @@ def _match_ref_list(
     return reasons
 
 
-def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
+def search_fortigate_where_used(
+    config: FortiGateConfig,
+    query_text: str,
+    *,
+    derived_cache=None,
+    cache_key=None,
+    relationship_context: RelationshipContext | None = None,
+) -> dict[str, Any]:
     """Resolve IP/CIDR/range/object references across FortiGate configuration layers."""
     query = parse_where_used_query(query_text)
     matched_by_vdom: dict[str, dict[str, str]] = defaultdict(dict)
@@ -200,7 +227,7 @@ def search_fortigate_where_used(config: FortiGateConfig, query_text: str, *, der
             _add_match(matched_by_vdom, vdom, pool.name, reason_text)
 
     # 2. Recursive upward expansion through address groups and VIP groups (cycle-safe)
-    group_graph = _get_group_graph(config, derived_cache, cache_key)
+    group_graph = _get_group_graph(config, derived_cache, cache_key, relationship_context)
     group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
     for grp in config.objects.address_groups:
         vdom = _vdom_of(grp)

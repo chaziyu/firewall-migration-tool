@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..model.common.scope import source_scope
 from ..model.config import FortiGateConfig
+from .dependencies import RelationshipContext, build_relationship_context
 from .references.models import ReferenceIndex, ReferenceKind, owned_vdom
 
 
@@ -21,21 +23,44 @@ class FSSOGroupEvidence:
 def build_fsso_group_evidence(
     config: FortiGateConfig,
     references: ReferenceIndex,
+    relationship_context: RelationshipContext | None = None,
 ) -> tuple[FSSOGroupEvidence, ...]:
     """Build the existing FSSO-to-user-group-to-policy evidence projection."""
+    relationship_context = relationship_context or build_relationship_context(config, references)
+    if relationship_context.references is not references:
+        raise ValueError("FSSO evidence and relationship context must share the same ReferenceIndex")
     result = []
     for group in config.identity.fsso_groups:
         vdom = owned_vdom(group)
         if vdom is None:
             continue
-        linked_groups = tuple(
-            user_group for user_group in config.identity.user_groups
-            if owned_vdom(user_group) == vdom and group.name in (user_group.members or ())
-        )
+        linked_groups_list = []
+        seen_groups: set[int] = set()
+        for occurrence in relationship_context.occurrences_to(
+            scope=source_scope("vdom", vdom),
+            name=group.name,
+            kinds=(ReferenceKind.FSSO_GROUP,),
+        ):
+            user_group = occurrence.source_object
+            if (
+                occurrence.source_kind == "user_group"
+                and occurrence.source_field == "members"
+                and occurrence.reference == group.name
+                and user_group is not None
+                and owned_vdom(user_group) == vdom
+                and id(user_group) not in seen_groups
+            ):
+                linked_groups_list.append(user_group)
+                seen_groups.add(id(user_group))
+        linked_groups = tuple(linked_groups_list)
+        group_names = {item.name for item in linked_groups}
         policies = tuple(sorted({
             policy.policy_id for policy in config.firewall.firewall_policies
             if owned_vdom(policy) == vdom
-            and any(user_group.name in (policy.groups or ()) for user_group in linked_groups)
+            and group_names.intersection(
+                occurrence.reference
+                for occurrence in relationship_context.occurrences_from(policy, field_name="groups")
+            )
             and policy.policy_id is not None
         }))
         server = references.get(

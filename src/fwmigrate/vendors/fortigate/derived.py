@@ -13,6 +13,7 @@ from .relationships.topology.managed_switches import (
     build_managed_switch_topology,
 )
 from .relationships.identity import FSSOGroupEvidence, build_fsso_group_evidence
+from .relationships.dependencies import RelationshipContext, build_relationship_context
 from .relationships.references import (
     AdministratorRemoteGroupResolution,
     BrokenReference,
@@ -59,6 +60,12 @@ class DerivedViews:
     native_backup_vdoms: tuple[str, ...] = ()
     vpn_snapshot_records: tuple[tuple[str, str, str], ...] = ()
     native_backup_rejections: tuple[tuple[str, str, str], ...] = ()
+    relationship_context: RelationshipContext | None = dataclass_field(
+        default=None,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
 
 
 def _multicast_policy_references(config: FortiGateConfig, references: ReferenceIndex):
@@ -82,8 +89,9 @@ def build_derived_views(
     references = build_reference_index(
         config
     )
+    relationship_context = build_relationship_context(config, references)
     administrator_remote_groups = resolve_administrator_remote_groups(config, references)
-    fsso_group_evidence = build_fsso_group_evidence(config, references)
+    fsso_group_evidence = build_fsso_group_evidence(config, references, relationship_context)
     multicast_policy_references = _multicast_policy_references(config, references)
     effective_values = derive_effective_values(config, source_metadata)
 
@@ -93,6 +101,7 @@ def build_derived_views(
             collect_broken_references(
                 config,
                 index=references,
+                context=relationship_context,
             )
         ),
         topology=build_interface_topology(
@@ -123,4 +132,5 @@ def build_derived_views(
         native_backup_vdoms=getattr(source_metadata, "native_backup_vdoms", ()),
         vpn_snapshot_records=getattr(source_metadata, "vpn_snapshot_records", ()),
         native_backup_rejections=getattr(source_metadata, "native_backup_rejections", ()),
+        relationship_context=relationship_context,
     )
