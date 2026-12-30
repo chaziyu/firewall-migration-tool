@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import { AlertBox } from '../../components/common/AlertBox'
 import { Button } from '../../components/common/Button'
 import { LoadingState } from '../../components/common/LoadingState'
 import { renderMarkdownBlocks } from './markdown'
@@ -28,6 +29,7 @@ export function ChatMessages({
   settingsReady,
   settings,
   settingsMessage,
+  settingsTone = 'info',
   busy,
   onSaveKey,
   onRetryLoad,
@@ -43,8 +45,9 @@ export function ChatMessages({
   settingsReady: boolean
   settings: GoogleAISettings
   settingsMessage: string
+  settingsTone?: 'info' | 'ok' | 'error'
   busy: boolean
-  onSaveKey: (apiKey: string) => void
+  onSaveKey: (apiKey: string) => Promise<boolean>
   onRetryLoad: () => void
   messages: ChatMessage[]
   sending: boolean
@@ -69,6 +72,11 @@ export function ChatMessages({
           <h3>Connect {CHAT_PROVIDER_LABEL}</h3>
           <p>Paste your Google AI API key once. Available Gemini models are fetched automatically after verification.</p>
           <ApiKeyInputControl busy={busy} configured={false} onSave={onSaveKey} />
+          {settingsMessage && (
+            <AlertBox tone={settingsTone === 'error' ? 'danger' : settingsTone === 'ok' ? 'success' : 'info'} compact>
+              {settingsMessage}
+            </AlertBox>
+          )}
           <span className={styles.settingsHint}>
             {settings.canRemember ? 'Saved once with Windows DPAPI' : 'Kept in tab session memory only'}
           </span>

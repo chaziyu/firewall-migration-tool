@@ -244,7 +244,7 @@ export function ConfigChatWidget({
               busy={busy}
               message={settings.settingsMessage}
               tone={settings.settingsTone}
-              onSaveKey={(apiKey) => void settings.saveApiKey(apiKey)}
+              onSaveKey={(apiKey) => settings.saveApiKey(apiKey)}
               onRemove={() => void settings.removeCredentials()}
             />
           ) : (
@@ -262,8 +262,9 @@ export function ConfigChatWidget({
                 settingsReady={settings.settingsReady}
                 settings={settings.settings}
                 settingsMessage={settings.settingsMessage}
+                settingsTone={settings.settingsTone}
                 busy={busy}
-                onSaveKey={(apiKey) => void settings.saveApiKey(apiKey)}
+                onSaveKey={(apiKey) => settings.saveApiKey(apiKey)}
                 onRetryLoad={() => settings.setSettingsLoadAttempt((attempt) => attempt + 1)}
                 messages={session.messages}
                 sending={session.sending}

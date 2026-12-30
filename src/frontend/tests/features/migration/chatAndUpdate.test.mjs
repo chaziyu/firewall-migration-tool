@@ -1,6 +1,14 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
 import { createSharedVite } from '../../support/testHelpers.mjs'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const repoRoot = path.resolve(here, '../../../../../')
+const frontendRoot = path.resolve(here, '../../..')
 
 const vite = createSharedVite()
 before(() => vite.beforeHook())
@@ -69,5 +77,74 @@ test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback',
     assert.ok(calls.filter((c) => c.url === '/api/source/audit').every((c) => c.signal === controller.signal))
   } finally {
     globalThis.fetch = origFetch
+  }
+})
+
+test('static web CSP allows Google Generative Language API in connect-src', async () => {
+  const raw = await readFile(path.join(repoRoot, 'browser-runtime/security-policy.json'), 'utf8')
+  const policy = JSON.parse(raw).contentSecurityPolicy
+  const connectSrc = policy.split(';').map((part) => part.trim()).find((part) => part.startsWith('connect-src '))
+  assert.ok(connectSrc, 'Expected connect-src directive in security-policy.json')
+  assert.ok(
+    connectSrc.split(/\s+/).includes('https://generativelanguage.googleapis.com'),
+    `Expected connect-src to allow https://generativelanguage.googleapis.com, got: ${connectSrc}`,
+  )
+})
+
+test('static web Gemini verification stores key only after success and surfaces failure', async () => {
+  const origFetch = globalThis.fetch
+  const staticVite = await createServer({
+    root: frontendRoot,
+    logLevel: 'silent',
+    server: { middlewareMode: true },
+    appType: 'custom',
+    define: {
+      'import.meta.env.VITE_BROWSER_RUNTIME': JSON.stringify('1'),
+    },
+  })
+  try {
+    const { saveGoogleApiKey, removeGoogleApiKey, loadChatState } = await staticVite.ssrLoadModule('/src/features/chat/chatApi.ts')
+
+    await removeGoogleApiKey()
+    let fail = true
+    globalThis.fetch = async (url, init = {}) => {
+      assert.match(String(url), /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models/)
+      assert.equal(init.method, 'GET')
+      if (fail) {
+        return { ok: false, status: 401, json: async () => ({}) }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          models: [
+            { name: 'models/gemini-flash-lite-latest', displayName: 'Gemini Flash-Lite Latest', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/unlisted-model', displayName: 'Unlisted', supportedGenerationMethods: ['generateContent'] },
+          ],
+        }),
+      }
+    }
+
+    await assert.rejects(
+      () => saveGoogleApiKey('AIzaSyFakeKeyForUnitTest123456'),
+      /Authentication failed \(HTTP 401\)/,
+    )
+    const afterFailure = await loadChatState('/api/chat?scope=workspace&workspace_mode=general&revision=1')
+    assert.equal(afterFailure.configured, false)
+
+    fail = false
+    const afterSuccess = await saveGoogleApiKey('AIzaSyFakeKeyForUnitTest123456')
+    assert.equal(afterSuccess.configured, true)
+    assert.equal(afterSuccess.can_remember, false)
+    assert.deepEqual(
+      afterSuccess.models.map((m) => m.id),
+      ['gemini-flash-lite-latest', 'gemini-4-hydrogen'],
+    )
+
+    await removeGoogleApiKey()
+  } finally {
+    globalThis.fetch = origFetch
+    await staticVite.close()
   }
 })

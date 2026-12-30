@@ -50,23 +50,25 @@ export function useChatSettings({
     })
   }, [])
 
-  const runAction = useCallback(async (action: () => Promise<void>, fallbackMessage: string) => {
-    if (isSending() || settingsInFlight.current) return
+  const runAction = useCallback(async (action: () => Promise<void>, fallbackMessage: string): Promise<boolean> => {
+    if (isSending() || settingsInFlight.current) return false
     settingsInFlight.current = true
     setSettingsBusy(true)
     try {
       await action()
+      return true
     } catch (cause) {
       setSettingsTone('error')
       setSettingsMessage(cause instanceof Error ? cause.message : fallbackMessage)
+      return false
     } finally {
       settingsInFlight.current = false
       setSettingsBusy(false)
     }
   }, [isSending])
 
-  const saveApiKey = useCallback(async (apiKey: string) => {
-    await runAction(async () => {
+  const saveApiKey = useCallback(async (apiKey: string): Promise<boolean> => {
+    return runAction(async () => {
       setSettingsTone('info')
       setSettingsMessage('Verifying API key and fetching available Gemini models…')
       const data = await saveGoogleApiKey(apiKey, settings.model)
@@ -74,6 +76,7 @@ export function useChatSettings({
       onConversationReset()
       setSettingsTone('ok')
       setSettingsMessage(data.message || 'API key verified and models loaded.')
+      if (data.configured) setSettingsOpen(false)
     }, 'Failed to verify API key.')
   }, [applySettings, onConversationReset, runAction, settings.model])
 

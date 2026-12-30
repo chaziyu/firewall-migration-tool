@@ -13,23 +13,23 @@ export function ApiKeyInputControl({
 }: {
   busy: boolean
   configured: boolean
-  onSave: (apiKey: string) => void
+  onSave: (apiKey: string) => Promise<boolean>
 }) {
   const inputId = useId()
   const [value, setValue] = useState('')
 
-  const submit = () => {
+  const submit = async () => {
     const trimmed = value.trim()
     if (!trimmed || busy) return
-    onSave(trimmed)
-    setValue('')
+    const ok = await onSave(trimmed)
+    if (ok) setValue('')
   }
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        submit()
+        void submit()
       }}
       className={styles.keyForm}
     >
@@ -64,7 +64,7 @@ export function ChatSettingsDrawer({
   busy: boolean
   message: string
   tone: 'info' | 'ok' | 'error'
-  onSaveKey: (apiKey: string) => void
+  onSaveKey: (apiKey: string) => Promise<boolean>
   onRemove: () => void
 }) {
   return (
