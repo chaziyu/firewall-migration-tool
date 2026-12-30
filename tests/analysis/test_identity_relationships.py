@@ -22,8 +22,8 @@ end
 """
     config = extract_fortigate_config(parse_fortigate_config(source)).config
     projection = identity_projection("fortigate", config, build_derived_views(config))
-    group = config.user_groups[0]
-    policy = config.firewall_policies[0]
+    group = config.identity.user_groups[0]
+    policy = config.firewall.firewall_policies[0]
     row = projection["user_groups"][0]
     edge, = row["identity_consumers"]
     assert edge["section"] == "policies"
@@ -35,7 +35,9 @@ end
 
     # Duplicating the policy identity must remove the navigation target without
     # hiding either observed reference occurrence.
-    duplicate = config.model_copy(update={"firewall_policies": [policy, policy.model_copy()]})
+    duplicate = config.model_copy(update={
+        "firewall": config.firewall.model_copy(update={"firewall_policies": [policy, policy.model_copy()]})
+    })
     patch = identity_projection("fortigate", duplicate, build_derived_views(duplicate))["user_groups"][0]
     assert len(patch["identity_consumers"]) == 2
     assert all(edge["object_id"] is None for edge in patch["identity_consumers"])

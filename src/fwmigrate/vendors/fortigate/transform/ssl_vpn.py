@@ -54,15 +54,15 @@ def _pools(addresses, scope, names, family):
 
 def build_ssl_vpn_observations(config, version=None):
     """Read-only projections aligned with source order, not live reachability."""
-    if not config.ssl_vpn_settings and not config.ssl_vpn_portals:
+    if not config.vpn.ssl_vpn_settings and not config.vpn.ssl_vpn_portals:
         return [], []
-    addresses = _index(config.addresses)
-    portals = _index(config.ssl_vpn_portals)
-    interfaces = _index(config.interfaces)
-    groups = _index(config.user_groups)
-    zones = _index(config.zones)
+    addresses = _index(config.objects.addresses)
+    portals = _index(config.vpn.ssl_vpn_portals)
+    interfaces = _index(config.network.interfaces)
+    groups = _index(config.identity.user_groups)
+    zones = _index(config.network.zones)
     policies = defaultdict(list)
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         scope = _scope(policy)
         native = f"ssl.{scope}"
         # Only direct native interface or unambiguous configured zone binding.
@@ -73,7 +73,7 @@ def build_ssl_vpn_observations(config, version=None):
         ):
             policies[scope].append(policy)
     settings_rows = []
-    for settings in config.ssl_vpn_settings:
+    for settings in config.vpn.ssl_vpn_settings:
         scope = _scope(settings)
         candidates = policies[scope]
         observations = []
@@ -130,7 +130,7 @@ def build_ssl_vpn_observations(config, version=None):
             "default_reference": _LOGIN_REFERENCES.get(version) if defaults else None,
         })
     portal_rows = []
-    for portal in config.ssl_vpn_portals:
+    for portal in config.vpn.ssl_vpn_portals:
         scope = _scope(portal)
         split, reference = portal.split_tunneling, None
         if portal.tunnel_mode == "disable":
@@ -164,13 +164,13 @@ def build_ssl_vpn_observations(config, version=None):
             "default_reference": reference,
         })
     portal_summaries = defaultdict(list)
-    for portal, observation in zip(config.ssl_vpn_portals, portal_rows, strict=True):
+    for portal, observation in zip(config.vpn.ssl_vpn_portals, portal_rows, strict=True):
         portal_summaries[_scope(portal)].append({
             "name": portal.name, "tunnel_mode": _reported(portal.tunnel_mode),
             "web_mode": _reported(portal.web_mode), "resolved_ip_pools": observation["resolved_ip_pools"],
             "split_tunneling_effective": observation["split_tunneling_effective"],
         })
-    for settings, observation in zip(config.ssl_vpn_settings, settings_rows, strict=True):
+    for settings, observation in zip(config.vpn.ssl_vpn_settings, settings_rows, strict=True):
         observation["portal_summary"] = portal_summaries[_scope(settings)]
         observation["portal_count"] = len(observation["portal_summary"])
     return settings_rows, portal_rows

@@ -27,7 +27,7 @@ def build_vpn_sections(
         vpn_issues[(issue.vpn_type, issue.vdom, issue.phase2)].append(issue.message)
 
     vpn_tunnels = []
-    for item in config.ipsec_phase1:
+    for item in config.vpn.ipsec_phase1:
         top = vpn_topology.get((item.vdom, item.name))
         vpn_tunnels.append(
             {
@@ -68,7 +68,7 @@ def build_vpn_sections(
         )
 
     vpn_phase2_rows = []
-    for item in config.ipsec_phase2:
+    for item in config.vpn.ipsec_phase2:
         normalized = vpn_phase2.get(("route-based", item.vdom, item.name))
         vpn_phase2_rows.append(
             {
@@ -97,7 +97,7 @@ def build_vpn_sections(
         )
 
     policy_vpn_phase2_rows = []
-    for item in config.ipsec_policy_phase2:
+    for item in config.vpn.ipsec_policy_phase2:
         normalized = vpn_phase2.get(("policy-based", item.vdom, item.name))
         policy_vpn_phase2_rows.append(
             {
@@ -130,7 +130,7 @@ def build_vpn_sections(
                 _messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("ipsec_policy_phase1",))
             ),
         }
-        for item in config.ipsec_policy_phase1
+        for item in config.vpn.ipsec_policy_phase1
     ]
 
     ssl_vpn_realms = [
@@ -144,7 +144,7 @@ def build_vpn_sections(
             "virtual_host": item.virtual_host,
             "review": None,
         }
-        for item in config.ssl_vpn_realms
+        for item in config.vpn.ssl_vpn_realms
     ]
     ssl_vpn_bookmarks = [
         {
@@ -159,8 +159,8 @@ def build_vpn_sections(
             "vdom": owner.vdom,
         }
         for owner_type, owners in (
-            ("user", config.ssl_vpn_user_bookmarks),
-            ("group", config.ssl_vpn_user_group_bookmarks),
+            ("user", config.vpn.ssl_vpn_user_bookmarks),
+            ("group", config.vpn.ssl_vpn_user_group_bookmarks),
         )
         for owner in owners
         for bookmark in owner.bookmarks
@@ -168,7 +168,7 @@ def build_vpn_sections(
 
     settings_analysis, portal_analysis = build_ssl_vpn_observations(config, version)
     sections = {
-        "system_ike": [_source_details(item) for item in config.ike_settings],
+        "system_ike": [_source_details(item) for item in config.vpn.ike_settings],
         "vpn_inspector": build_fortigate_vpn_inspector(config, derived),
         "vpn_tunnels": vpn_tunnels,
         "vpn_phase2": vpn_phase2_rows,
@@ -177,7 +177,7 @@ def build_vpn_sections(
         "ssl_vpn_realms": ssl_vpn_realms,
         "ssl_vpn_bookmarks": ssl_vpn_bookmarks,
         "ssl_vpn_settings": _source_rows(
-            config.ssl_vpn_settings,
+            config.vpn.ssl_vpn_settings,
             (
                 "vdom", "status", "source_interface", "source_address",
                 "source_address6", "tunnel_ip_pools", "tunnel_ipv6_pools", "default_portal", "port", "servercert",
@@ -187,7 +187,7 @@ def build_vpn_sections(
             ),
         ),
         "ssl_vpn_portals": _source_rows(
-            config.ssl_vpn_portals,
+            config.vpn.ssl_vpn_portals,
             (
                 "name", "vdom", "tunnel_mode", "ipv6_tunnel_mode", "ip_pools", "ipv6_pools", "web_mode",
                 "split_tunneling", "split_tunneling_routing_address", "ipv6_split_tunneling",
@@ -196,7 +196,7 @@ def build_vpn_sections(
             ),
         ),
         "ssl_vpn_clients": _source_rows(
-            config.ssl_vpn_clients,
+            config.vpn.ssl_vpn_clients,
             (
                 "name", "vdom", "interface", "server", "port", "user", "peer", "realm", "certificate",
                 "psk_configured", "source_ip", "ipv4_subnets", "ipv6_subnets", "distance", "priority",
@@ -204,7 +204,7 @@ def build_vpn_sections(
             ),
         ),
         "ssl_vpn_host_check_software": _source_rows(
-            config.ssl_vpn_host_check_software,
+            config.vpn.ssl_vpn_host_check_software,
             ("name", "vdom", "os_type", "type", "version", "guid", "check_items"),
         ),
     }

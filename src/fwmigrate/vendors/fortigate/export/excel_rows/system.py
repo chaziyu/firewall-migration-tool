@@ -8,9 +8,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 from fwmigrate.source_reporting.identity_names import directory_group_fields
 from ...security.extraction import sanitize_source_attributes
 from ...report_values import email_alert_records, replacement_message_rows
-from ...relationships.references import (
-    resolve_auth_schemes,
-)
+from ...relationships.references.rules.identity import resolve_auth_schemes
 from ..excel_common import (
     _add_analysis_status,
     _additional_settings,
@@ -25,7 +23,7 @@ if TYPE_CHECKING:
 def _local_user_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        context.config.local_users,
+        context.config.identity.local_users,
         headers,
         {
             "Name": "name",
@@ -58,7 +56,7 @@ def _local_user_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
 def _user_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        context.config.user_groups,
+        context.config.identity.user_groups,
         headers,
         {
             "Name": "name",
@@ -76,11 +74,11 @@ def _user_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
     )
 
 def _fsso_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
-    rows = list(_model_rows(context, context.config.fsso_groups, headers, {
+    rows = list(_model_rows(context, context.config.identity.fsso_groups, headers, {
         "Distinguished Name / Identifier": "name", "FSSO Agent": "server_name", "Connector Source": "connector_source",
         "ID": "id", "VDOM": "vdom",
     }, domains=("fsso_group",)))
-    for item, row, evidence in zip(context.config.fsso_groups, rows, context.derived.fsso_group_evidence, strict=True):
+    for item, row, evidence in zip(context.config.identity.fsso_groups, rows, context.derived.fsso_group_evidence, strict=True):
         directory = directory_group_fields(item.name)
         row.update({
             "Group Name": directory["directory_group_name"],
@@ -95,7 +93,7 @@ def _fsso_group_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dic
     return rows
 
 def _user_group_match_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for group in context.config.user_groups:
+    for group in context.config.identity.user_groups:
         for item in group.matches:
             row = {
                 "User Group": group.name,
@@ -112,7 +110,7 @@ def _user_group_match_rows(context: _ExcelContext, headers: Sequence[str]) -> It
 def _administrator_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     rows = list(_model_rows(
         context,
-        context.config.administrators,
+        context.config.system.administrators,
         headers,
         {
             "Name": "name",
@@ -143,7 +141,7 @@ def _administrator_rows(context: _ExcelContext, headers: Sequence[str]) -> list[
         },
         domains=('administrator',), issue_vdom='root',
     ))
-    for item, row in zip(context.config.administrators, rows):
+    for item, row in zip(context.config.system.administrators, rows):
         _add_analysis_status(
             row,
             context,
@@ -159,7 +157,7 @@ def _administrator_remote_group(context: _ExcelContext, item: Any):
 def _admin_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        context.config.admin_profiles,
+        context.config.system.admin_profiles,
         headers,
         {
             "Name": "name",
@@ -169,7 +167,7 @@ def _admin_profile_rows(context: _ExcelContext, headers: Sequence[str]) -> list[
     )
 
 def _admin_permission_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for profile in context.config.admin_profiles:
+    for profile in context.config.system.admin_profiles:
         for kind, permission in (
             ("Firewall", profile.firewall_permission),
             ("Log", profile.log_permission),
@@ -204,14 +202,14 @@ def _admin_permission_rows(context: _ExcelContext, headers: Sequence[str]) -> It
                 yield row
 
 def _netflow_collector_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for config in context.config.netflow_settings:
+    for config in context.config.logging.netflow_settings:
         for item in config.collectors:
             yield {"ID": item.id, "Collector IP": item.collector_ip, "Collector Port": item.collector_port,
                    "Source IP": item.source_ip, "Interface Selection": item.interface_select_method,
                    "Interface": item.interface, "VDOM": config.vdom, "Additional Settings": _additional_settings(item)}
 
 def _system_global_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.global_settings, headers, {
+    yield from _model_rows(context, context.config.system.global_settings, headers, {
         "Hostname": "hostname", "VDOM Mode": "vdom_mode", "Admin HTTP Port": "admin_port",
         "Admin HTTPS Port": "admin_sport", "Admin SSH Port": "admin_ssh_port",
         "Admin HTTPS Redirect": "admin_https_redirect", "Admin Timeout": "admintimeout",
@@ -222,7 +220,7 @@ def _system_global_rows(context: _ExcelContext, headers: Sequence[str]) -> Itera
     })
 
 def _system_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.system_settings:
+    for item in context.config.system.system_settings:
         yield {
             "VDOM": item.vdom, "Operation Mode": item.opmode, "NGFW Mode": item.ngfw_mode,
             "Inspection Mode": item.inspection_mode, "Central NAT": item.central_nat,
@@ -233,61 +231,61 @@ def _system_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
         }
 
 def _automation_stitch_rows(context, headers):
-    return [{"Name": item.name, "Status": item.status, "Trigger": item.trigger, "Action Count": len(item.actions), "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Source Values": item.values} for item in context.config.automation_stitches]
+    return [{"Name": item.name, "Status": item.status, "Trigger": item.trigger, "Action Count": len(item.actions), "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Source Values": item.values} for item in context.config.automation.automation_stitches]
 
 def _automation_trigger_rows(context, headers):
-    return [{"Name": item.name, "Trigger Type": item.trigger_type, "Event Type": item.event_type, "Field Count": len(item.fields), "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Source Values": item.values} for item in context.config.automation_triggers]
+    return [{"Name": item.name, "Trigger Type": item.trigger_type, "Event Type": item.event_type, "Field Count": len(item.fields), "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Source Values": item.values} for item in context.config.automation.automation_triggers]
 
 def _automation_action_rows(context, headers):
-    return [{"Name": item.name, "Action Type": item.action_type, "Status": item.status, "Delay": item.delay, "Script Configured": item.script_configured, "HTTP URL Configured": item.http_url_configured, "HTTP Headers Configured": item.http_headers_configured, "HTTP Body Configured": item.http_body_configured, "Email Recipient Configured": item.email_to_configured, "Email Sender Configured": item.email_from_configured, "URI Configured": item.uri_configured, "AWS Key Configured": item.aws_api_key_configured, "Alicloud Key Configured": item.alicloud_access_key_secret_configured, "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Safe Metadata": item.values} for item in context.config.automation_actions]
+    return [{"Name": item.name, "Action Type": item.action_type, "Status": item.status, "Delay": item.delay, "Script Configured": item.script_configured, "HTTP URL Configured": item.http_url_configured, "HTTP Headers Configured": item.http_headers_configured, "HTTP Body Configured": item.http_body_configured, "Email Recipient Configured": item.email_to_configured, "Email Sender Configured": item.email_from_configured, "URI Configured": item.uri_configured, "AWS Key Configured": item.aws_api_key_configured, "Alicloud Key Configured": item.alicloud_access_key_secret_configured, "CLI Scope": item.cli_scope, "VDOM": item.vdom, "Safe Metadata": item.values} for item in context.config.automation.automation_actions]
 
 def _automation_chain_rows(context, headers):
-    return [{"Stitch": item.name, "Status": item.status, "Trigger": item.trigger, "Order": action.order, "Action ID": action.id, "Action": action.action, "Required": action.required, "Delay": action.delay, "VDOM": item.vdom, "CLI Scope": item.cli_scope} for item in context.config.automation_stitches for action in item.actions]
+    return [{"Stitch": item.name, "Status": item.status, "Trigger": item.trigger, "Order": action.order, "Action ID": action.id, "Action": action.action, "Required": action.required, "Delay": action.delay, "VDOM": item.vdom, "CLI Scope": item.cli_scope} for item in context.config.automation.automation_stitches for action in item.actions]
 
 def _ha_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.ha_settings, headers,
+        context, context.config.system.ha_settings, headers,
         {"Mode": "mode", "Group ID": "group_id", "Group Name": "group_name", "Priority": "priority", "Heartbeat Interfaces": "hbdev", "Session Pickup": "session_pickup", "Override": "override", "Schedule": "schedule", "Monitors": "monitor", "Password Configured": "password_configured", "VDOM": "vdom"},
         domains=("ha",),
     )
 
 def _snmp_community_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.snmp_communities, headers,
+        context, context.config.system.snmp_communities, headers,
         {"ID": "id", "Name": "name", "Status": "status", "Query V1 Status": "query_v1_status", "Query V2c Status": "query_v2c_status", "Trap V1 Status": "trap_v1_status", "Trap V2c Status": "trap_v2c_status", "Host Count": lambda item: len(item.hosts), "VDOM": "vdom"},
         domains=("snmp_community",),
     )
 
 def _snmp_user_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.snmp_users, headers,
+        context, context.config.system.snmp_users, headers,
         {"Name": "name", "Status": "status", "Security Level": "security_level", "Auth Proto": "auth_proto", "Priv Proto": "priv_proto", "Queries": "queries", "Trap Status": "trap_status", "Notify Hosts": "notify_hosts", "VDOM": "vdom"},
         domains=("snmp_user",),
     )
 
 def _fortiguard_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.fortiguard, headers,
+        context, context.config.system.fortiguard, headers,
         {"FortiGuard Anycast": "fortiguard_anycast", "Protocol": "protocol", "Port": "port", "Webfilter Cache": "webfilter_cache", "Antispam Cache": "antispam_cache", "Update Server Location": "update_server_location", "DDNS Enable": "ddns_enable", "VDOM": "vdom"},
         domains=("fortiguard",),
     )
 
 def _password_policy_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.password_policies, headers,
+        context, context.config.identity.password_policies, headers,
         {"Name": "name", "Expire Status": "expire_status", "Expire Days": "expire_days", "Minimum Length": "minimum_length", "Min Lowercase": "min_lower_case_letter", "Min Uppercase": "min_upper_case_letter", "Min Non-Alphanumeric": "min_non_alphanumeric", "Min Number": "min_number", "Reuse Password": "reuse_password", "VDOM": "vdom"},
         domains=("password_policy",),
     )
 
 def _guest_user_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.guest_users, headers,
+        context, context.config.identity.guest_users, headers,
         {"ID": "id", "User ID": "user_id", "Type": "type", "Sponsor": "sponsor", "Company": "company", "Email": "email", "Mobile Phone": "mobile_phone", "Expiration": "expiration", "Password Configured": "password_configured", "Comments": "comment", "VDOM": "vdom"},
         domains=("guest_user",),
     )
 
 def _fortigate_auth_rules_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.authentication_rules, headers, {
+    yield from _model_rows(context, context.config.identity.authentication_rules, headers, {
         "Name": "name",
         "Status": "status",
         "Source Interfaces": "srcintf",
@@ -301,7 +299,7 @@ def _fortigate_auth_rules_rows(context: _ExcelContext, headers: Sequence[str]) -
     }, domains=("fortigate_auth_rules",))
 
 def _auth_schemes_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.authentication_schemes, headers, {
+    yield from _model_rows(context, context.config.identity.authentication_schemes, headers, {
         "Name": "name",
         "Method": "method",
         "User Databases": "user_database",
@@ -309,7 +307,7 @@ def _auth_schemes_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
     }, domains=("auth_schemes",))
 
 def _session_ttl_ports_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.session_ttl_ports, headers, {
+    yield from _model_rows(context, context.config.system.session_ttl_ports, headers, {
         "ID": "id",
         "Protocol": "protocol",
         "Start Port": "start_port",
@@ -320,7 +318,7 @@ def _session_ttl_ports_rows(context: _ExcelContext, headers: Sequence[str]) -> I
 
 def _syslog_setting_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
-        context, context.config.syslog_settings, headers,
+        context, context.config.logging.syslog_settings, headers,
         {"Syslog Name": "syslog_name", "Status": "status", "Server": "server", "Mode": "mode", "Port": "port", "Facility": "facility", "Source IP": "source_ip", "Format": "format", "Interface": "interface", "VDOM": "vdom"},
         domains=("syslog_setting",),
     )
@@ -328,7 +326,7 @@ def _syslog_setting_rows(context: _ExcelContext, headers: Sequence[str]) -> list
 def _external_resource_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
     return _model_rows(
         context,
-        context.config.external_resources,
+        context.config.objects.external_resources,
         headers,
         {
             "Name": "name",

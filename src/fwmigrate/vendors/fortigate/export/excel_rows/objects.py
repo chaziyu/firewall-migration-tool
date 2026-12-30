@@ -8,9 +8,7 @@ from typing import TYPE_CHECKING, Any, Iterator, Sequence
 from ...security.extraction import sanitize_source_attributes
 from ...report_values import address_report_records
 from fwmigrate.source_reporting.address_presentation import address_object_id
-from ...relationships.references import (
-    resolve_internet_service_name,
-)
+from ...relationships.references.internet_service import resolve_internet_service_name
 from ..excel_common import (
     _add_analysis_status,
     _model_rows,
@@ -24,7 +22,7 @@ if TYPE_CHECKING:
 
 def _address_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     version = context.extracted.source_metadata.fortios_version
-    for item, value, metadata in address_report_records(context.config.addresses, version):
+    for item, value, metadata in address_report_records(context.config.objects.addresses, version):
         row = {
             "Name": item.name,
             "Type": item.type,
@@ -69,7 +67,7 @@ def _address_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[di
         yield row
 
 def _wildcard_fqdn_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.wildcard_fqdns:
+    for item in context.config.objects.wildcard_fqdns:
         row = {
             "Name": item.name,
             "Wildcard FQDN": item.wildcard_fqdn,
@@ -81,7 +79,7 @@ def _wildcard_fqdn_rows(context: _ExcelContext, headers: Sequence[str]) -> Itera
         yield row
 
 def _address_group_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.address_groups:
+    for item in context.config.objects.address_groups:
         row = {
             "Name": item.name,
             "Object ID": address_object_id(("fortigate", item.vdom, "firewall addrgrp6" if item.address_family == "ipv6" else "firewall addrgrp", item.address_family, item.name, 0)),
@@ -109,7 +107,7 @@ def _address_group_rows(context: _ExcelContext, headers: Sequence[str]) -> Itera
         yield row
 
 def _service_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.services, headers, {
+    yield from _model_rows(context, context.config.objects.services, headers, {
         "Name": "name", "Protocol": "protocol", "TCP Port Range": "tcp_portrange",
         "UDP Port Range": "udp_portrange", "SCTP Port Range": "sctp_portrange",
         "Protocol Number": "protocol_number", "ICMP Type": "icmptype", "ICMP Code": "icmpcode",
@@ -118,37 +116,37 @@ def _service_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[di
     }, domains=("service",))
 
 def _service_group_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.service_groups, headers, {
+    yield from _model_rows(context, context.config.objects.service_groups, headers, {
         "Name": "name", "Members": "members", "Proxy": "proxy",
         "Description": "comment", "VDOM": "vdom",
     }, domains=("service_group",))
 
 def _service_category_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.service_categories, headers, {
+    yield from _model_rows(context, context.config.objects.service_categories, headers, {
         "Name": "name", "Description": "comment", "VDOM": "vdom",
     }, domains=("service_category",))
 
 def _one_time_schedule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.one_time_schedules, headers, {
+    yield from _model_rows(context, context.config.objects.one_time_schedules, headers, {
         "Name": "name", "Start": "start", "End": "end", "Start UTC": "start_utc",
         "End UTC": "end_utc", "Expiration Days": "expiration_days", "Color": "color",
         "Fabric Object": "fabric_object", "VDOM": "vdom",
     }, domains=("schedule", "schedule_onetime"))
 
 def _recurring_schedule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.recurring_schedules, headers, {
+    yield from _model_rows(context, context.config.objects.recurring_schedules, headers, {
         "Name": "name", "Days": "days", "Start": "start", "End": "end",
         "Color": "color", "Fabric Object": "fabric_object", "VDOM": "vdom",
     }, domains=("schedule", "schedule_recurring"))
 
 def _schedule_group_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    yield from _model_rows(context, context.config.schedule_groups, headers, {
+    yield from _model_rows(context, context.config.objects.schedule_groups, headers, {
         "Name": "name", "Members": "members", "Color": "color",
         "Fabric Object": "fabric_object", "VDOM": "vdom",
     }, domains=("schedule_group",))
 
 def _derived_service_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    source = {(item.vdom, item.name): item for item in context.config.services}
+    source = {(item.vdom, item.name): item for item in context.config.objects.services}
     for item in context.derived.services.services:
         source_item = source.get((item.vdom, item.source_name or item.name))
         row = {
@@ -177,7 +175,7 @@ def _derived_service_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
             _overlay_raw(row, source_item.raw_extra, headers)
         yield row
 
-    source = {(item.vdom, item.name): item for item in context.config.service_groups}
+    source = {(item.vdom, item.name): item for item in context.config.objects.service_groups}
     for item in context.derived.services.groups:
         source_item = source.get((item.vdom, item.name))
         row = {
@@ -195,7 +193,7 @@ def _derived_service_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
         yield row
 
 def _internet_service_name_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for policy in context.config.firewall_policies:
+    for policy in context.config.firewall.firewall_policies:
         for direction, names, enabled in (
             ("Destination", policy.internet_service_name or (), policy.internet_service),
             ("Source", policy.internet_service_src_name or (), policy.internet_service_src),
@@ -213,11 +211,11 @@ def _internet_service_name_rows(context: _ExcelContext, headers: Sequence[str]) 
                 yield row
 
 def _multicast_address_rows(context: _ExcelContext, headers: Sequence[str]) -> list[dict[str, Any]]:
-    return _model_rows(context, context.config.multicast_addresses, headers, {
+    return _model_rows(context, context.config.objects.multicast_addresses, headers, {
         "Name": "name", "Family": "family", "Start IP": "start_ip", "End IP": "end_ip",
         "IPv6 Prefix": "ip6", "Visibility": "visibility", "VDOM": "vdom",
     }, domains=("multicast_address",))
 
 def _proxy_address_rows(context: _ExcelContext, headers: Sequence[str]):
-    return _model_rows(context, context.config.proxy_addresses, headers,
+    return _model_rows(context, context.config.objects.proxy_addresses, headers,
                        {"Name": "name", "VDOM": "vdom", "Type": "type", "Host Regex": "host_regex"})

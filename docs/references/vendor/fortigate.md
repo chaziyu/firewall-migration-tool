@@ -13843,3 +13843,10 @@ disabled pool setting.
 
 References: [FortiOS 7.4 Central SNAT](https://docs.fortinet.com/document/fortigate/7.4.0/administration-guide/421028/central-snat),
 [FortiOS 7.4 firewall policy](https://docs.fortinet.com/document/fortigate/7.4.1/cli-reference/293620/config-firewall-policy).
+
+### Source model ownership
+
+FortiGate source records are grouped in the 14 domains documented in the
+[model architecture](../../architecture/fortigate_model_architecture.md).
+Source scope and native identity remain distinct from derived reference
+resolution. Report keys and Excel columns retain their published names.

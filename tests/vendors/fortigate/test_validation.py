@@ -5,17 +5,19 @@ from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
 def test_public_facing_management_access_warns_for_wan_and_public_ips():
     config = FortiGateConfig(
-        interfaces=[
-            FGInterface(name="wan1", role="wan", ip="198.51.100.2 255.255.255.0", allowaccess=["https", "ssh", "ping"]),
-            FGInterface(name="port2", role="lan", ip="1.1.1.2 255.255.255.0", allowaccess=["http"]),
-            FGInterface(name="port3", role="lan", ip="192.168.10.1 255.255.255.0", allowaccess=["https", "ssh"]),
-            FGInterface(name="cgnat1", ip="100.64.1.2 255.255.255.0", allowaccess=["https"]),
-            FGInterface(
-                name="sec_pub",
-                ip="10.0.0.1 255.255.255.0",
-                secondary_ips=[FGInterfaceSecondaryIP(id=1, ip="9.9.9.9 255.255.255.0", allowaccess=["telnet"])],
-            ),
-        ]
+        network={
+            "interfaces": [
+                FGInterface(name="wan1", role="wan", ip="198.51.100.2 255.255.255.0", allowaccess=["https", "ssh", "ping"]),
+                FGInterface(name="port2", role="lan", ip="1.1.1.2 255.255.255.0", allowaccess=["http"]),
+                FGInterface(name="port3", role="lan", ip="192.168.10.1 255.255.255.0", allowaccess=["https", "ssh"]),
+                FGInterface(name="cgnat1", ip="100.64.1.2 255.255.255.0", allowaccess=["https"]),
+                FGInterface(
+                    name="sec_pub",
+                    ip="10.0.0.1 255.255.255.0",
+                    secondary_ips=[FGInterfaceSecondaryIP(id=1, ip="9.9.9.9 255.255.255.0", allowaccess=["telnet"])],
+                ),
+            ],
+        }
     )
     result = validate_config(config)
     exposed = [issue for issue in result.issues if issue.domain == "interface" and issue.field == "allowaccess"]
@@ -33,7 +35,7 @@ from fwmigrate.vendors.fortigate.validation.models import ValidationSeverity
 
 class VIPValidationTest(unittest.TestCase):
     def _issues(self, vip, addresses=()):
-        return validate_config(FortiGateConfig(vips=[vip], addresses=list(addresses))).issues
+        return validate_config(FortiGateConfig(nat={"vips": [vip]}, objects={"addresses": list(addresses)})).issues
 
     def test_one_backend_with_ip_has_no_warning(self):
         self.assertFalse(self._issues(

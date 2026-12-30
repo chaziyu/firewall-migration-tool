@@ -73,7 +73,7 @@ def validate_config(
 
     issues: list[ValidationIssue] = validate_cli_constraints(config)
 
-    for interface in config.interfaces:
+    for interface in config.network.interfaces:
         if interface.ip is not None:
             parts = interface.ip.split()
             try:
@@ -117,7 +117,7 @@ def validate_config(
                 ),
             ))
 
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         selectors = [key for key in ("match_vip", "match_vip_only", "ztna_status")
                      if getattr(policy, key) == "enable"]
         if selectors:
@@ -128,7 +128,7 @@ def validate_config(
                         "Verify target rule selection before deployment.",
             ))
 
-    for tunnel in config.ipsec_phase1:
+    for tunnel in config.vpn.ipsec_phase1:
         if tunnel.mode_cfg == "enable" or tunnel.eap == "enable" or tunnel.authusrgrp:
             issues.append(ValidationIssue(
                 severity=ValidationSeverity.INFO, domain="ipsec_phase1", vdom=tunnel.vdom,
@@ -160,14 +160,14 @@ def validate_config(
     # Reference index integrity
     # --------------------------------------------------------------
 
-    for duplicate in derived.references.duplicates:
+    for duplicate in derived.references.iter_duplicates():
         issues.append(
             _duplicate_object_issue(
                 duplicate
             )
         )
 
-    for administrator in config.administrators:
+    for administrator in config.system.administrators:
         if not administrator.remote_group:
             continue
         scope = administrator.cli_vdom if administrator.cli_vdom is not None else "global"
@@ -226,7 +226,7 @@ def validate_config(
         ))
 
     interfaces_by_identity: dict[tuple[str | None, str], list[FGInterface]] = {}
-    for item in config.interfaces:
+    for item in config.network.interfaces:
         interfaces_by_identity.setdefault((item.vdom, item.name), []).append(item)
     version_parts = tuple(
         int(part) for part in (derived.topology.fortios_version or "").split(".")[:2]

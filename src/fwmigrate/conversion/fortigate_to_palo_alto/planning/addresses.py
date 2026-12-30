@@ -1,5 +1,6 @@
 """Deterministic FortiGate address mappings for Palo Alto."""
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from typing import Any
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 import re
@@ -24,7 +25,7 @@ from fwmigrate.vendors.fortigate.relationships.address_bindings import associati
 def explicit_all_vdoms(source):
     return {item.vdom or "root"
             for family in ("addresses", "address_groups", "vips", "vip_groups")
-            for item in getattr(source, family, ()) if item.name == "all"
+            for item in collection_at(source, (COLLECTION_DOMAINS[family], family)) if item.name == "all"
             and getattr(item, 'address_family', 'ipv4') == 'ipv4'}
 
 
@@ -36,7 +37,7 @@ def address_references(source, vdom, names, *, explicit_all=None):
     has_explicit_all = ((vdom or "root") in explicit_all if explicit_all is not None else
                         any(item.name == "all" and (item.vdom or "root") == (vdom or "root")
                             for family in ("addresses", "address_groups", "vips", "vip_groups")
-                            for item in getattr(source, family, ())
+                            for item in collection_at(source, (COLLECTION_DOMAINS[family], family))
                             if getattr(item, 'address_family', 'ipv4') == 'ipv4'))
     return tuple("0.0.0.0/0" if name == "all" and not has_explicit_all else name for name in names)
 
@@ -52,7 +53,7 @@ def vip_group_addresses(source, vdom, names):
         group = groups[0]
         members = [vip for member in group.members for vip in ipv4_vips(source) if (vip.vdom or 'root') == (vdom or 'root') and vip.name == member]
         conflicting = any(item.name in {name, *group.members} and (item.vdom or 'root') == (vdom or 'root')
-            for family in ('addresses', 'address_groups') for item in getattr(source, family, ()))
+            for family in ('addresses', 'address_groups') for item in collection_at(source, (COLLECTION_DOMAINS[family], family)))
         if (len(groups) != 1 or not group.members or len(group.members) > 256 or conflicting
                 or len(members) != len(group.members) or set(group.raw_extra) - {'color'}
                 or any(sum(vip.name == member for vip in members) != 1 for member in group.members)
@@ -68,12 +69,12 @@ def plan_addresses(source: Any, options: Any, derived=None, *, include_vips=True
     addresses = []
     groups = []
     issues = []
-    for address in getattr(source, "addresses", ()):
+    for address in source.objects.addresses:
         item, issue = _plan_address(address, options, derived, source)
         addresses.append(item)
         if issue:
             issues.append(issue)
-    for group in getattr(source, "address_groups", ()):
+    for group in source.objects.address_groups:
         item, issue = _plan_group(group, options)
         groups.append(item)
         if issue:
@@ -215,7 +216,7 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
         name = typed_interface or raw_interface
         if not isinstance(name, str) or (typed_interface is not None and raw_interface is not None and typed_interface != raw_interface):
             name = None
-        interfaces = [item for item in getattr(config, 'interfaces', ())
+        interfaces = [item for item in config.network.interfaces
                       if name and item.name == name and (item.vdom or 'root') == (source.vdom or 'root')]
         mapping = options.interfaces.get(source.vdom or 'root', {}).get(name)
         if (len(interfaces) == 1 and interfaces[0].mode in {None, 'static'}

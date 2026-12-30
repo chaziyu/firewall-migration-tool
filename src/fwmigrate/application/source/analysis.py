@@ -110,9 +110,11 @@ class SourceAnalysisService:
         if vendor == "fortigate":
             from fwmigrate.vendors.fortigate.where_used import search_fortigate_where_used
 
+            derived = getattr(entry.analysis, "derived", None)
             return search_fortigate_where_used(
                 entry.analysis.extracted.config, query,
                 derived_cache=self.deps.analysis_cache, cache_key=entry.cache_key,
+                relationship_context=getattr(derived, "relationship_context", None),
             )
         if vendor == "palo_alto":
             from fwmigrate.vendors.palo_alto.where_used import search_paloalto_where_used

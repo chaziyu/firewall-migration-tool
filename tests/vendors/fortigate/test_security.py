@@ -1,4 +1,5 @@
 from __future__ import annotations
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 
 import io
 import json
@@ -80,7 +81,7 @@ next
 end
 '''
     analysis = reporter.analyze_source(source)
-    items = getattr(analysis.extracted.config, collection)
+    items = collection_at(analysis.extracted.config, (COLLECTION_DOMAINS[collection], collection))
     assert [(item.name, item.psk_configured) for item in items] == [
         ('absent', None), ('configured', True), ('unset', False), ('reset', True),
     ]
@@ -114,7 +115,7 @@ def test_local_and_remote_psk_presence_are_evaluated_independently(commands, exp
     analysis = FortiGateSourceReporter().analyze_source(
         f'config vpn ipsec phase1-interface\nedit tunnel\n{commands}\nnext\nend\n'
     )
-    assert analysis.extracted.config.ipsec_phase1[0].psk_configured is expected
+    assert analysis.extracted.config.vpn.ipsec_phase1[0].psk_configured is expected
     assert 'do-not-export' not in repr(analysis)
 
 def test_fortigate_analysis_does_not_retain_parser_tree_or_secrets():
@@ -147,7 +148,7 @@ def test_typed_section_unknown_secret_is_redacted_from_reports_and_excel():
 end
 '''
     analysis = source_reporters.get("fortigate").analyze_source(source)
-    assert analysis.extracted.config.interfaces[0].raw_extra["vendor-secret"] == "[REDACTED]"
+    assert analysis.extracted.config.network.interfaces[0].raw_extra["vendor-secret"] == "[REDACTED]"
     assert "do-not-export-typed-secret" not in repr(analysis)
 
     client = create_app({"TESTING": True}).test_client()
@@ -190,7 +191,7 @@ def test_phase1_unset_secret_has_no_presence_flag():
 end
 """
     analysis = source_reporters.get("fortigate").analyze_source(source)
-    assert not analysis.extracted.config.ipsec_phase1[0].ppk_secret_configured
+    assert not analysis.extracted.config.vpn.ipsec_phase1[0].ppk_secret_configured
     assert "do-not-export-ppk" not in str(analysis.extracted.source_objects)
 
 
@@ -226,14 +227,14 @@ end
 """
     reporter = source_reporters.get("fortigate")
     analysis = reporter.analyze_source(source)
-    phase1 = analysis.extracted.config.ipsec_phase1[0]
-    phase2 = analysis.extracted.config.ipsec_phase2[0]
+    phase1 = analysis.extracted.config.vpn.ipsec_phase1[0]
+    phase2 = analysis.extracted.config.vpn.ipsec_phase2[0]
     assert phase1.ppk_secret_configured
     assert phase1.auth_password_configured
     assert phase1.group_authentication_secret_configured
     assert phase2.src_subnet6 == "2001:db8:1::/126"
     assert phase2.dst_name6 == "ipv6-peer"
-    assert analysis.extracted.config.addresses[0].ip6 == "2001:db8:2::1/128"
+    assert analysis.extracted.config.objects.addresses[0].ip6 == "2001:db8:2::1/128"
     assert "do-not-export" not in str(phase1.model_dump())
     assert "do-not-export" not in str(analysis.extracted.config.model_dump())
     assert "do-not-export" not in str(analysis.extracted.source_objects)

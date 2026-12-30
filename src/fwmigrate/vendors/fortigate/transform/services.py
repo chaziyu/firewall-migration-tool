@@ -75,7 +75,7 @@ def transform_services(
         set[str],
     ] = {}
 
-    for service in config.services:
+    for service in config.objects.services:
         reserved_names.setdefault(
             service.vdom,
             set(),
@@ -83,7 +83,7 @@ def transform_services(
             service.name
         )
 
-    for group in config.service_groups:
+    for group in config.objects.service_groups:
         reserved_names.setdefault(
             group.vdom,
             set(),
@@ -95,7 +95,7 @@ def transform_services(
     # Custom services
     # --------------------------------------------------------------
 
-    for service in config.services:
+    for service in config.objects.services:
         normalized = _expand_service(
             service,
             result.issues,
@@ -178,7 +178,7 @@ def transform_services(
     # Existing FortiGate service groups
     # --------------------------------------------------------------
 
-    for group in config.service_groups:
+    for group in config.objects.service_groups:
         result.groups.append(
             NormalizedServiceGroup(
                 name=group.name,

@@ -24,7 +24,7 @@ def test_address6_template_preserves_nested_segments():
 end
 ''').extracted.config
 
-    assert config.address_templates_ipv6[0].segments[0].values[0].value == "10"
+    assert config.objects.address_templates_ipv6[0].segments[0].values[0].value == "10"
 
 
 def test_dns_domain_filter_and_ssl_inspection_details_preserve_source_order_and_scope():
@@ -112,21 +112,21 @@ end
 ''')
     config = analysis.extracted.config
 
-    root_tables = [item for item in config.dns_domain_filter_tables if item.vdom == "root"]
-    tenant_tables = [item for item in config.dns_domain_filter_tables if item.vdom == "tenant"]
+    root_tables = [item for item in config.security.dns_domain_filter_tables if item.vdom == "root"]
+    tenant_tables = [item for item in config.security.dns_domain_filter_tables if item.vdom == "tenant"]
     assert [item.id for item in root_tables] == [12, 13]
     assert root_tables[0].entries[0].id == 4
     assert root_tables[0].entries[1].id == 2
     assert root_tables[0].entries[0].action is None
     assert root_tables[1].entries == []
     assert tenant_tables[0].id == root_tables[0].id
-    profile = config.dns_filter_profiles[0]
+    profile = config.security.dns_filter_profiles[0]
     assert profile.domain_filter_table == 12
-    from fwmigrate.vendors.fortigate.relationships.references import resolve_dns_domain_filter_table
+    from fwmigrate.vendors.fortigate.relationships.references.dns import resolve_dns_domain_filter_table
     assert resolve_dns_domain_filter_table(config, vdom="root", table_id=12) == ("Resolved", root_tables[0])
     assert resolve_dns_domain_filter_table(config, vdom="tenant", table_id=12) == ("Resolved", tenant_tables[0])
-    root_ssl = next(item for item in config.ssl_ssh_profiles if item.vdom == "root")
-    tenant_ssl = next(item for item in config.ssl_ssh_profiles if item.vdom == "tenant")
+    root_ssl = next(item for item in config.security.ssl_ssh_profiles if item.vdom == "root")
+    tenant_ssl = next(item for item in config.security.ssl_ssh_profiles if item.vdom == "tenant")
     assert root_ssl.protocols[0].protocol == "https"
     assert tenant_ssl.protocols[0].protocol == "https"
     assert tenant_ssl.protocols[0].explicit_fields == set()
@@ -217,18 +217,18 @@ config system automation-stitch
 end
 ''').extracted.config
 
-    assert [item.id for item in config.dlp_profiles[0].children] == [20, 4]
-    assert config.dlp_profiles[0].summary_proto == ["smtp"]
-    assert config.dlp_profiles[0].children[0].file_size == 100
-    assert config.dlp_profiles[0].children[0].protocol == ["smtp"]
-    assert config.dlp_dependencies[0].children[0].id == 3
-    assert config.dlp_dependencies[-1].children[0].id == 9
-    assert config.automation_triggers[0].fields[0]["value"] == "101"
-    assert config.automation_actions[0].script_configured is True
-    assert "script" not in config.automation_actions[0].values
-    assert config.automation_stitches[0].status == "disable"
-    assert config.automation_stitches[0].actions[0].id == 8
-    assert config.automation_stitches[0].actions[0].order == 0
+    assert [item.id for item in config.security.dlp_profiles[0].children] == [20, 4]
+    assert config.security.dlp_profiles[0].summary_proto == ["smtp"]
+    assert config.security.dlp_profiles[0].children[0].file_size == 100
+    assert config.security.dlp_profiles[0].children[0].protocol == ["smtp"]
+    assert config.security.dlp_dependencies[0].children[0].id == 3
+    assert config.security.dlp_dependencies[-1].children[0].id == 9
+    assert config.automation.automation_triggers[0].fields[0]["value"] == "101"
+    assert config.automation.automation_actions[0].script_configured is True
+    assert "script" not in config.automation.automation_actions[0].values
+    assert config.automation.automation_stitches[0].status == "disable"
+    assert config.automation.automation_stitches[0].actions[0].id == 8
+    assert config.automation.automation_stitches[0].actions[0].order == 0
 
 
 def test_dlp_missing_targets_are_reported_and_policy_evidence_is_preserved():
@@ -270,7 +270,7 @@ config vdom
 end
 ''')
     config = analysis.extracted.config
-    assert config.firewall_policies[0].raw_extra.get("dlp-profile") == "missing-profile"
+    assert config.firewall.firewall_policies[0].raw_extra.get("dlp-profile") == "missing-profile"
     assert any(item.source_field == "dlp_profile" and item.reference == "missing-profile" for item in analysis.derived.broken_references)
     assert any(item.source_field == "sensor" and item.reference == "missing-sensor" for item in analysis.derived.broken_references)
     assert any(item.source_kind == "dlp_rule" and item.source_vdom == "tenant" and item.reference == "scope-test" for item in analysis.derived.broken_references)
@@ -323,8 +323,8 @@ config vdom
 end
 ''')
     config = analysis.extracted.config
-    assert [(item.name, item.cli_scope) for item in config.automation_triggers] == [("same-trigger", "global"), ("same-trigger", "vdom")]
-    assert config.automation_stitches[0].actions[0].id == 17
+    assert [(item.name, item.cli_scope) for item in config.automation.automation_triggers] == [("same-trigger", "global"), ("same-trigger", "vdom")]
+    assert config.automation.automation_stitches[0].actions[0].id == 17
     assert not any(item.source_kind == "automation_stitch" and item.source_name == "global-stitch" for item in analysis.derived.broken_references)
     assert any(item.source_kind == "automation_stitch" and item.source_name == "tenant-stitch" and item.reference == "missing-trigger" for item in analysis.derived.broken_references)
 
@@ -348,8 +348,8 @@ config user group
 end
 ''')
 
-    assert analysis.extracted.config.nac_policies[0].firewall_address == "addr"
-    assert analysis.extracted.config.nac_policies[0].user_group == "staff"
+    assert analysis.extracted.config.identity.nac_policies[0].firewall_address == "addr"
+    assert analysis.extracted.config.identity.nac_policies[0].user_group == "staff"
     assert not analysis.derived.broken_references
 
 
@@ -404,16 +404,16 @@ config system session-helper
 end
 ''').extracted.config
 
-    assert config.ips_settings[0].ips_packet_quota == 100
-    assert config.router_settings[0].hostname == "edge-a"
-    assert (config.on_demand_sniffers[0].hosts, config.on_demand_sniffers[0].interface) == ("192.0.2.10", "port1")
-    assert config.on_demand_sniffers[0].max_packet_count == 100
-    assert config.on_demand_sniffers[0].ports == [80, 443]
-    assert config.affinity_interrupts[0].id == 5
-    assert config.serial_ports[0].name == "console"
-    assert config.firewall_regions[0].city == [3, 4]
-    assert config.vendor_macs[0].mac_number == 200
-    helper = config.session_helpers[0]
+    assert config.security.ips_settings[0].ips_packet_quota == 100
+    assert config.routing.router_settings[0].hostname == "edge-a"
+    assert (config.system.on_demand_sniffers[0].hosts, config.system.on_demand_sniffers[0].interface) == ("192.0.2.10", "port1")
+    assert config.system.on_demand_sniffers[0].max_packet_count == 100
+    assert config.system.on_demand_sniffers[0].ports == [80, 443]
+    assert config.system.affinity_interrupts[0].id == 5
+    assert config.system.serial_ports[0].name == "console"
+    assert config.objects.firewall_regions[0].city == [3, 4]
+    assert config.objects.vendor_macs[0].mac_number == 200
+    helper = config.firewall.session_helpers[0]
     assert (helper.id, helper.name, helper.protocol, helper.port) == (18, "ftp", 6, 2121)
     assert helper.raw_extra["future-setting"] == "preserve-me"
 
@@ -446,16 +446,16 @@ config system sdn-proxy
 end
 ''').extracted.config
 
-    assert config.kmip_servers[0].password_configured
-    assert (config.kmip_servers[0].server_list[0].server, config.kmip_servers[0].server_list[0].port) == (
+    assert config.certificates.kmip_servers[0].password_configured
+    assert (config.certificates.kmip_servers[0].server_list[0].server, config.certificates.kmip_servers[0].server_list[0].port) == (
         "kmip.example.test", 5696
     )
-    assert config.kerberos_keytabs[0].keytab_configured
-    assert (config.kerberos_keytabs[0].principal, config.kerberos_keytabs[0].ldap_server) == (
+    assert config.certificates.kerberos_keytabs[0].keytab_configured
+    assert (config.certificates.kerberos_keytabs[0].principal, config.certificates.kerberos_keytabs[0].ldap_server) == (
         "svc/example", ["ldap1"]
     )
-    assert config.sdn_proxies[0].password_configured
-    assert (config.sdn_proxies[0].server, config.sdn_proxies[0].server_port) == ("proxy.example.test", 443)
+    assert config.network.sdn_proxies[0].password_configured
+    assert (config.network.sdn_proxies[0].server, config.network.sdn_proxies[0].server_port) == ("proxy.example.test", 443)
 
 
 def test_repeated_ldap_edits_merge_in_order_and_keep_secret_presence_only():
@@ -477,8 +477,8 @@ config user ldap
 end
 ''')
 
-    assert len(analysis.extracted.config.ldap_servers) == 1
-    ldap = analysis.extracted.config.ldap_servers[0]
+    assert len(analysis.extracted.config.identity.ldap_servers) == 1
+    ldap = analysis.extracted.config.identity.ldap_servers[0]
     assert ldap.server == "192.0.2.10"
     assert ldap.port == 636
     assert not ldap.password_configured
@@ -564,32 +564,32 @@ config user nac-policy
 end
 ''')
     config = analysis.extracted.config
-    assert config.wtp_profiles[0].platform == "231F"
-    assert config.wtp_profiles[0].platform_config.type == "231F"
-    assert config.wtp_profiles[0].login_passwd_configured is True
-    assert config.wireless_wtps[0].admin == "disable"
-    assert config.wireless_wtps[0].location == "Floor 2"
-    assert config.wireless_wtps[0].login_passwd_configured is True
-    assert config.wireless_vaps[0].local_bridging == "enable"
-    assert config.wireless_vaps[0].schedule == "always"
-    assert config.wireless_vaps[0].passphrase_configured is True
-    assert config.wids_profiles[0].ap_scan == "enable"
-    assert config.managed_switches[0].switch_group == "Floor-Switches"
-    assert config.managed_switches[0].status == "enable"
-    assert config.managed_switches[0].platform == "FS-248E"
-    assert config.managed_switches[0].firmware_provision_version == "7.4.3"
-    assert config.switch_port_policies[0].user_group == ["staff"]
-    assert config.switch_port_policies[0].guest_vlan == "guest-vlan"
-    assert config.switch_port_policies[0].guest_auth_delay == 45
-    assert config.switch_port_policies[0].mac_auth_bypass == "enable"
-    assert config.switch_port_policies[0].eap_passthru == "enable"
-    assert config.switch_port_policies[0].radius_timeout_overwrite == "enable"
-    assert len(config.nac_policies) == 2
-    assert config.nac_policies[0].assign_vlan == "300"
-    assert config.nac_policies[0].matched_devices == 12
-    assert config.nac_policies[1].source_path == "switch-controller nac-settings"
-    assert config.nac_policies[1].assign_vlan == "200"
-    assert config.nac_policies[1].matched_devices == 5
+    assert config.wireless.wtp_profiles[0].platform == "231F"
+    assert config.wireless.wtp_profiles[0].platform_config.type == "231F"
+    assert config.wireless.wtp_profiles[0].login_passwd_configured is True
+    assert config.wireless.wireless_wtps[0].admin == "disable"
+    assert config.wireless.wireless_wtps[0].location == "Floor 2"
+    assert config.wireless.wireless_wtps[0].login_passwd_configured is True
+    assert config.wireless.wireless_vaps[0].local_bridging == "enable"
+    assert config.wireless.wireless_vaps[0].schedule == "always"
+    assert config.wireless.wireless_vaps[0].passphrase_configured is True
+    assert config.wireless.wids_profiles[0].ap_scan == "enable"
+    assert config.switching.managed_switches[0].switch_group == "Floor-Switches"
+    assert config.switching.managed_switches[0].status == "enable"
+    assert config.switching.managed_switches[0].platform == "FS-248E"
+    assert config.switching.managed_switches[0].firmware_provision_version == "7.4.3"
+    assert config.switching.switch_port_policies[0].user_group == ["staff"]
+    assert config.switching.switch_port_policies[0].guest_vlan == "guest-vlan"
+    assert config.switching.switch_port_policies[0].guest_auth_delay == 45
+    assert config.switching.switch_port_policies[0].mac_auth_bypass == "enable"
+    assert config.switching.switch_port_policies[0].eap_passthru == "enable"
+    assert config.switching.switch_port_policies[0].radius_timeout_overwrite == "enable"
+    assert len(config.identity.nac_policies) == 2
+    assert config.identity.nac_policies[0].assign_vlan == "300"
+    assert config.identity.nac_policies[0].matched_devices == 12
+    assert config.identity.nac_policies[1].source_path == "switch-controller nac-settings"
+    assert config.identity.nac_policies[1].assign_vlan == "200"
+    assert config.identity.nac_policies[1].matched_devices == 5
     serialized = str(config.model_dump())
     assert "SUPER_SECRET_" not in serialized
     assert any(
@@ -644,7 +644,7 @@ def test_sdwan_extracts_nested_sla_thresholds_and_rule_ports_without_defaults():
     end
 end
 ''')
-    sdwan = analysis.extracted.config.sdwan_settings[0]
+    sdwan = analysis.extracted.config.network.sdwan_settings[0]
     assert sdwan.status == "enable"
     hc = sdwan.health_checks[0]
     assert hc.sla[0].latency_threshold == 300
@@ -665,7 +665,7 @@ def test_fctems_empty_slots_are_preserved_but_excluded_from_reports():
         f"    edit {i}\n    next\n" for i in range(1, 8)
     ) + "end\n"
     analysis = reporter.analyze_source(source)
-    assert [item.id for item in analysis.extracted.config.forticlient_ems_entries] == list(range(1, 8))
+    assert [item.id for item in analysis.extracted.config.identity.forticlient_ems_entries] == list(range(1, 8))
     for defer in (False, True):
         report = reporter.build_preview(analysis, defer_details=defer)
         assert report["sections"]["fctems"] == []
@@ -737,7 +737,7 @@ def test_ips_settings_typed_fields_preview_and_excel():
 end
 """
     analysis = _analysis(source)
-    settings = analysis.extracted.config.ips_settings[0]
+    settings = analysis.extracted.config.security.ips_settings[0]
     assert settings.proxy_inline_ips == "disable"
     assert settings.ha_session_pickup == "security"
     assert settings.packet_log_memory == 256
@@ -774,5 +774,5 @@ def test_ips_settings_vdom_scope_and_missing_values():
 end
 """
     analysis = _analysis(source)
-    assert {row.vdom: row.proxy_inline_ips for row in analysis.extracted.config.ips_settings} == {"root": "disable", "tenant": "enable"}
-    assert all(row.packet_log_memory is None for row in analysis.extracted.config.ips_settings)
+    assert {row.vdom: row.proxy_inline_ips for row in analysis.extracted.config.security.ips_settings} == {"root": "disable", "tenant": "enable"}
+    assert all(row.packet_log_memory is None for row in analysis.extracted.config.security.ips_settings)

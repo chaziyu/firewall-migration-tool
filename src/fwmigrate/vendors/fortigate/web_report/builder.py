@@ -12,6 +12,7 @@ from ..address_semantics import classify_address
 from ..derived import DerivedViews
 from ..extraction.result import ExtractionResult
 from ..model.config import FortiGateConfig
+from ..model._collections import collection_at
 from ..report_values import fctems_inventory_counts, replacement_message_rows
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
@@ -23,6 +24,24 @@ from .shared import _source_evidence
 from .summary import _object_counts
 from .system import DEFERRED_SYSTEM_SECTIONS, build_deferred_system_section, build_system_sections
 from .vpn import build_vpn_sections
+
+
+_SECTION_COLLECTIONS = {
+    "profile_groups": ("security", "profile_groups"),
+    "ips_sensors": ("security", "ips_sensors"),
+    "antivirus_profiles": ("security", "antivirus_profiles"),
+    "webfilter_profiles": ("security", "web_filter_profiles"),
+    "dnsfilter_profiles": ("security", "dns_filter_profiles"),
+    "application_lists": ("security", "application_lists"),
+    "ssl_ssh_profiles": ("security", "ssl_ssh_profiles"),
+    "file_filter_profiles": ("security", "file_filter_profiles"),
+    "emailfilter_profiles": ("security", "email_filter_profiles"),
+    "voip_profiles": ("security", "voip_profiles"),
+    "waf_profiles": ("security", "waf_profiles"),
+    "dlp_profiles": ("security", "dlp_profiles"),
+    "certificates": ("certificates", "certificates"),
+    "proxy_policies": ("firewall", "proxy_policies"),
+}
 
 
 def build_web_report(
@@ -128,16 +147,12 @@ def build_web_report(
             for row in rows
             if isinstance(row, dict) and row.get("vdom")
         }
-        | {item.vdom for item in config.addresses if item.vdom}
-        | {item.vdom for item in config.firewall_policies if item.vdom}
-        | {item.vdom for item in config.address_groups if item.vdom}
+        | {item.vdom for item in config.objects.addresses if item.vdom}
+        | {item.vdom for item in config.firewall.firewall_policies if item.vdom}
+        | {item.vdom for item in config.objects.address_groups if item.vdom}
         | {item.vdom for item in derived.services.services if item.vdom}
         | {item.vdom for key in (*DEFERRED_SYSTEM_SECTIONS, "proxy_policies")
-           for item in getattr(config, {
-               "webfilter_profiles": "web_filter_profiles",
-               "dnsfilter_profiles": "dns_filter_profiles",
-               "emailfilter_profiles": "email_filter_profiles",
-           }.get(key, key)) if getattr(item, "vdom", None)}
+           for item in collection_at(config, _SECTION_COLLECTIONS[key]) if getattr(item, "vdom", None)}
     )
 
     evidence_summary, evidence_sections = (
@@ -153,9 +168,9 @@ def build_web_report(
     meta = extracted.source_metadata if extracted is not None else None
     address_kind_counts = Counter(
         classify_address(item, fortios_version=meta.fortios_version if meta else None).address_kind.value
-        for item in config.addresses
+        for item in config.objects.addresses
     )
-    address_scope_counts = Counter(str(item.vdom or "<unscoped>") for item in config.addresses)
+    address_scope_counts = Counter(str(item.vdom or "<unscoped>") for item in config.objects.addresses)
     source_meta_dict = (
         {
             "fortios_version": meta.fortios_version,
@@ -180,10 +195,10 @@ def build_web_report(
             "lifecycle": build_fortigate_lifecycle_card(lifecycle_result),
             "top_level_sections": top_level_sections,
             "objects": _object_counts(config),
-            "fctems_inventory": fctems_inventory_counts(config.forticlient_ems_entries),
+            "fctems_inventory": fctems_inventory_counts(config.identity.forticlient_ems_entries),
             "address_inventory": {
-                "total": len(config.addresses),
-                "loaded": len(config.addresses),
+                "total": len(config.objects.addresses),
+                "loaded": len(config.objects.addresses),
                 "by_kind": dict(address_kind_counts),
                 "by_scope": dict(address_scope_counts),
                 "completeness": "unknown",

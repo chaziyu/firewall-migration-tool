@@ -9,7 +9,7 @@ def validate_cli_constraints(config: FortiGateConfig) -> list[ValidationIssue]:
     # Bounds are version-specific; no defaults are supplied for absent fields.
     for objects, domain, constraints in (
         (ipv4_ip_pools(config), "ip_pool", (("startport", 5117, 65533), ("endport", 5117, 65533))),
-        (config.one_time_schedules, "schedule_onetime", (("expiration_days", 0, 100),)),
+        (config.objects.one_time_schedules, "schedule_onetime", (("expiration_days", 0, 100),)),
     ):
         for item in objects:
             for field, minimum, maximum in constraints:
@@ -22,7 +22,7 @@ def validate_cli_constraints(config: FortiGateConfig) -> list[ValidationIssue]:
                     ))
 
     allowed_days = {"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "none"}
-    for item in config.recurring_schedules:
+    for item in config.objects.recurring_schedules:
         invalid = [day for day in item.days if day not in allowed_days]
         if "days" in item.explicit_fields and invalid:
             issues.append(ValidationIssue(

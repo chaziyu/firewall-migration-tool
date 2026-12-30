@@ -20,7 +20,7 @@ end
 '''
     reporter = FortiGateSourceReporter()
     result = reporter.analyze_source(source)
-    item = result.extracted.config.antivirus_settings[0]
+    item = result.extracted.config.security.antivirus_settings[0]
     assert (item.vdom, item.machine_learning_detection, item.grayware) == ("branch", "monitor", "disable")
     assert item.raw_extra["future-setting"] == "retained"
     assert "cache-infected-result" in item.unset_fields
@@ -52,7 +52,7 @@ def test_repeated_antivirus_settings_merge_without_crossing_scope():
 end
 '''
     config = FortiGateSourceReporter().analyze_source(source).extracted.config
-    one, two = config.antivirus_settings
+    one, two = config.security.antivirus_settings
     assert one.grayware is None and "grayware" in one.unset_fields
     assert one.machine_learning_detection == "monitor" and two.grayware == "disable"
 
@@ -76,8 +76,8 @@ end
 '''
     reporter = FortiGateSourceReporter()
     result = reporter.analyze_source(source)
-    assert len(result.extracted.config.voip_profiles) == 1
-    sip = result.extracted.config.voip_profiles[0].sip
+    assert len(result.extracted.config.security.voip_profiles) == 1
+    sip = result.extracted.config.security.voip_profiles[0].sip
     assert sip.values["malformed-header-via"] == "pass"
     assert "status" in sip.unset_fields and sip.raw_extra["future-feature"] == "enable"
     report = reporter.build_preview(result)
@@ -109,7 +109,7 @@ end
 '''
     reporter = FortiGateSourceReporter()
     result = reporter.analyze_source(source)
-    ipam = result.extracted.config.ipam_settings[0]
+    ipam = result.extracted.config.network.ipam_settings[0]
     assert len(ipam.pools[0].exclusions) == 1 and ipam.rules[0].interface == ["port*"]
     rows = reporter.build_preview(result)["sections"]["system_ipam"][0]["rules"]
     assert rows[0]["pool_resolution"] == "MATCHED"
@@ -132,7 +132,7 @@ end
 '''
     reporter = FortiGateSourceReporter()
     result = reporter.analyze_source(source)
-    assert result.extracted.config.switch_local_access_policies[0].mgmt_allowaccess == ["https", "ssh"]
+    assert result.extracted.config.switching.switch_local_access_policies[0].mgmt_allowaccess == ["https", "ssh"]
     row = reporter.build_preview(result)["sections"]["switch_8021x_policies"][0]
     assert "backup may be incomplete" in row["reference_resolution"]["user_groups"]["missing"]
     assert "backup may be incomplete" in row["reference_resolution"]["vlans"]["guest"]
@@ -171,8 +171,8 @@ end
 '''
     reporter = FortiGateSourceReporter()
     result = reporter.analyze_source(source)
-    assert result.extracted.config.proxy_addresses[0].host_regex == "example.*"
-    children = {item.source_path: item for item in result.extracted.config.waf_profiles[0].children}
+    assert result.extracted.config.objects.proxy_addresses[0].host_regex == "example.*"
+    children = {item.source_path: item for item in result.extracted.config.security.waf_profiles[0].children}
     assert children["waf profile constraint method"].values["action"] == "block"
     assert children["waf profile signature main-class 100000000"].raw_extra["future-setting"] == "preserve"
     statuses = {o.source_path: status for o, status in zip(result.extracted.source_objects, result.source_coverage[0])}
@@ -250,7 +250,7 @@ def test_waf_children_merge_repeated_edits_and_stay_scoped():
  next
 end
 '''
-    profiles = FortiGateSourceReporter().analyze_source(source).extracted.config.waf_profiles
+    profiles = FortiGateSourceReporter().analyze_source(source).extracted.config.security.waf_profiles
     assert len(profiles) == 2
     assert profiles[0].children[0].values["action"] == "allow"
     assert profiles[1].children[0].values["action"] == "block"

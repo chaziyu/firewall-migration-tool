@@ -24,8 +24,8 @@ from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
 MODEL_NAME = model_package.__name__
 MODEL_ROOT = Path(model_package.__file__).parent
-# Captured after the Phase 4 family consolidation. Module paths are excluded.
-PHASE_4_CONTRACT = "3a9e35e4abcbd17ae2c06775dae6a47a78d803d9311981a8f6d00254c3b05e24"
+# Phase 7 removes only the root's temporary base and input validator.
+PHASE_7_CONTRACT = "744fc29dfe6851e8db447e662092ef6f1ee84d9e2be37cf8c454f11984d46adc"
 
 
 def _modules() -> list[str]:
@@ -62,8 +62,8 @@ def test_source_model_contract_matches_baseline():
                 "serializers": sorted(cls.__pydantic_decorators__.field_serializers),
             }
     digest = hashlib.sha256(json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    assert digest == PHASE_4_CONTRACT
-    assert len(inventory) == 254
+    assert digest == PHASE_7_CONTRACT
+    assert len(inventory) == 268
 
 
 def test_model_definitions_and_dependency_direction():
@@ -102,8 +102,8 @@ def test_root_round_trip_preserves_nested_source_evidence():
         explicit_fields={"subnet"},
         subnet="192.0.2.1 255.255.255.255",
     )
-    config = FortiGateConfig(addresses=[address])
+    config = FortiGateConfig(objects={"addresses": [address]})
     restored = FortiGateConfig.model_validate(config.model_dump())
-    assert type(restored.addresses[0]) is FGAddress
+    assert type(restored.objects.addresses[0]) is FGAddress
     assert restored.model_dump() == config.model_dump()
-    assert config.addresses[0].source_scope == source_scope("vdom", "tenant")
+    assert config.objects.addresses[0].source_scope == source_scope("vdom", "tenant")

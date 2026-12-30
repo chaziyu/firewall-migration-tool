@@ -1,6 +1,7 @@
 """Hold forwarding that depends on source VPNs awaiting secure completion."""
 
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from collections import Counter, defaultdict
 from dataclasses import replace
 
@@ -11,15 +12,15 @@ from .planning.vips import vip_policy_consumers
 
 def vpn_interfaces(source):
     """Return scoped source interface identities, including orphan tunnel units."""
-    identities = {(item.vdom or "root", item.name) for item in getattr(source, "ipsec_phase1", ())}
-    identities.update((item.vdom or "root", item.name) for item in getattr(source, "interfaces", ())
+    identities = {(item.vdom or "root", item.name) for item in source.vpn.ipsec_phase1}
+    identities.update((item.vdom or "root", item.name) for item in source.network.interfaces
                       if (item.type or "").casefold() == "tunnel")
     return identities
 
 
 def vpn_dependent_names(source):
     names = set(vpn_interfaces(source))
-    for sdwan in getattr(source, 'sdwan_settings', ()):
+    for sdwan in source.network.sdwan_settings:
         vdom = sdwan.vdom or "root"
         members = [member for member in sdwan.members if (vdom, member.interface) in names]
         names.update((vdom, member.zone) for member in members if member.zone)
@@ -30,7 +31,7 @@ def vpn_dependent_names(source):
     changed = True
     while changed:
         changed = False
-        for zone in getattr(source, "zones", ()):
+        for zone in source.network.zones:
             vdom = zone.vdom or "root"
             key = (vdom, zone.name)
             if key not in names and any((vdom, member) in names for member in zone.members or ()):
@@ -55,9 +56,9 @@ def apply_vpn_retirement(plan, source, derived=None):
         return any((vdom, value) in names or value == "any" and vdom in affected_vdoms
                    for value in values if value)
 
-    policies = {(p.vdom or "root", p.policy_id): p for p in getattr(source, 'firewall_policies', ())}
-    central = {(p.vdom or "root", p.policy_id): p for p in getattr(source, 'central_snat_rules', ())}
-    routes = {(r.vdom or "root", r.seq_num): r for r in getattr(source, "static_routes", ())
+    policies = {(p.vdom or "root", p.policy_id): p for p in source.firewall.firewall_policies}
+    central = {(p.vdom or "root", p.policy_id): p for p in source.nat.central_snat_rules}
+    routes = {(r.vdom or "root", r.seq_num): r for r in source.routing.static_routes
               if r.seq_num is not None}
     vips = {(v.vdom or "root", v.name): v for v in ipv4_vips(source)}
     blocked_policies = {key for key, p in policies.items()
@@ -65,7 +66,7 @@ def apply_vpn_retirement(plan, source, derived=None):
     consumers_by_vip = vip_policy_consumers(source, derived) if vips else {}
     known_source_names = Counter(
         (row.vdom or "root", row.name)
-        for family in ("interfaces", "zones") for row in getattr(source, family, ())
+        for family in ("interfaces", "zones") for row in collection_at(source, (COLLECTION_DOMAINS[family], family))
     )
     target_zones = defaultdict(list)
     target_interfaces = defaultdict(list)

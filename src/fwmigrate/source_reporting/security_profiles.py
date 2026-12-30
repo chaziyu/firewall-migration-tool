@@ -2,6 +2,8 @@
 
 from collections import Counter, defaultdict
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
+
 from .address_presentation import address_object_id
 from .object_relationships import fortigate_owner_id, pan_scope_key, source_identity_key
 
@@ -23,7 +25,7 @@ def fortigate_profile_collection(config, section):
         "dnsfilter_profiles": "dns_filter_profiles",
         "emailfilter_profiles": "email_filter_profiles",
     }.get(section, section)
-    return getattr(config, field)
+    return collection_at(config, (COLLECTION_DOMAINS[field], field))
 PAN_FAMILIES = {
     "security-profile-group": "security_profile_groups", "vulnerability-profile": "vulnerability_profiles",
     "antivirus-profile": "antivirus_profiles", "anti-spyware-profile": "anti_spyware_profiles",
@@ -84,7 +86,8 @@ def _summary(section, item):
 
 
 def _fg_edges(index, owners):
-    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, resolve_scoped_reference
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+    from fwmigrate.vendors.fortigate.relationships.references.resolver import resolve_scoped_reference
 
     fields = [(field, section, ReferenceKind[field.upper()]) for field, section in FG_FIELDS.items()]
     for owner in owners:

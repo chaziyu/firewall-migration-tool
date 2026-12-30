@@ -7,7 +7,7 @@ from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, 
 
 def test_empty_scope_does_not_inherit_root_interface():
     from types import SimpleNamespace
-    config = FortiGateConfig(interfaces=[FGInterface(name="wan1", vdom="root")])
+    config = FortiGateConfig(network={"interfaces": [FGInterface(name="wan1", vdom="root")]})
     index = build_reference_index(config)
     kinds = (ReferenceKind.INTERFACE,)
     assert _fg_resolve(index, SimpleNamespace(vdom="root"), "wan1", kinds)[0] == "resolved"

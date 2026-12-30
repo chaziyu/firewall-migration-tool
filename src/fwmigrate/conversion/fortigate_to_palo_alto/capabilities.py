@@ -7,6 +7,7 @@ run_migration_pipeline(), deterministic drafts, or approval documents occurs.
 
 from __future__ import annotations
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 import json
 from dataclasses import replace
 from typing import Any, Mapping
@@ -433,7 +434,7 @@ class FortiGateToPaloAltoProvider:
         # The former include_configuration=True scan supplied only these zone keys.
         zone_keys = set(requirements["required_zone_keys"])
         if ctx.scope == "full":
-            zone_keys.update((zone.vdom or "root", zone.name) for zone in ctx.config.zones if zone.name)
+            zone_keys.update((zone.vdom or "root", zone.name) for zone in ctx.config.network.zones if zone.name)
         inputs = {
             cap.family: tuple((d.key, d.value, d.evidence_source) for d in decisions.decisions
                               if key_matches_capability(d.key, cap))
@@ -611,10 +612,10 @@ class FortiGateToPaloAltoProvider:
             for parent_kind, child_kind in (("ipsec_phase1", "ipsec_phase2"),
                                             ("ipsec_policy_phase1", "ipsec_policy_phase2")):
                 children = {}
-                for child in getattr(config, child_kind, ()):
+                for child in collection_at(config, (COLLECTION_DOMAINS[child_kind], child_kind)):
                     children.setdefault((child.vdom or "root", child.phase1name), []).append(child)
                 parent_keys = set()
-                for parent in getattr(config, parent_kind, ()):
+                for parent in collection_at(config, (COLLECTION_DOMAINS[parent_kind], parent_kind)):
                     identity = (parent.vdom or "root", parent.name)
                     if identity in parent_keys:
                         continue

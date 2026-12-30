@@ -41,7 +41,7 @@ def test_fortigate_reporter_is_registered_and_keeps_analysis_opaque():
     assert isinstance(reporter, FortiGateSourceReporter)
     analysis = reporter.analyze_source(SOURCE)
     assert isinstance(analysis, FortiGateSourceResult)
-    assert analysis.extracted.config.interfaces == []
+    assert analysis.extracted.config.network.interfaces == []
     assert analysis.extracted.source_objects
     assert not hasattr(analysis.extracted, "canonical_ir")
 
@@ -209,16 +209,16 @@ def test_fortigate_metrics_are_detailed_without_source_values():
 
 
 def test_fortigate_typed_and_source_extraction_share_edit_evaluation(monkeypatch):
-    import fwmigrate.vendors.fortigate.extraction.common as common
+    import fwmigrate.vendors.fortigate.extraction.evaluation as evaluation
 
     calls = []
-    original = common._evaluate_section_commands
+    original = evaluation._evaluate_section_commands
 
     def counted(section_path, commands):
         calls.append(section_path)
         return original(section_path, commands)
 
-    monkeypatch.setattr(common, "_evaluate_section_commands", counted)
+    monkeypatch.setattr(evaluation, "_evaluate_section_commands", counted)
     source_reporters.get("fortigate").analyze_source(SOURCE)
 
     assert calls.count("firewall address") == 1
@@ -462,8 +462,8 @@ end
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
     config = analysis.extracted.config
-    assert len(config.fsso_groups) == 2
-    group = config.fsso_groups[0]
+    assert len(config.identity.fsso_groups) == 2
+    group = config.identity.fsso_groups[0]
     assert (group.id, group.server_name, group.connector_source) == (8, "dc", "polling")
     assert group.raw_extra["custom-safe-field"] == "retained"
     row = reporter.build_preview(analysis)["sections"]["fsso_groups"][0]
@@ -486,21 +486,27 @@ end
 
 def test_fsso_resolution_and_multicast_references_are_vdom_and_family_scoped():
     config = FortiGateConfig(
-        fsso_servers=[FGFSSOServer(name="dc", vdom="root"), FGFSSOServer(name="dc", vdom="blue")],
-        fsso_groups=[
-            FGFSSOGroup(name="team", vdom="root", server_name="dc"),
-            FGFSSOGroup(name="team", vdom="blue", server_name="dc"),
-            FGFSSOGroup(name="cross", vdom="green", server_name="dc"),
-        ],
-        user_groups=[FGUserGroup(name="staff", vdom="root", members=["team", "alice"])],
-        multicast_addresses=[
-            FGMulticastAddress(name="stream", vdom="root", family="ipv4", start_ip="239.1.1.1", end_ip="239.1.1.5"),
-            FGMulticastAddress(name="stream", vdom="root", family="ipv6", ip6="ff3e::/32"),
-        ],
-        multicast_policies=[
-            FGMulticastPolicy(policy_id=9, vdom="root", srcaddr=["all"], dstaddr=["stream"]),
-            FGMulticastPolicy(policy_id=9, vdom="blue", srcaddr=["all"], dstaddr=["stream"]),
-        ],
+        identity={
+            "fsso_servers": [FGFSSOServer(name="dc", vdom="root"), FGFSSOServer(name="dc", vdom="blue")],
+            "fsso_groups": [
+                FGFSSOGroup(name="team", vdom="root", server_name="dc"),
+                FGFSSOGroup(name="team", vdom="blue", server_name="dc"),
+                FGFSSOGroup(name="cross", vdom="green", server_name="dc"),
+            ],
+            "user_groups": [FGUserGroup(name="staff", vdom="root", members=["team", "alice"])],
+        },
+        objects={
+            "multicast_addresses": [
+                FGMulticastAddress(name="stream", vdom="root", family="ipv4", start_ip="239.1.1.1", end_ip="239.1.1.5"),
+                FGMulticastAddress(name="stream", vdom="root", family="ipv6", ip6="ff3e::/32"),
+            ],
+        },
+        firewall={
+            "multicast_policies": [
+                FGMulticastPolicy(policy_id=9, vdom="root", srcaddr=["all"], dstaddr=["stream"]),
+                FGMulticastPolicy(policy_id=9, vdom="blue", srcaddr=["all"], dstaddr=["stream"]),
+            ],
+        },
     )
     derived = build_derived_views(config)
     assert [item.server_resolution for item in derived.fsso_group_evidence] == ["Resolved", "Resolved", "Missing"]
@@ -540,7 +546,7 @@ def test_webfilter_parent_settings_preserve_known_unknown_and_unset_fields():
 end
 '''
     analysis = FortiGateSourceReporter().analyze_source(source)
-    profiles = {item.name: item for item in analysis.extracted.config.web_filter_profiles}
+    profiles = {item.name: item for item in analysis.extracted.config.security.web_filter_profiles}
     settings = profiles["populated"].ftgd_wf
     assert settings is not None
     assert settings.options == ["error-allow"]
@@ -599,7 +605,7 @@ end
     inventory = build_typed_source_inventory(config)
     assert len([item for item in inventory["firewall multicast-address"]]) == 1
     assert len([item for item in inventory["firewall multicast-address6"]]) == 1
-    assert len(config.multicast_policies) == 2
+    assert len(config.firewall.multicast_policies) == 2
     derived = analysis.derived
     relations = derived.multicast_policy_references[("root", 4)]
     assert relations["srcaddr"] == (("all", "Resolved"),)

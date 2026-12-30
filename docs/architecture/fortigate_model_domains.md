@@ -21,11 +21,13 @@ model without modifying it. See the [backend architecture](backend.md).
 - `certificates/` owns certificate and cryptographic credential metadata.
 - `automation/` owns automation actions, triggers and stitches.
 
-`config.py` defines the `FortiGateConfig` aggregate. Consumers import classes from their
-owning leaf module. The aggregate retains the source collection order and types.
+`model/config.py` defines the `FortiGateConfig` root. Each domain has a `config.py`
+aggregate that owns its source collections. Consumers import classes from their
+owning leaf module. The aggregates retain source collection order and types.
+See [model architecture](fortigate_model_architecture.md) for the ownership mapping.
 
 See [model naming](fortigate_model_naming.md) for the approved names and
-compatibility boundary.
+the public package export boundary. Flat runtime collections are retired.
 
 ## Dependencies
 

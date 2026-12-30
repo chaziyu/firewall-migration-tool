@@ -56,8 +56,8 @@ end
 '''
         reporter = FortiGateSourceReporter()
         analysis = reporter.analyze_source(source)
-        self.assertIsNone(analysis.extracted.config.administrators[0].cli_vdom)
-        self.assertEqual(["root"], analysis.extracted.config.administrators[0].vdoms)
+        self.assertIsNone(analysis.extracted.config.system.administrators[0].cli_vdom)
+        self.assertEqual(["root"], analysis.extracted.config.system.administrators[0].vdoms)
         preview = reporter.build_preview(analysis)
         preview_by_name = {row["name"]: row for row in preview["sections"]["administrators"]}
         outputs = []
@@ -443,7 +443,7 @@ end
         extracted = extract_fortigate_config(
             parse_fortigate_config(source),
         )
-        entry = extracted.config.ips_sensors[0].entries[0]
+        entry = extracted.config.security.ips_sensors[0].entries[0]
         self.assertEqual("2026-01-02 03:04:05", entry.last_modified)
         self.assertEqual("pass", entry.default_action)
         self.assertEqual("enable", entry.default_status)

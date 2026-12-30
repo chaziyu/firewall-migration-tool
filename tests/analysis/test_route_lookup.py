@@ -170,8 +170,8 @@ end
 
 def test_fortigate_vrf_contexts_are_not_ranked_together():
     cfg = extract_fortigate_config(parse_fortigate_config(_FG_ROUTE_CONF)).config
-    internal = next(row for row in cfg.interfaces if row.name == "internal")
-    cfg.interfaces.append(internal.model_copy(update={"name": "tenant", "vrf": 10, "ip": "10.20.5.1 255.255.255.0"}))
+    internal = next(row for row in cfg.network.interfaces if row.name == "internal")
+    cfg.network.interfaces.append(internal.model_copy(update={"name": "tenant", "vrf": 10, "ip": "10.20.5.1 255.255.255.0"}))
     result = lookup_fortigate_route(cfg, "10.20.5.9")
     assert result["winner"] is None
     assert result["multiple_contexts"]

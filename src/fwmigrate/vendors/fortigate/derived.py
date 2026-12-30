@@ -3,15 +3,22 @@ from __future__ import annotations
 from dataclasses import dataclass, field as dataclass_field
 
 from .model.config import FortiGateConfig
-from .relationships.references.models import owned_vdom
-from .relationships.interface_topology import (
+from .relationships.references.scope import owned_vdom
+from .relationships.topology.interfaces import (
     InterfaceTopology,
     build_interface_topology,
 )
-from .relationships.managed_switch_topology import (
+from .relationships.topology.managed_switches import (
     ManagedSwitchTopology,
     build_managed_switch_topology,
 )
+from .relationships.topology.context import TopologyBuildContext, build_topology_context
+from .relationships.identity import (
+    FSSOGroupEvidence as _FSSOGroupEvidence,
+    build_fsso_group_evidence,
+    resolve_administrator_remote_groups,
+)
+from .relationships.dependencies import RelationshipContext, build_relationship_context
 from .relationships.references import (
     AdministratorRemoteGroupResolution,
     BrokenReference,
@@ -19,7 +26,6 @@ from .relationships.references import (
     ReferenceKind,
     build_reference_index,
     collect_broken_references,
-    resolve_administrator_remote_groups,
 )
 from .transform.nat import (
     NormalizedSourceNAT,
@@ -53,52 +59,29 @@ class DerivedViews:
     vpn: VPNTransformResult
     effective_values: tuple[FGEffectiveValue, ...] = ()
     central_nat: tuple[NormalizedCentralSNAT, ...] = ()
-    fsso_group_evidence: tuple["FSSOGroupEvidence", ...] = ()
+    fsso_group_evidence: tuple[_FSSOGroupEvidence, ...] = ()
     multicast_policy_references: dict[tuple[str, int | None], dict[str, tuple[tuple[str, str], ...]]] = dataclass_field(default_factory=dict)
     native_backup_vdoms: tuple[str, ...] = ()
     vpn_snapshot_records: tuple[tuple[str, str, str], ...] = ()
     native_backup_rejections: tuple[tuple[str, str, str], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class FSSOGroupEvidence:
-    name: str
-    vdom: str
-    server_name: str | None
-    server_resolution: str
-    user_groups: tuple[str, ...]
-    policy_ids: tuple[int, ...]
-
-
-def _fsso_group_evidence(config: FortiGateConfig, references: ReferenceIndex) -> tuple[FSSOGroupEvidence, ...]:
-    result = []
-    for group in config.fsso_groups:
-        vdom = owned_vdom(group)
-        if vdom is None:
-            continue
-        linked_groups = tuple(
-            user_group for user_group in config.user_groups
-            if owned_vdom(user_group) == vdom and group.name in (user_group.members or ())
-        )
-        policies = tuple(sorted({
-            policy.policy_id for policy in config.firewall_policies
-            if owned_vdom(policy) == vdom
-            and any(user_group.name in (policy.groups or ()) for user_group in linked_groups)
-            and policy.policy_id is not None
-        }))
-        server = references.get(ReferenceKind.FSSO_SERVER, vdom=vdom, name=group.server_name or "") if group.server_name else None
-        result.append(FSSOGroupEvidence(
-            group.name, vdom, group.server_name,
-            "Resolved" if server else ("Not configured" if not group.server_name else "Missing"),
-            tuple(item.name for item in linked_groups), policies,
-        ))
-    return tuple(result)
+    relationship_context: RelationshipContext | None = dataclass_field(
+        default=None,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
+    topology_context: TopologyBuildContext | None = dataclass_field(
+        default=None,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
 
 
 def _multicast_policy_references(config: FortiGateConfig, references: ReferenceIndex):
     result = {}
     source_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.WILDCARD_FQDN, ReferenceKind.EXTERNAL_ADDRESS)
-    for policy in config.multicast_policies:
+    for policy in config.firewall.multicast_policies:
         vdom = owned_vdom(policy)
         if vdom is None:
             continue
@@ -116,8 +99,26 @@ def build_derived_views(
     references = build_reference_index(
         config
     )
+    topology_context = build_topology_context(config)
+    relationship_context = build_relationship_context(
+        config,
+        references,
+        topology_context=topology_context,
+    )
+    interface_topology = build_interface_topology(
+        config,
+        references=references,
+        source_metadata=source_metadata,
+        topology_context=topology_context,
+    )
+    topology_context.bind_interface_topology(interface_topology)
+    managed_switch_topology = build_managed_switch_topology(
+        config,
+        references,
+        topology_context=topology_context,
+    )
     administrator_remote_groups = resolve_administrator_remote_groups(config, references)
-    fsso_group_evidence = _fsso_group_evidence(config, references)
+    fsso_group_evidence = build_fsso_group_evidence(config, references, relationship_context)
     multicast_policy_references = _multicast_policy_references(config, references)
     effective_values = derive_effective_values(config, source_metadata)
 
@@ -127,14 +128,11 @@ def build_derived_views(
             collect_broken_references(
                 config,
                 index=references,
+                context=relationship_context,
             )
         ),
-        topology=build_interface_topology(
-            config,
-            references=references,
-            source_metadata=source_metadata,
-        ),
-        managed_switch_topology=build_managed_switch_topology(config, references),
+        topology=interface_topology,
+        managed_switch_topology=managed_switch_topology,
         administrator_remote_groups=administrator_remote_groups,
         fsso_group_evidence=fsso_group_evidence,
         multicast_policy_references=multicast_policy_references,
@@ -146,6 +144,7 @@ def build_derived_views(
                 config,
                 references=references,
                 effective_values=effective_values,
+                topology_context=topology_context,
             )
         ),
         vpn=normalize_vpn_phase2(
@@ -157,4 +156,6 @@ def build_derived_views(
         native_backup_vdoms=getattr(source_metadata, "native_backup_vdoms", ()),
         vpn_snapshot_records=getattr(source_metadata, "vpn_snapshot_records", ()),
         native_backup_rejections=getattr(source_metadata, "native_backup_rejections", ()),
+        relationship_context=relationship_context,
+        topology_context=topology_context,
     )

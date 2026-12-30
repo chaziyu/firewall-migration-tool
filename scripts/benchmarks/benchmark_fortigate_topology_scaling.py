@@ -175,8 +175,8 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
     build_managed_switch_topology = None
-    if importlib.util.find_spec("fwmigrate.vendors.fortigate.relationships.managed_switch_topology"):
-        from fwmigrate.vendors.fortigate.relationships.managed_switch_topology import build_managed_switch_topology
+    if importlib.util.find_spec("fwmigrate.vendors.fortigate.relationships.topology.managed_switches"):
+        from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import build_managed_switch_topology
 
     source = make_source(args.switch_count)
     reporter = FortiGateSourceReporter()
@@ -228,10 +228,10 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
                 managed = build_managed_switch_topology(analysis.extracted.config, references)
                 metrics["managed_switch_resolution"].append(perf_counter() - managed_started)
             counts = {
-                "interfaces": len(analysis.extracted.config.interfaces),
-                "managed_switches": len(analysis.extracted.config.managed_switches),
-                "managed_switch_ports": len(analysis.extracted.config.managed_switches) and sum(
-                    len(switch.ports) for switch in analysis.extracted.config.managed_switches
+                "interfaces": len(analysis.extracted.config.network.interfaces),
+                "managed_switches": len(analysis.extracted.config.switching.managed_switches),
+                "managed_switch_ports": len(analysis.extracted.config.switching.managed_switches) and sum(
+                    len(switch.ports) for switch in analysis.extracted.config.switching.managed_switches
                 ) or 0,
                 "managed_relationship_edges": len(managed.edges) if managed is not None else 0,
                 "managed_findings": len(managed.findings) if managed is not None else 0,

@@ -1,0 +1,635 @@
+[
+  {
+    "binding_id": "network.interfaces",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.software_switches",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.zones",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.addresses",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.services",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.schedules",
+    "arguments": []
+  },
+  {
+    "binding_id": "nat.ip_pools",
+    "arguments": []
+  },
+  {
+    "binding_id": "nat.central_snat",
+    "arguments": []
+  },
+  {
+    "binding_id": "nat.vips",
+    "arguments": []
+  },
+  {
+    "binding_id": "firewall.firewall_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.internet_service_names",
+    "arguments": []
+  },
+  {
+    "binding_id": "firewall.dos_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.ips_dos_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "firewall.security_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.multicast_addresses",
+    "arguments": []
+  },
+  {
+    "binding_id": "firewall.multicast_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.protocol_options",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.per_ip_shapers",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.shaping_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.shaping_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.traffic_classes",
+    "arguments": []
+  },
+  {
+    "binding_id": "firewall.session_helpers",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.dhcp_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.authentication_rules",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.authentication_schemes",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.session_ttl_ports",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.nac_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.nac_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.address6_templates",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.ips_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "certificates.kmip_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "certificates.keytabs",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.router_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.sdn_proxies",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.on_demand_sniffers",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.affinity_interrupts",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.serial_ports",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.firewall_regions",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.vendor_macs",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.global_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.dns_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.dns_databases",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.ntp_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.email_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "logging.netflow_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.system_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "vpn.ike_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.virtual_patch_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.icap_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.forticlient_ems_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "certificates.ssh_configuration",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.dhcp6_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.virtual_switches",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.physical_switches",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.ha_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.snmp_sysinfo_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.snmp_communities",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.snmp_users",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.fortiguard_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.bgp_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.ospf_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.ospf_ipv6_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.rip_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.policy_routes",
+    "arguments": [
+      "router policy",
+      "ipv4"
+    ]
+  },
+  {
+    "binding_id": "routing.policy_routes",
+    "arguments": [
+      "router policy6",
+      "ipv6"
+    ]
+  },
+  {
+    "binding_id": "routing.prefix_lists",
+    "arguments": [
+      "router prefix-list",
+      "ipv4"
+    ]
+  },
+  {
+    "binding_id": "routing.prefix_lists",
+    "arguments": [
+      "router prefix-list6",
+      "ipv6"
+    ]
+  },
+  {
+    "binding_id": "routing.route_maps",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.as_path_lists",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.community_lists",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.router_multicast_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.ipam_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.fortiextenders",
+    "arguments": []
+  },
+  {
+    "binding_id": "firewall.proxy_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.proxy_addresses",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.auth_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.traffic_shapers",
+    "arguments": []
+  },
+  {
+    "binding_id": "nat.ldb_monitors",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.antivirus_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.antivirus_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.web_filter_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.web_filter_search_engines",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.url_filter_tables",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.dns_domain_filter_tables",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.web_filter_local_categories",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.web_filter_local_ratings",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.web_filter_overrides",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.dns_filter_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.application_lists",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.file_filter_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.email_filter_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.voip_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.waf_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.ssl_ssh_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.ldap_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.radius_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.tacacs_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.fsso_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.fsso_pollings",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.fortitokens",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.user_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.password_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.system_password_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "wireless.wireless_vaps",
+    "arguments": []
+  },
+  {
+    "binding_id": "wireless.wireless_wtps",
+    "arguments": []
+  },
+  {
+    "binding_id": "wireless.wtp_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "wireless.wids_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.managed_switches",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.fortilink_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "logging.syslog_settings",
+    "arguments": [
+      "log syslogd setting",
+      "syslogd"
+    ]
+  },
+  {
+    "binding_id": "logging.syslog_settings",
+    "arguments": [
+      "log syslogd2 setting",
+      "syslogd2"
+    ]
+  },
+  {
+    "binding_id": "logging.syslog_settings",
+    "arguments": [
+      "log syslogd3 setting",
+      "syslogd3"
+    ]
+  },
+  {
+    "binding_id": "logging.syslog_settings",
+    "arguments": [
+      "log syslogd4 setting",
+      "syslogd4"
+    ]
+  },
+  {
+    "binding_id": "logging.log_memory_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "logging.log_disk_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "logging.log_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "logging.log_threat_weight",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.guest_users",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.switch_port_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.switch_8021x_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.switch_local_access_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.switch_lldp_profiles",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.switch_qos_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "switching.switch_vlan_policies",
+    "arguments": []
+  },
+  {
+    "binding_id": "certificates.certificates",
+    "arguments": [
+      "local"
+    ]
+  },
+  {
+    "binding_id": "certificates.certificates",
+    "arguments": [
+      "ca"
+    ]
+  },
+  {
+    "binding_id": "certificates.certificates",
+    "arguments": [
+      "remote"
+    ]
+  },
+  {
+    "binding_id": "firewall.local_in_policies",
+    "arguments": [
+      "firewall local-in-policy",
+      "ipv4"
+    ]
+  },
+  {
+    "binding_id": "firewall.local_in_policies",
+    "arguments": [
+      "firewall local-in-policy6",
+      "ipv6"
+    ]
+  },
+  {
+    "binding_id": "logging.fortianalyzer_settings",
+    "arguments": [
+      "log fortianalyzer setting",
+      "fortianalyzer"
+    ]
+  },
+  {
+    "binding_id": "logging.fortianalyzer_settings",
+    "arguments": [
+      "log fortianalyzer2 setting",
+      "fortianalyzer2"
+    ]
+  },
+  {
+    "binding_id": "logging.fortianalyzer_settings",
+    "arguments": [
+      "log fortianalyzer3 setting",
+      "fortianalyzer3"
+    ]
+  },
+  {
+    "binding_id": "logging.log_fortiguard_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.system_storage_entries",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.saml_servers",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.dlp_configuration",
+    "arguments": []
+  },
+  {
+    "binding_id": "automation.automation_configuration",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.static_routes",
+    "arguments": []
+  },
+  {
+    "binding_id": "routing.router_access_lists",
+    "arguments": []
+  },
+  {
+    "binding_id": "vpn.ipsec",
+    "arguments": []
+  },
+  {
+    "binding_id": "network.sdwan_settings",
+    "arguments": []
+  },
+  {
+    "binding_id": "vpn.ssl_vpn_configuration",
+    "arguments": []
+  },
+  {
+    "binding_id": "identity.user_configuration",
+    "arguments": []
+  },
+  {
+    "binding_id": "system.admin_configuration",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.ips_sensors",
+    "arguments": []
+  },
+  {
+    "binding_id": "security.profile_groups",
+    "arguments": []
+  },
+  {
+    "binding_id": "objects.external_resources",
+    "arguments": []
+  }
+]

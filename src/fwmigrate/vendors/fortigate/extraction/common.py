@@ -1,29 +1,23 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cache
 from types import MappingProxyType
 from typing import Any, get_args
 
 from pydantic import BaseModel
 
-from ..command_evaluator import (
-    CommandEvaluation,
-    evaluate_commands,
-)
-from ..security.extraction import sanitize_source_attributes
+from ..command_evaluator import CommandEvaluation
+from ..model.common.scope import FGSourceScope
+from ..model.common.scope import source_scope as make_source_scope
 from ..nodes import (
     ConfigNode,
     EditNode,
     FortiGateConfigTree,
 )
+from ..security.extraction import sanitize_source_attributes
 from .section_index import SectionIndex
-from ..section_registry import get_section_spec
-from ..model.common.scope import FGSourceScope, source_scope as make_source_scope
-
 
 _EMPTY_FIELD_MAP = MappingProxyType({})
 _INTERNAL_FIELDS = frozenset({"raw_extra", "explicit_fields", "unset_fields", "source_scope", "source_key", "source_parents", "cli_scope", "cli_vdom", "address_family"})
@@ -73,52 +67,6 @@ class SectionConfig:
     @property
     def source_scope(self) -> FGSourceScope:
         return make_source_scope(self.cli_scope, self.vdom)
-
-
-@dataclass(slots=True)
-class CommandEvaluationCache:
-    """Extraction-scoped cache for one parser node's primitive evaluation."""
-
-    _values: dict[tuple[str, str, object], CommandEvaluation] = field(
-        default_factory=dict,
-    )
-
-    def get(self, kind: str, section_path: str, node: object):
-        return self._values.get((kind, section_path, id(node)))
-
-    def put(
-        self,
-        kind: str,
-        section_path: str,
-        node: object,
-        evaluation: CommandEvaluation,
-    ) -> CommandEvaluation:
-        self._values[(kind, section_path, id(node))] = evaluation
-        return evaluation
-
-    def get_sequence(self, kind: str, section_path: str, cache_key: tuple[int, ...]):
-        return self._values.get((kind, section_path, cache_key))
-
-    def put_sequence(
-        self, kind: str, section_path: str, cache_key: tuple[int, ...], evaluation: CommandEvaluation
-    ) -> CommandEvaluation:
-        self._values[(kind, section_path, cache_key)] = evaluation
-        return evaluation
-
-
-_ACTIVE_EVALUATION_CACHE: ContextVar[CommandEvaluationCache | None] = ContextVar(
-    "fortigate_evaluation_cache",
-    default=None,
-)
-
-
-@contextmanager
-def use_evaluation_cache(cache: CommandEvaluationCache):
-    token = _ACTIVE_EVALUATION_CACHE.set(cache)
-    try:
-        yield cache
-    finally:
-        _ACTIVE_EVALUATION_CACHE.reset(token)
 
 
 def normalize_source_key(
@@ -211,101 +159,19 @@ def _record_raw_extra(
         ]
 
 
-def _evaluate_section_commands(
-    section_path: str,
-    commands,
-) -> CommandEvaluation:
-    """
-    Evaluate commands using primitive field metadata from the section
-    registry.
-
-    The registry supplies only primitive source shapes. No FortiGate
-    semantic interpretation occurs here.
-    """
-
-    spec = get_section_spec(
-        section_path
-    )
-
-    if spec is None:
-        return evaluate_commands(
-            commands
-        )
-
-    return evaluate_commands(
-        commands,
-        list_fields=spec.list_fields,
-        integer_fields=spec.integer_fields,
-        integer_list_fields=spec.integer_list_fields,
-        scalar_fields=spec.scalar_fields,
-        declared_fields=spec.declared_fields,
-    )
-
-
-def evaluate_edit(
-    section_path: str,
-    edit: EditNode,
-) -> CommandEvaluation:
-    """
-    Evaluate explicit commands attached to one `edit ... next` block.
-
-    This function does not:
-        - normalize source keys
-        - construct source models
-        - apply FortiOS defaults
-        - resolve references
-        - derive topology
-        - perform validation
-    """
-
-    cache = _ACTIVE_EVALUATION_CACHE.get()
-    if cache is None:
-        return _evaluate_section_commands(section_path, edit.commands)
-
-    cached = cache.get("edit", section_path, edit)
-    if cached is not None:
-        return cached
-    return cache.put(
-        "edit",
-        section_path,
-        edit,
-        _evaluate_section_commands(section_path, edit.commands),
-    )
-
-
-def evaluate_edit_sequence(
-    section_path: str,
-    edits: Iterable[EditNode],
-) -> CommandEvaluation:
-    """Evaluate repeated edits to one keyed source object in source order."""
-
-    edits = tuple(edits)
-    if len(edits) == 1:
-        return evaluate_edit(section_path, edits[0])
-    cache = _ACTIVE_EVALUATION_CACHE.get()
-    cache_key = tuple(id(edit) for edit in edits)
-    if cache is not None:
-        cached = cache.get_sequence("edit_seq", section_path, cache_key)
-        if cached is not None:
-            return cached
-    result = _evaluate_section_commands(section_path, [command for edit in edits for command in edit.commands])
-    return cache.put_sequence("edit_seq", section_path, cache_key, result) if cache is not None else result
-
-
 def iter_grouped_section_edits(
-    tree: SectionIndex,
+    index: SectionIndex,
     section_path: str,
 ) -> Iterator[tuple[SectionEdit, list[EditNode]]]:
     """Keep first occurrence order while collecting updates to native identities."""
     grouped: dict[tuple[str, str | None, str, int | None], tuple[SectionEdit, list[EditNode]]] = {}
-    for source in tree.iter_edits(section_path):
+    for source in index.iter_edits(section_path):
         # Policy edit 0 allocates. Keep route edit 0 separate until its
         # allocation semantics are verified.
         allocation = id(source.edit) if section_path in {"firewall policy", "firewall central-snat-map", "router static", "router static6"} and source.edit.name == "0" else None
         key = (source.cli_scope, source.vdom, source.edit.name, allocation)
         grouped.setdefault(key, (source, []))[1].append(source.edit)
     yield from grouped.values()
-
 
 
 def combine_source_edits(edits: Iterable[EditNode]) -> EditNode:
@@ -330,42 +196,6 @@ def combine_source_edits(edits: Iterable[EditNode]) -> EditNode:
         name=edits[0].name,
         commands=[command for edit in edits for command in edit.commands],
         children=combined_children,
-    )
-
-def evaluate_config(
-    section_path: str,
-    config: ConfigNode,
-) -> CommandEvaluation:
-    """
-    Evaluate explicit commands attached directly to one config block.
-
-    This is required for FortiGate sections such as:
-
-        config system sdwan
-            set status enable
-            ...
-        end
-
-    and:
-
-        config vpn ssl settings
-            set status enable
-            ...
-        end
-    """
-
-    cache = _ACTIVE_EVALUATION_CACHE.get()
-    if cache is None:
-        return _evaluate_section_commands(section_path, config.commands)
-
-    cached = cache.get("config", section_path, config)
-    if cached is not None:
-        return cached
-    return cache.put(
-        "config",
-        section_path,
-        config,
-        _evaluate_section_commands(section_path, config.commands),
     )
 
 
@@ -569,7 +399,7 @@ def get_child_config(
 
 
 def iter_section_edits(
-    tree: FortiGateConfigTree | SectionIndex,
+    source: FortiGateConfigTree | SectionIndex,
     section_path: str,
 ) -> Iterator[SectionEdit]:
     """
@@ -588,15 +418,15 @@ def iter_section_edits(
     """
 
     index = (
-        tree
-        if isinstance(tree, SectionIndex)
-        else SectionIndex.build(tree)
+        source
+        if isinstance(source, SectionIndex)
+        else SectionIndex.build(source)
     )
     yield from index.iter_edits(section_path)
 
 
 def iter_section_configs(
-    tree: FortiGateConfigTree | SectionIndex,
+    source: FortiGateConfigTree | SectionIndex,
     section_path: str,
 ) -> Iterator[SectionConfig]:
     """
@@ -607,9 +437,9 @@ def iter_section_configs(
     """
 
     index = (
-        tree
-        if isinstance(tree, SectionIndex)
-        else SectionIndex.build(tree)
+        source
+        if isinstance(source, SectionIndex)
+        else SectionIndex.build(source)
     )
     yield from index.iter_configs(section_path)
 

@@ -7,10 +7,11 @@ from ipaddress import ip_address, ip_interface
 from ..model.network.interface import FGInterface
 from ..model.nat.ip_pool import FGIPPool
 from ..model.config import FortiGateConfig
-from ..relationships.references.models import owned_vdom
+from ..relationships.references.scope import owned_vdom
 from ..model.network.zone import FGZone
 
-from ..relationships.sdwan import resolve_sdwan_member_zone
+from ..relationships.topology.sdwan import build_sdwan_settings_index, resolve_sdwan_member_zone
+from ..relationships.topology.context import TopologyBuildContext
 from ..relationships.references import (
     ReferenceIndex,
     ReferenceKind,
@@ -79,7 +80,7 @@ def nat_modes(config, effective_values=()):
     defaults = {(item.vdom, item.field): item.value for item in effective_values
                 if item.kind == "system_settings"}
     grouped = {}
-    for row in config.system_settings:
+    for row in config.system.system_settings:
         if (scope := owned_vdom(row)) is not None:
             grouped.setdefault(scope, []).append(row)
     modes = {}
@@ -101,7 +102,7 @@ def nat_modes(config, effective_values=()):
 def transform_central_nat(config, *, effective_values=()):
     result = []
     modes = nat_modes(config, effective_values)
-    for order, rule in enumerate(config.central_snat_rules):
+    for order, rule in enumerate(config.nat.central_snat_rules):
         issues = []
         if rule.raw_extra:
             issues.append("Central SNAT has unsupported source settings.")
@@ -135,14 +136,15 @@ def transform_nat(
     *,
     references: ReferenceIndex | None = None,
     effective_values=(),
+    topology_context: TopologyBuildContext | None = None,
 ) -> list[NormalizedSourceNAT]:
     references = (
         references
         or build_reference_index(config)
     )
-    sdwan_zone_interfaces = _sdwan_zone_interface_index(config)
+    sdwan_zone_interfaces = _sdwan_zone_interface_index(config, topology_context)
     modes = nat_modes(config, effective_values)
-    central_scopes = {owned_vdom(row) for row in config.central_snat_rules if owned_vdom(row) is not None}
+    central_scopes = {owned_vdom(row) for row in config.nat.central_snat_rules if owned_vdom(row) is not None}
     pool_type_defaults = {}
     for entry in effective_values:
         if entry.kind == "ip_pool" and entry.field == "type":
@@ -152,7 +154,7 @@ def transform_nat(
         NormalizedSourceNAT
     ] = []
 
-    for policy in config.firewall_policies:
+    for policy in config.firewall.firewall_policies:
         nat64 = _enabled(policy.nat64)
         ordinary_nat = _enabled(policy.nat)
         nat46 = _enabled(policy.nat46)
@@ -591,12 +593,18 @@ def _pool_address(
 
 def _sdwan_zone_interface_index(
     config: FortiGateConfig,
+    topology_context: TopologyBuildContext | None = None,
 ) -> dict[tuple[str, str], tuple[str, ...]]:
     grouped: dict[tuple[str, str], list[str]] = {}
 
-    for sdwan in config.sdwan_settings:
+    for sdwan in config.network.sdwan_settings:
+        settings_index = (
+            topology_context.sdwan_index(sdwan)
+            if topology_context is not None
+            else build_sdwan_settings_index(sdwan)
+        )
         for member in sdwan.members:
-            zone, resolution = resolve_sdwan_member_zone(sdwan, member)
+            zone, resolution = resolve_sdwan_member_zone(sdwan, member, index=settings_index)
             name = member.zone or (zone if resolution == "Default" else None)
             if not name or not member.interface:
                 continue

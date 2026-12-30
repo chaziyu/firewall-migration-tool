@@ -11,15 +11,17 @@ class Phase2SemanticTest(unittest.TestCase):
     def test_ip_selector_is_a_single_host(self):
         result = normalize_vpn_phase2(
             FortiGateConfig(
-                ipsec_phase2=[
-                    FGIPsecPhase2(
-                        name="single-host",
-                        src_addr_type="ip",
-                        src_start_ip="192.168.167.71",
-                        dst_addr_type="ip",
-                        dst_start_ip="192.168.99.35",
-                    )
-                ]
+                vpn={
+                    "ipsec_phase2": [
+                        FGIPsecPhase2(
+                            name="single-host",
+                            src_addr_type="ip",
+                            src_start_ip="192.168.167.71",
+                            dst_addr_type="ip",
+                            dst_start_ip="192.168.99.35",
+                        )
+                    ],
+                }
             )
         )
 
@@ -29,13 +31,15 @@ class Phase2SemanticTest(unittest.TestCase):
     def test_range_selector_still_requires_two_endpoints(self):
         result = normalize_vpn_phase2(
             FortiGateConfig(
-                ipsec_phase2=[
-                    FGIPsecPhase2(
-                        name="incomplete-range",
-                        src_addr_type="range",
-                        src_start_ip="192.0.2.1",
-                    )
-                ]
+                vpn={
+                    "ipsec_phase2": [
+                        FGIPsecPhase2(
+                            name="incomplete-range",
+                            src_addr_type="range",
+                            src_start_ip="192.0.2.1",
+                        )
+                    ],
+                }
             )
         )
 
@@ -43,19 +47,23 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertEqual(result.issues[0].message, "Selector has only one range endpoint.")
     def test_named_selector_wins_over_stale_subnet(self):
         config = FortiGateConfig(
-            addresses=[
-                FGAddress(name="peer", subnet="192.0.2.0 255.255.255.0"),
-                FGAddress(name="peer2", subnet="203.0.113.0 255.255.255.0"),
-            ],
-            ipsec_phase2=[FGIPsecPhase2(
-                name="named", src_addr_type="name", src_name="peer",
-                src_subnet="198.51.100.0 255.255.255.0",
-                dst_addr_type="name", dst_name="peer2",
-                dst_subnet="198.51.100.0 255.255.255.0",
-            ), FGIPsecPhase2(
-                name="subnet", src_addr_type="subnet",
-                src_subnet="203.0.113.0 255.255.255.0", src_name="stale-name",
-            )],
+            objects={
+                "addresses": [
+                    FGAddress(name="peer", subnet="192.0.2.0 255.255.255.0"),
+                    FGAddress(name="peer2", subnet="203.0.113.0 255.255.255.0"),
+                ],
+            },
+            vpn={
+                "ipsec_phase2": [FGIPsecPhase2(
+                    name="named", src_addr_type="name", src_name="peer",
+                    src_subnet="198.51.100.0 255.255.255.0",
+                    dst_addr_type="name", dst_name="peer2",
+                    dst_subnet="198.51.100.0 255.255.255.0",
+                ), FGIPsecPhase2(
+                    name="subnet", src_addr_type="subnet",
+                    src_subnet="203.0.113.0 255.255.255.0", src_name="stale-name",
+                )],
+            },
         )
 
         result = normalize_vpn_phase2(config)
@@ -67,16 +75,16 @@ class Phase2SemanticTest(unittest.TestCase):
         self.assertTrue(any("ignored because 'subnet' is selected" in issue.message for issue in result.issues))
     def test_named_address_group_is_recognized_but_not_flattened(self):
         result = normalize_vpn_phase2(FortiGateConfig(
-            address_groups=[FGAddressGroup(name="peers", members=["peer1", "peer2"])],
-            ipsec_phase2=[FGIPsecPhase2(name="group", src_addr_type="name", src_name="peers")],
+            objects={"address_groups": [FGAddressGroup(name="peers", members=["peer1", "peer2"])]},
+            vpn={"ipsec_phase2": [FGIPsecPhase2(name="group", src_addr_type="name", src_name="peers")]},
         ))
 
         self.assertIsNone(result.phase2[0].source_range)
         self.assertTrue(any("could not be fully resolved" in issue.message for issue in result.issues))
     def test_ipv6_named_selector_does_not_leak_into_ipv4(self):
         result = normalize_vpn_phase2(FortiGateConfig(
-            addresses=[FGAddress(name="peer6", address_family="ipv6", ip6="2001:db8::1/128")],
-            ipsec_phase2=[FGIPsecPhase2(name="v6", src_addr_type="name6", src_name6="peer6")],
+            objects={"addresses": [FGAddress(name="peer6", address_family="ipv6", ip6="2001:db8::1/128")]},
+            vpn={"ipsec_phase2": [FGIPsecPhase2(name="v6", src_addr_type="name6", src_name6="peer6")]},
         ))
 
         self.assertIsNone(result.phase2[0].source_range)
@@ -84,12 +92,14 @@ class Phase2SemanticTest(unittest.TestCase):
     def test_missing_selector_type_keeps_conservative_range_behavior(self):
         result = normalize_vpn_phase2(
             FortiGateConfig(
-                ipsec_phase2=[
-                    FGIPsecPhase2(
-                        name="unknown-selector",
-                        src_start_ip="192.0.2.1",
-                    )
-                ]
+                vpn={
+                    "ipsec_phase2": [
+                        FGIPsecPhase2(
+                            name="unknown-selector",
+                            src_start_ip="192.0.2.1",
+                        )
+                    ],
+                }
             )
         )
 
@@ -130,16 +140,16 @@ end
 """
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    assert analysis.extracted.config.ipsec_phase1 == []
-    assert analysis.extracted.config.ipsec_phase2 == []
-    phase1 = analysis.extracted.config.ipsec_policy_phase1[0]
+    assert analysis.extracted.config.vpn.ipsec_phase1 == []
+    assert analysis.extracted.config.vpn.ipsec_phase2 == []
+    phase1 = analysis.extracted.config.vpn.ipsec_policy_phase1[0]
     assert phase1.interface == "wan1"
     assert phase1.psk_configured
     assert not phase1.auth_password_configured
     assert "vpn ipsec phase1" in typed_source_paths()
     assert not analysis.derived.topology.vpns
     assert not analysis.derived.broken_references
-    policy_phase2 = analysis.extracted.config.ipsec_policy_phase2[0]
+    policy_phase2 = analysis.extracted.config.vpn.ipsec_policy_phase2[0]
     assert policy_phase2.protocol == 6
     assert policy_phase2.src_port == 443
     normalized = analysis.derived.vpn.phase2[0]
@@ -161,7 +171,7 @@ config vpn ipsec phase2-interface
     next
 end
 ''')
-    source = analysis.extracted.config.ipsec_phase2[0]
+    source = analysis.extracted.config.vpn.ipsec_phase2[0]
     derived = analysis.derived.vpn.phase2[0]
 
     assert source.src_addr_type == "name"
@@ -189,8 +199,8 @@ end
 """
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    realm = analysis.extracted.config.ssl_vpn_realms[0]
-    client = analysis.extracted.config.ssl_vpn_clients[0]
+    realm = analysis.extracted.config.vpn.ssl_vpn_realms[0]
+    client = analysis.extracted.config.vpn.ssl_vpn_clients[0]
     assert realm.url_path == "/partner"
     assert realm.radius_port == 1812
     assert client.psk_configured
@@ -230,8 +240,8 @@ end
 """
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source(source)
-    user_bookmark = analysis.extracted.config.ssl_vpn_user_bookmarks[0].bookmarks[0]
-    group_bookmark = analysis.extracted.config.ssl_vpn_user_group_bookmarks[0].bookmarks[0]
+    user_bookmark = analysis.extracted.config.vpn.ssl_vpn_user_bookmarks[0].bookmarks[0]
+    group_bookmark = analysis.extracted.config.vpn.ssl_vpn_user_group_bookmarks[0].bookmarks[0]
     assert user_bookmark.form_data[0].value == "form-field"
     assert user_bookmark.logon_password_configured and user_bookmark.sso_password_configured
     assert group_bookmark.apptype == "web"
@@ -240,19 +250,23 @@ end
 
 def test_named_group_resolves_disjoint_and_nested_ranges():
     result = normalize_vpn_phase2(FortiGateConfig(
-        addresses=[
-            FGAddress(name="a", subnet="10.11.0.0 255.255.0.0"),
-            FGAddress(name="b", subnet="10.64.0.0 255.255.0.0"),
-        ],
-        address_groups=[
-            FGAddressGroup(name="nested", members=["b"]),
-            FGAddressGroup(name="networks", members=["a", "nested"]),
-            FGAddressGroup(name="single", members=["a"]),
-        ],
-        ipsec_phase2=[
-            FGIPsecPhase2(name="group", src_addr_type="name", src_name="networks"),
-            FGIPsecPhase2(name="one", src_addr_type="name", src_name="single"),
-        ],
+        objects={
+            "addresses": [
+                FGAddress(name="a", subnet="10.11.0.0 255.255.0.0"),
+                FGAddress(name="b", subnet="10.64.0.0 255.255.0.0"),
+            ],
+            "address_groups": [
+                FGAddressGroup(name="nested", members=["b"]),
+                FGAddressGroup(name="networks", members=["a", "nested"]),
+                FGAddressGroup(name="single", members=["a"]),
+            ],
+        },
+        vpn={
+            "ipsec_phase2": [
+                FGIPsecPhase2(name="group", src_addr_type="name", src_name="networks"),
+                FGIPsecPhase2(name="one", src_addr_type="name", src_name="single"),
+            ],
+        },
     ))
     assert result.issues == []
     assert result.phase2[0].source_range is None
@@ -267,9 +281,13 @@ def test_named_group_does_not_hide_cycles_missing_members_or_exclusions():
         FGAddressGroup(name="group", members=["a"], exclude="enable", exclude_members=["a"]),
     ]:
         result = normalize_vpn_phase2(FortiGateConfig(
-            addresses=[FGAddress(name="a", subnet="10.11.0.0 255.255.0.0")],
-            address_groups=[group],
-            ipsec_phase2=[FGIPsecPhase2(name="selector", src_addr_type="name", src_name="group")],
+            objects={
+                "addresses": [FGAddress(name="a", subnet="10.11.0.0 255.255.0.0")],
+                "address_groups": [group],
+            },
+            vpn={
+                "ipsec_phase2": [FGIPsecPhase2(name="selector", src_addr_type="name", src_name="group")],
+            },
         ))
         assert result.issues
         assert result.phase2[0].source_ranges == ()

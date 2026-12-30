@@ -58,10 +58,10 @@ config system sdwan
 end
 """)
     config = result.extracted.config
-    assert config.firewall_policies[0].raw_extra["match-vip"] == "enable"
-    assert config.firewall_policies[0].ztna_ems_tag == ["tag1", "tag2"]
-    assert config.ipsec_phase1[0].raw_extra["mode-cfg"] == "enable"
-    assert config.sdwan_settings[0].services[0].internet_service_app_ctrl == [100, 200]
+    assert config.firewall.firewall_policies[0].raw_extra["match-vip"] == "enable"
+    assert config.firewall.firewall_policies[0].ztna_ems_tag == ["tag1", "tag2"]
+    assert config.vpn.ipsec_phase1[0].raw_extra["mode-cfg"] == "enable"
+    assert config.network.sdwan_settings[0].services[0].internet_service_app_ctrl == [100, 200]
     assert {"traffic_shaper", "authusrgrp", "ipv4_split_include"} <= {
         i.field for i in result.validation.issues
     }
@@ -137,7 +137,7 @@ end
     ] == ["Resolved", "Missing"]
     assert sections["ssl_vpn_settings"][0]["banned_cipher"] == ["RSA", "SHA1"]
     assert (
-        result.extracted.config.ssl_vpn_settings[0].raw_extra["reqclientcert"]
+        result.extracted.config.vpn.ssl_vpn_settings[0].raw_extra["reqclientcert"]
         == "enable"
     )
     assert sections["dhcp_servers"][0]["vci_string"] == ["phone", "tablet"]
@@ -289,8 +289,8 @@ end
     assert ("members", "0") not in broken
     assert ("health_check", "probe") not in broken
     config = result.extracted.config
-    assert config.addresses[0].associated_interface is None
-    assert config.addresses[0].interface == "missing"
+    assert config.objects.addresses[0].associated_interface is None
+    assert config.objects.addresses[0].interface == "missing"
     assert not {"peer", "exception"} & {
         row["name"] for row in analyze_fortigate_hygiene(config)["unused_objects"]
     }

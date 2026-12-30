@@ -4,6 +4,10 @@ The canonical root is `model.config.FortiGateConfig`. Domain leaf modules own so
 
 ## Module moves
 
+These names record the earlier organisation phase. Family-specific modules were
+subsequently consolidated into the canonical address-family models. See the
+[final model architecture](fortigate_model_architecture.md) for current ownership.
+
 - `source.py` → `config.py`
 - `nat/ippool.py` → `nat/ip_pool.py`
 - `nat/ippool6.py` → `nat/ip_pool_ipv6.py`
@@ -83,7 +87,7 @@ family-specific collections into `ip_pools`, `vips`, `vip_groups` and
 
 ## Compatibility and source evidence
 
-The public `fwmigrate.vendors.fortigate.FGConfig` export remains an alias of `FortiGateConfig` for callers of the vendor package. Internal code imports the canonical class. The old model modules and flat field names are retired.
+The public `fwmigrate.vendors.fortigate.FGConfig` export remains an alias of `FortiGateConfig` for callers of the previously published vendor package API. Internal code imports the canonical class. The old model modules and flat field names are retired.
 
 Collection snapshots store sanitized vendor source text and reconstruct the model on import. Their envelope and version remain unchanged. Report section IDs, Excel columns and conversion identifiers remain stable. Report adapters explicitly map section IDs to renamed model collections.
 

@@ -34,7 +34,9 @@ def test_unimplemented_migration_pair_fails_closed():
 
 
 def test_fortigate_to_palo_alto_planner_returns_a_plan():
-    plan = FortiGateToPaloAltoPlanner().plan(object(), object())
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+
+    plan = FortiGateToPaloAltoPlanner().plan(FortiGateConfig(), object())
 
     assert isinstance(plan, PANMigrationPlan)
     assert not hasattr(plan, "config")

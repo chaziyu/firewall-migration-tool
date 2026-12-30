@@ -1,9 +1,10 @@
 """Source-only proof that address interface restrictions hold for policy consumers."""
 
-from .references.models import owned_vdom
+from .references.scope import owned_vdom
+from fwmigrate.analysis.objects.ip_index import WeakConfigObjectCache
 
 _MISSING = object()
-_CONFIG_CACHE: tuple[object, dict[str, dict[str, int]], dict[str, tuple[dict[str, list], bool]], dict[str, list]] | None = None
+_CONFIG_CACHE = WeakConfigObjectCache()
 
 
 def _build_group_graph_info(groups: dict[str, list]) -> bool:
@@ -45,31 +46,28 @@ def _build_group_graph_info(groups: dict[str, list]) -> bool:
 
 
 def _get_config_index(config):
-    global _CONFIG_CACHE
-    if _CONFIG_CACHE is not None and _CONFIG_CACHE[0] is config:
-        return _CONFIG_CACHE[1], _CONFIG_CACHE[2], _CONFIG_CACHE[3]
+    def build():
+        iface_counts: dict[str, dict[str, int]] = {}
+        for item in config.network.interfaces:
+            vdom = owned_vdom(item)
+            if vdom is None:
+                continue
+            vdom_counts = iface_counts.setdefault(vdom, {})
+            vdom_counts[item.name] = vdom_counts.get(item.name, 0) + 1
 
-    iface_counts: dict[str, dict[str, int]] = {}
-    for item in config.interfaces:
-        vdom = owned_vdom(item)
-        if vdom is None:
-            continue
-        vdom_counts = iface_counts.setdefault(vdom, {})
-        vdom_counts[item.name] = vdom_counts.get(item.name, 0) + 1
+        groups_by_vdom: dict[str, dict[str, list]] = {}
+        for item in config.objects.address_groups:
+            if item.address_family == "ipv4" and (vdom := owned_vdom(item)) is not None:
+                groups_by_vdom.setdefault(vdom, {}).setdefault(item.name, []).append(item)
+        group_info = {vdom: (groups, _build_group_graph_info(groups)) for vdom, groups in groups_by_vdom.items()}
 
-    groups_by_vdom: dict[str, dict[str, list]] = {}
-    for item in config.address_groups:
-        if item.address_family == "ipv4" and (vdom := owned_vdom(item)) is not None:
-            groups_by_vdom.setdefault(vdom, {}).setdefault(item.name, []).append(item)
-    group_info = {vdom: (groups, _build_group_graph_info(groups)) for vdom, groups in groups_by_vdom.items()}
+        policies_by_vdom: dict[str, list] = {}
+        for policy in config.firewall.firewall_policies:
+            if (vdom := owned_vdom(policy)) is not None:
+                policies_by_vdom.setdefault(vdom, []).append(policy)
+        return iface_counts, group_info, policies_by_vdom
 
-    policies_by_vdom: dict[str, list] = {}
-    for policy in config.firewall_policies:
-        if (vdom := owned_vdom(policy)) is not None:
-            policies_by_vdom.setdefault(vdom, []).append(policy)
-
-    _CONFIG_CACHE = (config, iface_counts, group_info, policies_by_vdom)
-    return iface_counts, group_info, policies_by_vdom
+    return _CONFIG_CACHE.get_or_build(config, build)
 
 
 def association_verified(address, config):
