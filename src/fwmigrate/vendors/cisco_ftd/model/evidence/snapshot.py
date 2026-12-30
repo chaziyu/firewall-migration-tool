@@ -1,16 +1,15 @@
 """Revision-scoped VMS objects, kept separate from deployment objects."""
+
 from pydantic import BaseModel, Field
 
-from .objects.address import CiscoFTDNetworkAddress, CiscoFTDNetworkGroup
-from .base import CiscoFTDReference
-from .network.interface import CiscoFTDSecurityZone
-from .objects.service import CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject
-from .vpn import CiscoFTDNativeResource
-
+from ..objects.address import CiscoFTDNetworkAddress, CiscoFTDNetworkGroup
+from ..base import CiscoFTDReference
+from ..network.interface import CiscoFTDSecurityZone
+from ..objects.service import CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject
+from .native import CiscoFTDNativeResource
 
 class CiscoFTDSnapshotResource(CiscoFTDNativeResource):
     members: list[CiscoFTDReference] = Field(default_factory=list)
-
 
 class CiscoFTDSnapshotInventory(BaseModel):
     network_addresses: list[CiscoFTDNetworkAddress] = Field(default_factory=list)

@@ -1,29 +1,8 @@
-"""Vendor-native cisco_ftd identity models."""
+"""Cisco FMC users, roles, and identity realms."""
 
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
-from .base import CiscoFTDReference, CiscoFTDSourceRecord
-
-
-class CiscoFTDGroupPolicy(CiscoFTDSourceRecord):
-    vpn_access: Optional[Any] = None
-    protocols: Optional[Any] = None
-    connection_settings: Optional[Dict[str, Any]] = None
-    dns_servers: Optional[List[Any]] = None
-    wins_servers: Optional[List[Any]] = None
-    domain_name: Optional[str] = None
-    realm: Optional[CiscoFTDReference] = None
-    aaa_server_group: Optional[CiscoFTDReference] = None
-    address_pools: Optional[List[CiscoFTDReference]] = None
-    split_tunnel: Optional[List[CiscoFTDReference]] = None
-    split_tunnel_policy: Optional[Any] = None
-    split_tunnel_networks: Optional[List[CiscoFTDReference]] = None
-    split_dns: Optional[Any] = None
-    split_tunnel_acl: Optional[CiscoFTDReference] = None
-    secure_client: Optional[List[CiscoFTDReference]] = None
-    session_settings: Optional[Dict[str, Any]] = None
-    simultaneous_logins: Optional[int] = None
-
+from ..base import CiscoFTDReference, CiscoFTDSourceRecord
 
 class CiscoFTDFMCUserRole(CiscoFTDSourceRecord):
     description: Optional[str] = None
@@ -34,7 +13,6 @@ class CiscoFTDFMCUserRole(CiscoFTDSourceRecord):
     role_escalation: Optional[Any] = None
     other_permissions: Optional[Any] = None
 
-
 class CiscoFTDFMCUser(CiscoFTDSourceRecord):
     username: Optional[str] = None
     enabled: Optional[bool] = None
@@ -42,19 +20,6 @@ class CiscoFTDFMCUser(CiscoFTDSourceRecord):
     authentication_source: Optional[CiscoFTDReference] = None
     roles: Optional[List[CiscoFTDReference]] = None
     external_identity: Optional[Any] = None
-
-
-class CiscoFTDDHCPServer(CiscoFTDSourceRecord):
-    interface: Optional[CiscoFTDReference] = None
-
-
-class CiscoFTDDHCPRelaySettings(CiscoFTDSourceRecord):
-    relay_agents: Optional[List[Any]] = None
-    relay_servers: Optional[List[Any]] = None
-    ipv4_timeout_seconds: Optional[Any] = None
-    ipv6_timeout_seconds: Optional[Any] = None
-    trust_all_information: Optional[bool] = None
-
 
 class CiscoFTDRealm(CiscoFTDSourceRecord):
     realm_type: Optional[str] = None
@@ -74,7 +39,6 @@ class CiscoFTDRealm(CiscoFTDSourceRecord):
     idp_settings: Optional[Dict[str, Any]] = None
     synchronization_settings: Optional[Dict[str, Any]] = None
 
-
 class CiscoFTDRealmUserGroup(CiscoFTDSourceRecord):
     realm: Optional[CiscoFTDReference] = None
     external_id: Optional[str] = None
@@ -83,7 +47,6 @@ class CiscoFTDRealmUserGroup(CiscoFTDSourceRecord):
     resolved: Optional[bool] = None
     for_policy: Optional[bool] = None
     last_synced: Optional[Any] = None
-
 
 class CiscoFTDRealmUser(CiscoFTDSourceRecord):
     realm: Optional[CiscoFTDReference] = None
@@ -95,7 +58,6 @@ class CiscoFTDRealmUser(CiscoFTDSourceRecord):
     for_policy: Optional[bool] = None
     last_synced: Optional[Any] = None
     groups: Optional[List[CiscoFTDReference]] = None
-
 
 class CiscoFTDLocalRealmUser(CiscoFTDSourceRecord):
     username: Optional[str] = None

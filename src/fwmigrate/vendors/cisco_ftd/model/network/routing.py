@@ -20,7 +20,6 @@ class CiscoFTDRoute(CiscoFTDSourceRecord):
     device_id: Optional[str] = None
 
 
-class CiscoFTDApplication(CiscoFTDSourceRecord): pass
 
 
 class CiscoFTDSLAMonitor(CiscoFTDSourceRecord): pass

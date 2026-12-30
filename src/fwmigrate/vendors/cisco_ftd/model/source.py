@@ -4,29 +4,24 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from .objects.address import CiscoFTDNetworkAddress, CiscoFTDNetworkAddressOverride, CiscoFTDNetworkGroup
-from .identity import CiscoFTDDHCPRelaySettings, CiscoFTDDHCPServer, CiscoFTDFMCUser, CiscoFTDFMCUserRole, CiscoFTDGroupPolicy, CiscoFTDLocalRealmUser, CiscoFTDRealm, CiscoFTDRealmUser, CiscoFTDRealmUserGroup
+from .network.dhcp import CiscoFTDDHCPRelaySettings, CiscoFTDDHCPServer
+from .system.identity import CiscoFTDFMCUser, CiscoFTDFMCUserRole, CiscoFTDLocalRealmUser, CiscoFTDRealm, CiscoFTDRealmUser, CiscoFTDRealmUserGroup
+from .vpn.remote_access import CiscoFTDAddressPool, CiscoFTDGroupPolicy, CiscoFTDLDAPAttributeMap, CiscoFTDRAVPNAddressAssignmentSettings, CiscoFTDRAVPNConnectionProfile, CiscoFTDRAVPNIPsecCryptoMap, CiscoFTDRAVPNIPsecSettings, CiscoFTDRAVPNLoadBalanceSettings, CiscoFTDRAVPNPolicy, CiscoFTDSecureClientSettings
+from .vpn.site_to_site import CiscoFTDS2SAdvancedSettings, CiscoFTDS2SIKESettings, CiscoFTDS2SIPsecSettings, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology
+from .vpn.crypto import CiscoFTDIKEPolicy, CiscoFTDIPsecProposal
+from .vpn.pki import CiscoFTDCertificate, CiscoFTDCertificateEnrollment, CiscoFTDCertificateMap
 from .policies.inspection import CiscoFTDDNSPolicy, CiscoFTDDecryptionPolicy, CiscoFTDIntrusionPolicy, CiscoFTDIntrusionRuleBehavior, CiscoFTDIntrusionRuleGroup, CiscoFTDIntrusionRuleOverride
-from .network.interface import CiscoFTDDeviceInterface, CiscoFTDInterface, CiscoFTDInterfaceGroup, CiscoFTDInterfaceSource, CiscoFTDManagementSetting, CiscoFTDSecurityZone, CiscoFTDStaticRoute
+from .network.interface import CiscoFTDDeviceInterface, CiscoFTDInterface, CiscoFTDInterfaceGroup, CiscoFTDInterfaceSource, CiscoFTDSecurityZone, CiscoFTDStaticRoute
+from .system.management import CiscoFTDManagementSetting
 from .policies.nat import CiscoFTDNATPolicy
-from .policies.access_control import CiscoFTDAccessControlDefaultAction, CiscoFTDAccessControlLoggingSetting, CiscoFTDAccessControlPolicy, CiscoFTDAccessPolicyInheritanceSettings, CiscoFTDFilePolicy, CiscoFTDIdentityPolicy, CiscoFTDInspectorConfig, CiscoFTDInspectorOverrideConfig, CiscoFTDNetworkAnalysisPolicy, CiscoFTDPolicyAssignment, CiscoFTDPrefilterDefaultAction, CiscoFTDPrefilterPolicy, CiscoFTDPrefilterRule, CiscoFTDSecurityIntelligencePolicy, CiscoFTDTimeRange, CiscoFTDURLCategory, CiscoFTDVLANObject, CiscoFTDVariableSet
-from .network.routing import CiscoFTDApplication, CiscoFTDECMPZone, CiscoFTDPolicyBasedRoute, CiscoFTDRoute, CiscoFTDSLAMonitor, CiscoFTDVirtualRouter
+from .policies.access_control import CiscoFTDAccessControlDefaultAction, CiscoFTDAccessControlLoggingSetting, CiscoFTDAccessControlPolicy, CiscoFTDAccessPolicyInheritanceSettings, CiscoFTDFilePolicy, CiscoFTDIdentityPolicy, CiscoFTDInspectorConfig, CiscoFTDInspectorOverrideConfig, CiscoFTDNetworkAnalysisPolicy, CiscoFTDPolicyAssignment, CiscoFTDPrefilterDefaultAction, CiscoFTDPrefilterPolicy, CiscoFTDPrefilterRule, CiscoFTDSecurityIntelligencePolicy, CiscoFTDVariableSet
+from .objects.selectors import CiscoFTDTimeRange, CiscoFTDURLCategory, CiscoFTDVLANObject
+from .network.routing import CiscoFTDECMPZone, CiscoFTDPolicyBasedRoute, CiscoFTDRoute, CiscoFTDSLAMonitor, CiscoFTDVirtualRouter
+from .objects.application import CiscoFTDApplication
 from .objects.service import CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject
-from .snapshot import CiscoFTDSnapshotInventory
-from .vpn import CiscoFTDAddressPool, CiscoFTDCertificate, CiscoFTDCertificateEnrollment, CiscoFTDCertificateMap, CiscoFTDIKEPolicy, CiscoFTDIPsecProposal, CiscoFTDLDAPAttributeMap, CiscoFTDNativeResource, CiscoFTDRAVPNAddressAssignmentSettings, CiscoFTDRAVPNConnectionProfile, CiscoFTDRAVPNIPsecCryptoMap, CiscoFTDRAVPNIPsecSettings, CiscoFTDRAVPNLoadBalanceSettings, CiscoFTDRAVPNPolicy, CiscoFTDS2SAdvancedSettings, CiscoFTDS2SIKESettings, CiscoFTDS2SIPsecSettings, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology, CiscoFTDSecureClientSettings
-
-
-class CiscoFTDCollectionPart(BaseModel):
-    name: str
-    status: str
-    complete: bool
-    count: Optional[int] = None
-    failure_reason: Optional[str] = None
-
-
-class CiscoFTDCollectionMetadata(BaseModel):
-    status: str = "UNKNOWN"
-    provided: bool = False
-    parts: List[CiscoFTDCollectionPart] = Field(default_factory=list)
+from .evidence.snapshot import CiscoFTDSnapshotInventory
+from .evidence.native import CiscoFTDNativeResource
+from .evidence.collection import CiscoFTDCollectionMetadata
 
 
 class CiscoFTDConfig(BaseModel):

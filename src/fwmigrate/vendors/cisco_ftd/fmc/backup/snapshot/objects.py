@@ -10,7 +10,7 @@ from ....model import (
     CiscoFTDNetworkAddress, CiscoFTDNetworkGroup, CiscoFTDPortObjectGroup,
     CiscoFTDProtocolPortObject, CiscoFTDReference, CiscoFTDSecurityZone,
 )
-from ....model.snapshot import CiscoFTDSnapshotInventory, CiscoFTDSnapshotResource
+from ....model.evidence.snapshot import CiscoFTDSnapshotInventory, CiscoFTDSnapshotResource
 from ..provenance import backup_source_provenance
 from ..mapper import _text
 
