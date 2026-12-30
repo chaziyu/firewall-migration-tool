@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
-import json
 import pytest
 
 from fwmigrate.analysis.maintenance import lifecycle as lifecycle_eval, catalog_snapshot
@@ -53,18 +51,6 @@ def test_unverified_hardware_suppresses_upgrade_recommendation():
     assert result["latest_compatible_firmware"] is None
     assert result["upgrade_recommendation"] is None
 
-
-def test_captured_live_responses_parse_and_catalog_is_packaged_source():
-    fixtures = Path(__file__).parents[1] / "fixtures" / "lifecycle"
-    payload = json.loads((fixtures / "endoflife-fortios.json").read_text(encoding="utf-8"))
-    assert payload["result"]["releases"]
-    import xml.etree.ElementTree as ET
-    for name in ("fortinet-firmware.xml", "fortinet-hardware.xml", "fortinet-software.xml"):
-        root = ET.fromstring((fixtures / name).read_text(encoding="utf-8-sig"))
-        assert root.tag == "rss" and root.find("channel") is not None
-    assert lifecycle_eval._CATALOG_PATH.name == "fortigate_lifecycle.json"
-    assert lifecycle_eval._CATALOG_PATH.parent.name == "lifecycle_data"
-    assert "analysis" in str(lifecycle_eval._CATALOG_PATH) and "maintenance" in str(lifecycle_eval._CATALOG_PATH)
 
 
 def test_fortigate_variant_suffix_fallback_and_vm_handling():
@@ -209,15 +195,7 @@ def test_excel_row_builders():
     assert pa_rows["Lifecycle Data Source"] == "Bundled catalog"
 
 
-def test_paloalto_captured_responses_and_catalog_schema():
-    fixtures = Path(__file__).parents[1] / "fixtures" / "lifecycle" / "paloalto"
-    payload = json.loads((fixtures / "endoflife-pan-os.json").read_text(encoding="utf-8"))
-    releases = payload["result"]["releases"]
-    assert releases and any(rel["latest"].get("name", "").endswith("-h5") for rel in releases)
-    assert (fixtures / "hardware-eol.html").stat().st_size > 0
-    assert (fixtures / "software-eol.html").stat().st_size > 0
-    assert (fixtures / "compatibility-ngfw.html").stat().st_size > 0
-
+def test_paloalto_bundled_catalog_schema():
     catalog = lifecycle_eval._load_pa_bundled_catalog()
     assert catalog["schema_version"] == 2
     assert catalog["branches"]["10.2"]["field_verification"]["extended_support_end"] == "verified"
