@@ -122,13 +122,14 @@ def test_update_wait_only_accepts_interrupted_attempt(tmp_path, monkeypatch) -> 
     assert acceptance.wait_for_update("NativeTest", "healthy", expected_attempt=expected) == expected
 
 
-def test_only_ci_and_pages_trigger_automatically() -> None:
+def test_ci_pages_and_scoped_ftd_gate_triggers() -> None:
     def read(name):
         workflow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
         return workflow, workflow.get("on", workflow.get(True))
 
     assert {p.name for p in WORKFLOWS.glob("*.yml")} == {
         "ci.yml", "cloudflare.yml", "build-static-web.yml", "regression.yml", "refresh-lifecycle.yml",
+        "ftd-model-phase-gate.yml",
     }
     ci, triggers = read("ci.yml")
     assert set(triggers) == {"push", "pull_request", "workflow_dispatch"}
@@ -149,6 +150,10 @@ def test_only_ci_and_pages_trigger_automatically() -> None:
     assert set(triggers) == {"pull_request", "workflow_dispatch", "workflow_call"}
     _, triggers = read("refresh-lifecycle.yml")
     assert set(triggers) == {"pull_request", "workflow_dispatch"}
+    ftd_gate, triggers = read("ftd-model-phase-gate.yml")
+    assert set(triggers) == {"pull_request", "workflow_dispatch"}
+    assert triggers["pull_request"]["branches"] == ["main"]
+    assert "refactor/fmc-source-architecture" in ftd_gate["jobs"]["baseline"]["if"]
     regression, triggers = read("regression.yml")
     assert set(triggers) == {"workflow_dispatch"}
     assert "scripts.audits.audit_documentation" in str(regression["jobs"]["backend"])

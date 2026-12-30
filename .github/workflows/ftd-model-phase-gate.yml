@@ -1,0 +1,81 @@
+name: FTD model phase gate
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ftd-model-phase-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    if: github.head_ref == 'refactor/fmc-source-architecture' || github.ref == 'refs/heads/refactor/fmc-source-architecture'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14.11"
+          cache: pip
+      - name: Install configured dependencies and native modules
+        id: setup
+        run: |
+          python -m pip install -c scripts/benchmarks/baselines/cisco_ftd_phase_a_constraints.txt -e ".[dev,collection]"
+          python scripts/build/build_native_exts.py
+          python scripts/build/verify_native_runtime.py --install-root src
+          mkdir -p phase-a-evidence
+          git rev-parse HEAD > phase-a-evidence/revision.txt
+          python --version > phase-a-evidence/python.txt
+          python -m pip freeze > phase-a-evidence/dependencies.txt
+      - name: Lint and architecture checks
+        run: |
+          python -m compileall -q src tests scripts
+          ruff check src tests scripts
+          python -m scripts.audits.audit_backend_structure --json-out phase-a-evidence/architecture.json
+          python -m scripts.audits.audit_documentation
+      - name: Cisco FTD vendor and collection regression
+        if: (success() || failure()) && steps.setup.outcome == 'success'
+        run: python -m pytest tests/vendors/cisco_ftd tests/collection/cisco_ftd -q --junitxml=phase-a-evidence/ftd-tests.xml
+      - name: Application and web regression
+        if: (success() || failure()) && steps.setup.outcome == 'success'
+        run: |
+          python -m pytest tests/application/test_fmc_backup_acceptance.py tests/application/test_fmc_backup_profile.py tests/application/test_fmc_backup_reference.py tests/application/test_fmc_backup_layer_export.py tests/web/test_fmc_backup_routes.py -q --junitxml=phase-a-evidence/application-tests.xml
+      - name: FortiGate and reporting regression
+        if: (success() || failure()) && steps.setup.outcome == 'success'
+        run: |
+          python -m pytest tests/vendors/fortigate/test_source_model_foundation.py tests/vendors/fortigate/test_operational_settings.py tests/reporting -q --junitxml=phase-a-evidence/reporting-tests.xml
+      - name: Capture four-plane baseline
+        if: (success() || failure()) && steps.setup.outcome == 'success'
+        run: |
+          result=0
+          for plane in rest tar fdm cli; do
+            python -m scripts.benchmarks.cisco_ftd_model_baseline --plane "$plane" --output "phase-a-evidence/$plane.json" --compare "docs/baselines/cisco_ftd_phase_a/$plane.json" || result=1
+          done
+          exit "$result"
+      - name: Compare historical cross-vendor reporting baseline (diagnostic)
+        if: (success() || failure()) && steps.setup.outcome == 'success'
+        run: |
+          set +e
+          python -m scripts.benchmarks.reporting_parity --output phase-a-evidence/reporting-parity.json --compare scripts/benchmarks/baselines/c7_reporting.json > phase-a-evidence/reporting-parity.log 2>&1
+          status=$?
+          cat phase-a-evidence/reporting-parity.log
+          echo "$status" > phase-a-evidence/reporting-parity-exit.txt
+          exit 0
+      - name: Preserve synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ftd-model-baseline-${{ github.sha }}
+          path: phase-a-evidence/
+          if-no-files-found: error
+          retention-days: 90

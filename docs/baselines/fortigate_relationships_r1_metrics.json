@@ -1,0 +1,1265 @@
+{
+  "cases": {
+    "1x": {
+      "cold_first_analysis_seconds": {
+        "analysis_seconds": 0.020256822999954238,
+        "fortigate_derived_views": 0.00308157399990705,
+        "fortigate_extraction": 0.015004269999963071,
+        "fortigate_parse": 0.0008032839998577401,
+        "fortigate_section_index": 0.0003780120000556053,
+        "fortigate_source_evidence": 0.002907685000081983,
+        "fortigate_typed_extraction": 0.011213130999976784,
+        "fortigate_validation": 0.0012059939999744529
+      },
+      "configuration_bytes": 17732,
+      "counts": {
+        "broken_findings": 0,
+        "direct_queries": 101,
+        "duplicate_occurrences": 0,
+        "generated_group_depth": 8,
+        "generated_group_max_fanout": 2,
+        "generated_groups": 8,
+        "interface_entries": 47,
+        "managed_switch_edges": 43,
+        "managed_switch_ports": 10,
+        "reference_candidates": 101,
+        "vip_consumers": 1,
+        "vpn_entries": 0,
+        "web_sections": 164,
+        "where_used_derived_cache_builds": 2,
+        "where_used_graph_builds": 1,
+        "where_used_graph_bytes": 6984,
+        "where_used_matches": 17
+      },
+      "group_shape": "mixed",
+      "measured_runs": 7,
+      "native_graph_memory_bytes": 6984,
+      "native_runtime": {
+        "fwmigrate.analysis.objects._ip_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.analysis.objects._reference_graph_native": {
+          "api_version": 1,
+          "available": true,
+          "build_info": "cpp17-csr-v1",
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.sanitization._sanitize_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.vendors.fortigate._fortigate_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        }
+      },
+      "peak_process_rss_bytes": 73351168,
+      "scale": 1,
+      "warm_stage_seconds": {
+        "broken_projection": {
+          "median": 0.0005566040001667716,
+          "p95": 0.0009986130000925186
+        },
+        "direct_resolution": {
+          "median": 0.00018154500003220164,
+          "p95": 0.00027636899994831765
+        },
+        "interface_topology": {
+          "median": 0.000781624999945052,
+          "p95": 0.0009664849999353464
+        },
+        "managed_switch_topology": {
+          "median": 0.0005297630000313802,
+          "p95": 0.0009827100000165956
+        },
+        "reference_registration": {
+          "median": 0.0003432399998928304,
+          "p95": 0.0005769550000422896
+        },
+        "vip_reverse_projection": {
+          "median": 0.0001173979999293806,
+          "p95": 0.0004392560001633683
+        },
+        "web_projection": {
+          "median": 0.011248220000197762,
+          "p95": 0.015005444000053103
+        },
+        "where_used_reverse_query": {
+          "median": 0.0003940569999940635,
+          "p95": 0.001289664000069024
+        }
+      },
+      "warmups": 2
+    },
+    "2x": {
+      "cold_first_analysis_seconds": {
+        "analysis_seconds": 0.022719115999962014,
+        "fortigate_derived_views": 0.003919611000128498,
+        "fortigate_extraction": 0.016650587999947675,
+        "fortigate_parse": 0.0007662320001600165,
+        "fortigate_section_index": 0.00036599499981093686,
+        "fortigate_source_evidence": 0.003516771000022345,
+        "fortigate_typed_extraction": 0.012323459000072035,
+        "fortigate_validation": 0.0011817209999662737
+      },
+      "configuration_bytes": 24621,
+      "counts": {
+        "broken_findings": 0,
+        "direct_queries": 138,
+        "duplicate_occurrences": 0,
+        "generated_group_depth": 16,
+        "generated_group_max_fanout": 2,
+        "generated_groups": 16,
+        "interface_entries": 47,
+        "managed_switch_edges": 86,
+        "managed_switch_ports": 20,
+        "reference_candidates": 138,
+        "vip_consumers": 1,
+        "vpn_entries": 0,
+        "web_sections": 164,
+        "where_used_derived_cache_builds": 2,
+        "where_used_graph_builds": 1,
+        "where_used_graph_bytes": 12440,
+        "where_used_matches": 33
+      },
+      "group_shape": "mixed",
+      "measured_runs": 7,
+      "native_graph_memory_bytes": 12440,
+      "native_runtime": {
+        "fwmigrate.analysis.objects._ip_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.analysis.objects._reference_graph_native": {
+          "api_version": 1,
+          "available": true,
+          "build_info": "cpp17-csr-v1",
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.sanitization._sanitize_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.vendors.fortigate._fortigate_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        }
+      },
+      "peak_process_rss_bytes": 74285056,
+      "scale": 2,
+      "warm_stage_seconds": {
+        "broken_projection": {
+          "median": 0.0008810350000203471,
+          "p95": 0.0010957709998820064
+        },
+        "direct_resolution": {
+          "median": 0.00024394000001848326,
+          "p95": 0.0010725150000325812
+        },
+        "interface_topology": {
+          "median": 0.000996209999811981,
+          "p95": 0.001571701999864672
+        },
+        "managed_switch_topology": {
+          "median": 0.0012860690001161856,
+          "p95": 0.0025833659999534575
+        },
+        "reference_registration": {
+          "median": 0.0005902950001654972,
+          "p95": 0.000964833000125509
+        },
+        "vip_reverse_projection": {
+          "median": 0.0002003239999339712,
+          "p95": 0.000337761999844588
+        },
+        "web_projection": {
+          "median": 0.020776491000106034,
+          "p95": 0.021557174999998097
+        },
+        "where_used_reverse_query": {
+          "median": 0.0005768349999470956,
+          "p95": 0.0006431740000607533
+        }
+      },
+      "warmups": 2
+    },
+    "4x": {
+      "cold_first_analysis_seconds": {
+        "analysis_seconds": 0.05654110199998286,
+        "fortigate_derived_views": 0.005192038999894066,
+        "fortigate_extraction": 0.04758907299992643,
+        "fortigate_parse": 0.0018384160000550764,
+        "fortigate_section_index": 0.01000631700003396,
+        "fortigate_source_evidence": 0.005473065999922255,
+        "fortigate_typed_extraction": 0.029915974999994432,
+        "fortigate_validation": 0.0017003670000121929
+      },
+      "configuration_bytes": 38403,
+      "counts": {
+        "broken_findings": 0,
+        "direct_queries": 212,
+        "duplicate_occurrences": 0,
+        "generated_group_depth": 32,
+        "generated_group_max_fanout": 2,
+        "generated_groups": 32,
+        "interface_entries": 47,
+        "managed_switch_edges": 172,
+        "managed_switch_ports": 40,
+        "reference_candidates": 212,
+        "vip_consumers": 1,
+        "vpn_entries": 0,
+        "web_sections": 164,
+        "where_used_derived_cache_builds": 2,
+        "where_used_graph_builds": 1,
+        "where_used_graph_bytes": 18232,
+        "where_used_matches": 65
+      },
+      "group_shape": "mixed",
+      "measured_runs": 7,
+      "native_graph_memory_bytes": 18232,
+      "native_runtime": {
+        "fwmigrate.analysis.objects._ip_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.analysis.objects._reference_graph_native": {
+          "api_version": 1,
+          "available": true,
+          "build_info": "cpp17-csr-v1",
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.sanitization._sanitize_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.vendors.fortigate._fortigate_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        }
+      },
+      "peak_process_rss_bytes": 76197888,
+      "scale": 4,
+      "warm_stage_seconds": {
+        "broken_projection": {
+          "median": 0.0013648579999880894,
+          "p95": 0.0015838809999877412
+        },
+        "direct_resolution": {
+          "median": 0.00037522900015574123,
+          "p95": 0.0004648149999866291
+        },
+        "interface_topology": {
+          "median": 0.0007970689998728631,
+          "p95": 0.0010266659999160765
+        },
+        "managed_switch_topology": {
+          "median": 0.0016729559999930643,
+          "p95": 0.0018773950000650075
+        },
+        "reference_registration": {
+          "median": 0.0007121189998997579,
+          "p95": 0.0007519900000261259
+        },
+        "vip_reverse_projection": {
+          "median": 0.00035344599996278703,
+          "p95": 0.0003836609998870699
+        },
+        "web_projection": {
+          "median": 0.02250883699980477,
+          "p95": 0.08655501499993079
+        },
+        "where_used_reverse_query": {
+          "median": 0.0007306570000764623,
+          "p95": 0.0008218959999339859
+        }
+      },
+      "warmups": 2
+    },
+    "8x": {
+      "cold_first_analysis_seconds": {
+        "analysis_seconds": 0.04905023800006347,
+        "fortigate_derived_views": 0.010131445999832067,
+        "fortigate_extraction": 0.032420371000171144,
+        "fortigate_parse": 0.003578934999950434,
+        "fortigate_section_index": 0.0014326709999750165,
+        "fortigate_source_evidence": 0.008520455000052607,
+        "fortigate_typed_extraction": 0.02172725300010825,
+        "fortigate_validation": 0.002555543999960719
+      },
+      "configuration_bytes": 67303,
+      "counts": {
+        "broken_findings": 0,
+        "direct_queries": 360,
+        "duplicate_occurrences": 0,
+        "generated_group_depth": 64,
+        "generated_group_max_fanout": 2,
+        "generated_groups": 64,
+        "interface_entries": 47,
+        "managed_switch_edges": 352,
+        "managed_switch_ports": 80,
+        "reference_candidates": 360,
+        "vip_consumers": 1,
+        "vpn_entries": 0,
+        "web_sections": 164,
+        "where_used_derived_cache_builds": 2,
+        "where_used_graph_builds": 1,
+        "where_used_graph_bytes": 34904,
+        "where_used_matches": 129
+      },
+      "group_shape": "mixed",
+      "measured_runs": 7,
+      "native_graph_memory_bytes": 34904,
+      "native_runtime": {
+        "fwmigrate.analysis.objects._ip_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.analysis.objects._reference_graph_native": {
+          "api_version": 1,
+          "available": true,
+          "build_info": "cpp17-csr-v1",
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.sanitization._sanitize_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        },
+        "fwmigrate.vendors.fortigate._fortigate_native": {
+          "api_version": null,
+          "available": true,
+          "build_info": null,
+          "enabled": true,
+          "target": "native"
+        }
+      },
+      "peak_process_rss_bytes": 79953920,
+      "scale": 8,
+      "warm_stage_seconds": {
+        "broken_projection": {
+          "median": 0.002973197000073924,
+          "p95": 0.0034177400000316993
+        },
+        "direct_resolution": {
+          "median": 0.0006316980000065087,
+          "p95": 0.0007897269999830314
+        },
+        "interface_topology": {
+          "median": 0.000936009000042759,
+          "p95": 0.001023200999952678
+        },
+        "managed_switch_topology": {
+          "median": 0.0032636170001296705,
+          "p95": 0.0035071760000846552
+        },
+        "reference_registration": {
+          "median": 0.0012161039999227796,
+          "p95": 0.0014854420001029212
+        },
+        "vip_reverse_projection": {
+          "median": 0.0006945719999293942,
+          "p95": 0.0007680050000544725
+        },
+        "web_projection": {
+          "median": 0.03840226800002711,
+          "p95": 0.04126627899995583
+        },
+        "where_used_reverse_query": {
+          "median": 0.0013973579998491914,
+          "p95": 0.0021688580000045476
+        }
+      },
+      "warmups": 2
+    }
+  },
+  "command": [
+    "/workspace/firewall-migration-tool/.venv/bin/python",
+    "/workspace/firewall-migration-tool/scripts/benchmarks/benchmark_fortigate_relationships.py",
+    "--warmup",
+    "2",
+    "--repeat",
+    "7",
+    "--output",
+    "docs/baselines/fortigate_relationships_r1_metrics.json"
+  ],
+  "runtime": {
+    "fixture_determinism": "synthetic names and addresses derived from scale; no random generator",
+    "fixture_seed": null,
+    "machine": "x86_64",
+    "native_binary_sha256": {
+      "src/fwmigrate/analysis/objects/_ip_native.cpython-314-x86_64-linux-gnu.so": "4105894d220ea70700c28e75cdcace13ce5a80648cb372fc2bf3f05b61db0858",
+      "src/fwmigrate/analysis/objects/_reference_graph_native.cpython-314-x86_64-linux-gnu.so": "9a085a2275f5e3baea8763e2d381648d6b0b0032a83c087b4b0ca62d3d39c9e0",
+      "src/fwmigrate/collection/checkpoint/_checkpoint_native.cpython-314-x86_64-linux-gnu.so": "4c48c640515bb221fafd923ad877fa0d0143af00e4ff1a3fac1f43f9b7ba53f7",
+      "src/fwmigrate/sanitization/_sanitize_native.cpython-314-x86_64-linux-gnu.so": "45d62252b670c5bd930ce07f583ca9a0895088bb62c219d9c445d791c6051abc",
+      "src/fwmigrate/source_reporting/_fast_xlsx_native.cpython-314-x86_64-linux-gnu.so": "99263bf57683ae31849ac40c109b8582c0c81e6973c2bfc0841e6d71acae1a16",
+      "src/fwmigrate/tsf/_tsf_native.cpython-314-x86_64-linux-gnu.so": "da1d3be5f1fdb2f4200d485c3c05d47ecdf352fa3d4fbd67087106f0f279ba98",
+      "src/fwmigrate/vendors/fortigate/_fortigate_native.cpython-314-x86_64-linux-gnu.so": "0d19ff93587a108710157f6f6a1c1a2857e5105fc726b935550b06689b905a01",
+      "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpython-314-x86_64-linux-gnu.so": "1dc2c311dd3d1ac44145fead0f3bf7d4286dddb34e44067913b5fb1d0f2ef963"
+    },
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.14.10 (main, Nov 11 2026, 00:18:44) [Clang 23.1.3 ]"
+  },
+  "schema_version": 1,
+  "separate_group_depth_and_fanout_stress": {
+    "depth": {
+      "1x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.005589680999946722,
+          "fortigate_derived_views": 0.0008514399999057787,
+          "fortigate_extraction": 0.0037378580000222428,
+          "fortigate_parse": 0.00038840000001982844,
+          "fortigate_section_index": 0.00016194099998756428,
+          "fortigate_source_evidence": 0.00098817399998552,
+          "fortigate_typed_extraction": 0.0022305380000489095,
+          "fortigate_validation": 0.0005316030001267791
+        },
+        "configuration_bytes": 5810,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 35,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 8,
+          "generated_group_max_fanout": 2,
+          "generated_groups": 8,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 35,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 6984,
+          "where_used_matches": 9
+        },
+        "group_shape": "depth",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 6984,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 71872512,
+        "scale": 1,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.0002864970001610345,
+            "p95": 0.0004237719999764522
+          },
+          "direct_resolution": {
+            "median": 6.486600000243925e-05,
+            "p95": 0.00010148100000151317
+          },
+          "interface_topology": {
+            "median": 7.31989998712379e-05,
+            "p95": 0.00013322900008461147
+          },
+          "managed_switch_topology": {
+            "median": 2.9039999844826525e-06,
+            "p95": 3.4249999316671165e-06
+          },
+          "reference_registration": {
+            "median": 0.000116903999924034,
+            "p95": 0.00020650800001931202
+          },
+          "vip_reverse_projection": {
+            "median": 4.2703999952209415e-05,
+            "p95": 0.0002368929999647662
+          },
+          "web_projection": {
+            "median": 0.0041609289999087196,
+            "p95": 0.004515187000151855
+          },
+          "where_used_reverse_query": {
+            "median": 0.00023129500004870351,
+            "p95": 0.00046259000009740703
+          }
+        },
+        "warmups": 2
+      },
+      "2x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.0065545300001303985,
+          "fortigate_derived_views": 0.001225247999855128,
+          "fortigate_extraction": 0.004256050000094547,
+          "fortigate_parse": 0.0003917250000995409,
+          "fortigate_section_index": 0.00017216699984601291,
+          "fortigate_source_evidence": 0.0007511410001370677,
+          "fortigate_typed_extraction": 0.0030332660001022305,
+          "fortigate_validation": 0.0006090079998557485
+        },
+        "configuration_bytes": 7249,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 51,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 16,
+          "generated_group_max_fanout": 2,
+          "generated_groups": 16,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 51,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 12440,
+          "where_used_matches": 17
+        },
+        "group_shape": "depth",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 12440,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 71778304,
+        "scale": 2,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.00039883500016912876,
+            "p95": 0.00046849900013512524
+          },
+          "direct_resolution": {
+            "median": 9.221799996339541e-05,
+            "p95": 0.00024586600011389237
+          },
+          "interface_topology": {
+            "median": 7.080599993969372e-05,
+            "p95": 7.694400005675561e-05
+          },
+          "managed_switch_topology": {
+            "median": 3.0839998998999363e-06,
+            "p95": 3.6550000004353933e-06
+          },
+          "reference_registration": {
+            "median": 0.00014856199982204998,
+            "p95": 0.00015248700015035865
+          },
+          "vip_reverse_projection": {
+            "median": 4.090099992026808e-05,
+            "p95": 4.4044999867765e-05
+          },
+          "web_projection": {
+            "median": 0.005247910999969463,
+            "p95": 0.00595239200015385
+          },
+          "where_used_reverse_query": {
+            "median": 0.0002899029998388869,
+            "p95": 0.00031426800001099764
+          }
+        },
+        "warmups": 2
+      },
+      "4x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.007560653999917122,
+          "fortigate_derived_views": 0.001425057000005836,
+          "fortigate_extraction": 0.004789077999930669,
+          "fortigate_parse": 0.0005365320000692009,
+          "fortigate_section_index": 0.00019543600001270534,
+          "fortigate_source_evidence": 0.0011322340001242992,
+          "fortigate_typed_extraction": 0.0030053790001147718,
+          "fortigate_validation": 0.0006586169999991398
+        },
+        "configuration_bytes": 10129,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 83,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 32,
+          "generated_group_max_fanout": 2,
+          "generated_groups": 32,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 83,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 18232,
+          "where_used_matches": 33
+        },
+        "group_shape": "depth",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 18232,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 72081408,
+        "scale": 4,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.0006298430000697408,
+            "p95": 0.0008346639999672334
+          },
+          "direct_resolution": {
+            "median": 0.0001507580000179587,
+            "p95": 0.0002583410000625008
+          },
+          "interface_topology": {
+            "median": 7.850900010453188e-05,
+            "p95": 0.00015157000007093302
+          },
+          "managed_switch_topology": {
+            "median": 3.0050000532355625e-06,
+            "p95": 3.5149998893757584e-06
+          },
+          "reference_registration": {
+            "median": 0.00021773000003122434,
+            "p95": 0.0004176420000021608
+          },
+          "vip_reverse_projection": {
+            "median": 4.4968000111111905e-05,
+            "p95": 4.631999991033808e-05
+          },
+          "web_projection": {
+            "median": 0.008814592000135235,
+            "p95": 0.00991107100003319
+          },
+          "where_used_reverse_query": {
+            "median": 0.0004456250001112494,
+            "p95": 0.0006493920000139042
+          }
+        },
+        "warmups": 2
+      },
+      "8x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.014113059999999678,
+          "fortigate_derived_views": 0.0019874279998930433,
+          "fortigate_extraction": 0.01068021400010366,
+          "fortigate_parse": 0.00043038100011472125,
+          "fortigate_section_index": 0.00028188700002829137,
+          "fortigate_source_evidence": 0.001467720999926314,
+          "fortigate_typed_extraction": 0.008168121999915456,
+          "fortigate_validation": 0.0009119409999129857
+        },
+        "configuration_bytes": 15889,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 147,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 64,
+          "generated_group_max_fanout": 2,
+          "generated_groups": 64,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 147,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 34904,
+          "where_used_matches": 65
+        },
+        "group_shape": "depth",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 34904,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 73261056,
+        "scale": 8,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.0010592930000257184,
+            "p95": 0.0014447560001826787
+          },
+          "direct_resolution": {
+            "median": 0.00025589699998818105,
+            "p95": 0.00028742499989675707
+          },
+          "interface_topology": {
+            "median": 8.368700014216301e-05,
+            "p95": 0.00016875500000423926
+          },
+          "managed_switch_topology": {
+            "median": 3.384999899935792e-06,
+            "p95": 4.6770001063123345e-06
+          },
+          "reference_registration": {
+            "median": 0.00038490300016746914,
+            "p95": 0.000470893000056094
+          },
+          "vip_reverse_projection": {
+            "median": 4.7140999868133804e-05,
+            "p95": 0.00015128900008676283
+          },
+          "web_projection": {
+            "median": 0.014190167000151632,
+            "p95": 0.03166416399994887
+          },
+          "where_used_reverse_query": {
+            "median": 0.0007470309999462188,
+            "p95": 0.0008599810000760044
+          }
+        },
+        "warmups": 2
+      }
+    },
+    "fanout": {
+      "1x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.008707790000016757,
+          "fortigate_derived_views": 0.0009770189999471768,
+          "fortigate_extraction": 0.006278433000034056,
+          "fortigate_parse": 0.0006408799999917392,
+          "fortigate_section_index": 0.00021648799997819879,
+          "fortigate_source_evidence": 0.0014063890000670654,
+          "fortigate_typed_extraction": 0.004213597999978447,
+          "fortigate_validation": 0.0007059689999096008
+        },
+        "configuration_bytes": 5285,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 28,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 1,
+          "generated_group_max_fanout": 8,
+          "generated_groups": 1,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 28,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 4396,
+          "where_used_matches": 2
+        },
+        "group_shape": "fanout",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 4396,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 71458816,
+        "scale": 1,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.0002398730000550131,
+            "p95": 0.00028333900013421953
+          },
+          "direct_resolution": {
+            "median": 5.334100001164188e-05,
+            "p95": 0.0003157779999582999
+          },
+          "interface_topology": {
+            "median": 0.00010773300004984776,
+            "p95": 0.0020888720000584726
+          },
+          "managed_switch_topology": {
+            "median": 5.1980000534967985e-06,
+            "p95": 8.562999937566929e-06
+          },
+          "reference_registration": {
+            "median": 0.0001324410000052012,
+            "p95": 0.00044106800010013103
+          },
+          "vip_reverse_projection": {
+            "median": 5.137799985277525e-05,
+            "p95": 8.208400004150462e-05
+          },
+          "web_projection": {
+            "median": 0.0038780699999279022,
+            "p95": 0.006176908000043113
+          },
+          "where_used_reverse_query": {
+            "median": 0.00024532099996577017,
+            "p95": 0.0003270550000706862
+          }
+        },
+        "warmups": 2
+      },
+      "2x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.005401005000067016,
+          "fortigate_derived_views": 0.000856326000075569,
+          "fortigate_extraction": 0.003555851000101029,
+          "fortigate_parse": 0.00035548799996831804,
+          "fortigate_section_index": 0.0001593810000031226,
+          "fortigate_source_evidence": 0.000898579000022437,
+          "fortigate_typed_extraction": 0.002168362000020352,
+          "fortigate_validation": 0.0005600370000138355
+        },
+        "configuration_bytes": 6124,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 36,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 1,
+          "generated_group_max_fanout": 16,
+          "generated_groups": 1,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 36,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 6908,
+          "where_used_matches": 2
+        },
+        "group_shape": "fanout",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 6908,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 71774208,
+        "scale": 2,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.00028455000006033515,
+            "p95": 0.0003145069999845873
+          },
+          "direct_resolution": {
+            "median": 6.652000001849956e-05,
+            "p95": 7.425200010402477e-05
+          },
+          "interface_topology": {
+            "median": 7.409199997709948e-05,
+            "p95": 0.0001546840001083183
+          },
+          "managed_switch_topology": {
+            "median": 3.2450000162498327e-06,
+            "p95": 3.474999857644434e-06
+          },
+          "reference_registration": {
+            "median": 0.0001208929998028907,
+            "p95": 0.000398503000042183
+          },
+          "vip_reverse_projection": {
+            "median": 4.484800001591793e-05,
+            "p95": 5.386100019677542e-05
+          },
+          "web_projection": {
+            "median": 0.004734365000103935,
+            "p95": 0.007615655000108745
+          },
+          "where_used_reverse_query": {
+            "median": 0.00021306300004653167,
+            "p95": 0.00025684799993541674
+          }
+        },
+        "warmups": 2
+      },
+      "4x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.006418674000087776,
+          "fortigate_derived_views": 0.0010977310000725993,
+          "fortigate_extraction": 0.004230352999911702,
+          "fortigate_parse": 0.0003857239998978912,
+          "fortigate_section_index": 0.00017957199997908901,
+          "fortigate_source_evidence": 0.0007785479999711242,
+          "fortigate_typed_extraction": 0.0028297530000145343,
+          "fortigate_validation": 0.0006287810001595062
+        },
+        "configuration_bytes": 7804,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 52,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 1,
+          "generated_group_max_fanout": 32,
+          "generated_groups": 1,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 52,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 9644,
+          "where_used_matches": 2
+        },
+        "group_shape": "fanout",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 9644,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 71667712,
+        "scale": 4,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.00038832800009913626,
+            "p95": 0.0006039639999926294
+          },
+          "direct_resolution": {
+            "median": 9.669599990047573e-05,
+            "p95": 0.0001464320000650332
+          },
+          "interface_topology": {
+            "median": 7.648599989806826e-05,
+            "p95": 9.44429998526175e-05
+          },
+          "managed_switch_topology": {
+            "median": 3.906000074493932e-06,
+            "p95": 5.208000175116467e-06
+          },
+          "reference_registration": {
+            "median": 0.00016748300004110206,
+            "p95": 0.00018735399999059155
+          },
+          "vip_reverse_projection": {
+            "median": 4.558900013762468e-05,
+            "p95": 0.00018226599991066905
+          },
+          "web_projection": {
+            "median": 0.007047185999908834,
+            "p95": 0.010406319999901825
+          },
+          "where_used_reverse_query": {
+            "median": 0.00025307300006716105,
+            "p95": 0.0004143670000757993
+          }
+        },
+        "warmups": 2
+      },
+      "8x": {
+        "cold_first_analysis_seconds": {
+          "analysis_seconds": 0.008382146000030843,
+          "fortigate_derived_views": 0.0014610529999572464,
+          "fortigate_extraction": 0.005556653999974515,
+          "fortigate_parse": 0.0004330879999088211,
+          "fortigate_section_index": 0.00032586700012871006,
+          "fortigate_source_evidence": 0.0011145959999794286,
+          "fortigate_typed_extraction": 0.003691797999863411,
+          "fortigate_validation": 0.0008207770001718018
+        },
+        "configuration_bytes": 11164,
+        "counts": {
+          "broken_findings": 0,
+          "direct_queries": 84,
+          "duplicate_occurrences": 0,
+          "generated_group_depth": 1,
+          "generated_group_max_fanout": 64,
+          "generated_groups": 1,
+          "interface_entries": 3,
+          "managed_switch_edges": 0,
+          "managed_switch_ports": 0,
+          "reference_candidates": 84,
+          "vip_consumers": 1,
+          "vpn_entries": 0,
+          "web_sections": 164,
+          "where_used_derived_cache_builds": 2,
+          "where_used_graph_builds": 1,
+          "where_used_graph_bytes": 17772,
+          "where_used_matches": 2
+        },
+        "group_shape": "fanout",
+        "measured_runs": 7,
+        "native_graph_memory_bytes": 17772,
+        "native_runtime": {
+          "fwmigrate.analysis.objects._ip_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.analysis.objects._reference_graph_native": {
+            "api_version": 1,
+            "available": true,
+            "build_info": "cpp17-csr-v1",
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.sanitization._sanitize_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          },
+          "fwmigrate.vendors.fortigate._fortigate_native": {
+            "api_version": null,
+            "available": true,
+            "build_info": null,
+            "enabled": true,
+            "target": "native"
+          }
+        },
+        "peak_process_rss_bytes": 72081408,
+        "scale": 8,
+        "warm_stage_seconds": {
+          "broken_projection": {
+            "median": 0.0006895799999711016,
+            "p95": 0.0009366199999476521
+          },
+          "direct_resolution": {
+            "median": 0.00015439100002367923,
+            "p95": 0.0004879890000211162
+          },
+          "interface_topology": {
+            "median": 8.921300013753353e-05,
+            "p95": 0.00012778099994648073
+          },
+          "managed_switch_topology": {
+            "median": 3.826000011031283e-06,
+            "p95": 4.766999836647301e-06
+          },
+          "reference_registration": {
+            "median": 0.0002581460000783409,
+            "p95": 0.0003520759998991707
+          },
+          "vip_reverse_projection": {
+            "median": 4.822200003218313e-05,
+            "p95": 5.0705999910860555e-05
+          },
+          "web_projection": {
+            "median": 0.010334173000046576,
+            "p95": 0.01395926099985445
+          },
+          "where_used_reverse_query": {
+            "median": 0.0003451049999512179,
+            "p95": 0.0003725270000813907
+          }
+        },
+        "warmups": 2
+      }
+    }
+  },
+  "source_revision": "9cfba5be5c68f4a14752d3f681b883a784b83216",
+  "working_tree_dirty": true,
+  "workload": "p0_migration_critical plus fixed-shape nested address groups, address/policy pairs, SD-WAN members and managed switches"
+}

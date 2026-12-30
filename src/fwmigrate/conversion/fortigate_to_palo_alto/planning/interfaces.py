@@ -22,7 +22,7 @@ _AGGREGATE = re.compile(r"^ae(?:[1-9]|1[0-6])$")
 
 def aggregate_member_owners(source):
     owners = {}
-    for item in getattr(source, "interfaces", ()):
+    for item in source.network.interfaces:
         if (getattr(item, "type", None) or "").casefold() in {"aggregate", "redundant"}:
             for member in item.members:
                 owners.setdefault((item.vdom or "root", member), []).append(item)
@@ -63,11 +63,11 @@ def plan_interfaces(source: Any, options: Any) -> tuple[PlannedInterface, ...]:
     result = []
     mappings_by_vdom = getattr(options, "interfaces", {}) or {}
     vdom_mappings = getattr(options, "vdoms", {}) or {}
-    source_interfaces = {(item.vdom or "root", item.name): item for item in getattr(source, "interfaces", ())}
+    source_interfaces = {(item.vdom or "root", item.name): item for item in source.network.interfaces}
     member_owners = aggregate_member_owners(source)
     vpns = vpn_interfaces(source)
 
-    for item in getattr(source, "interfaces", ()):
+    for item in source.network.interfaces:
         vdom = item.vdom or "root"
         settings = getattr(options, 'conversion_settings', {})
         if (vdom, item.name) in vpns:

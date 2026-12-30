@@ -1,7 +1,7 @@
 import sqlite3
 from uuid import UUID
 
-from fwmigrate.collection.cisco_ftd.fmc.backup_links import _decode, read_revision_links
+from fwmigrate.collection.cisco_ftd.fmc.backup.links import _decode, read_revision_links
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
 from fwmigrate.vendors.cisco_ftd.fmc.backup.reference_evidence import account_revision_links
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
@@ -41,7 +41,7 @@ def test_corroborated_edge_is_evidence_not_a_definition():
 
 
 def test_device_candidate_counts_preserve_duplicates_and_reject_ambiguous_encoding():
-    from fwmigrate.collection.cisco_ftd.fmc.backup_links import _device_policy_evidence
+    from fwmigrate.collection.cisco_ftd.fmc.backup.links import _device_policy_evidence
 
     device, a, b = [UUID(f"12345678-1234-4123-8123-{i:012d}") for i in range(3)]
     rows = [(device.bytes, x.bytes) for x in (a, b, a)] + [(None, b.bytes), (b.bytes, a.bytes)]
@@ -82,7 +82,7 @@ def test_domain_hierarchy_keeps_null_and_ambiguous_identifiers_separate(tmp_path
 
 
 def test_domain_hierarchy_binary_uuid_requires_unambiguous_source_anchor():
-    from fwmigrate.collection.cisco_ftd.fmc.backup_links import _domain_hierarchy_evidence
+    from fwmigrate.collection.cisco_ftd.fmc.backup.links import _domain_hierarchy_evidence
 
     domain = UUID("12345678-1234-4123-8123-123456789abc")
     other_order = UUID(bytes_le=domain.bytes)
@@ -126,7 +126,7 @@ def test_native_policy_fields_and_rule_paths_corroborate_only_matching_maps(tmp_
 
 
 def test_manager_domain_links_are_scoped_and_reject_ambiguous_byte_order():
-    from fwmigrate.collection.cisco_ftd.fmc.backup_links import match_manager_links
+    from fwmigrate.collection.cisco_ftd.fmc.backup.links import match_manager_links
     from fwmigrate.vendors.cisco_ftd.fmc.backup.reference_evidence import account_manager_domain_links
 
     domain = UUID("12345678-1234-4123-8123-123456789abc")
@@ -144,7 +144,7 @@ def test_manager_domain_links_are_scoped_and_reject_ambiguous_byte_order():
 
 
 def test_manager_policy_pairs_do_not_imply_revision_device_ownership():
-    from fwmigrate.collection.cisco_ftd.fmc.backup_links import _manager_policy_crosswalk
+    from fwmigrate.collection.cisco_ftd.fmc.backup.links import _manager_policy_crosswalk
     from fwmigrate.vendors.cisco_ftd.fmc.backup.device_crosswalk import (
         device_ownership_crosswalk, revision_policy_candidates,
     )

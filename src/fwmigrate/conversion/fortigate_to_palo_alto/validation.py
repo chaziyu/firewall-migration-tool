@@ -21,7 +21,7 @@ ItemKey = tuple[str | None, str | None, str | None]
 def validate_source_interfaces(source):
     """Report explicit malformed addresses without repairing vendor source state."""
     result = []
-    for interface in source.interfaces:
+    for interface in source.network.interfaces:
         if not interface.ip:
             continue
         try:

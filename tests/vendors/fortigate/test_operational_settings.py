@@ -11,11 +11,14 @@ def check_exports(analysis, expected):
         FortiGateSourceReporter().export_excel(analysis, output, profile=profile)
         workbook = load_workbook(output, read_only=True, data_only=True)
         for sheet, column, value in expected:
-            rows = workbook[sheet].iter_rows(min_row=3, values_only=True)
-            headers = next(rows)
+            worksheet = workbook[sheet]
+            headers = next(worksheet.iter_rows(min_row=3, max_row=3, values_only=True))
             assert column in headers, (sheet, headers)
             index = headers.index(column)
-            assert any(value in str(row[index]) for row in rows), (
+            # Streaming XLSX rows may omit trailing empty cells. Read the
+            # requested column explicitly rather than indexing ragged rows.
+            rows = worksheet.iter_rows(min_row=4, min_col=index + 1, max_col=index + 1, values_only=True)
+            assert any(row and value in str(row[0]) for row in rows), (
                 profile,
                 sheet,
                 column,
@@ -58,10 +61,10 @@ config system sdwan
 end
 """)
     config = result.extracted.config
-    assert config.firewall_policies[0].raw_extra["match-vip"] == "enable"
-    assert config.firewall_policies[0].ztna_ems_tag == ["tag1", "tag2"]
-    assert config.ipsec_phase1[0].raw_extra["mode-cfg"] == "enable"
-    assert config.sdwan_settings[0].services[0].internet_service_app_ctrl == [100, 200]
+    assert config.firewall.firewall_policies[0].raw_extra["match-vip"] == "enable"
+    assert config.firewall.firewall_policies[0].ztna_ems_tag == ["tag1", "tag2"]
+    assert config.vpn.ipsec_phase1[0].raw_extra["mode-cfg"] == "enable"
+    assert config.network.sdwan_settings[0].services[0].internet_service_app_ctrl == [100, 200]
     assert {"traffic_shaper", "authusrgrp", "ipv4_split_include"} <= {
         i.field for i in result.validation.issues
     }
@@ -137,12 +140,16 @@ end
     ] == ["Resolved", "Missing"]
     assert sections["ssl_vpn_settings"][0]["banned_cipher"] == ["RSA", "SHA1"]
     assert (
-        result.extracted.config.ssl_vpn_settings[0].raw_extra["reqclientcert"]
+        result.extracted.config.vpn.ssl_vpn_settings[0].raw_extra["reqclientcert"]
         == "enable"
     )
     assert sections["dhcp_servers"][0]["vci_string"] == ["phone", "tablet"]
     assert sections["session_ttl_ports"][0]["timeout"] == 7200
     assert sections["session_ttl_ports"][1]["timeout"] is None
+    assert any(
+        issue.domain == "source_value" and issue.vdom == "red" and issue.field == "timeout"
+        for issue in result.validation.issues
+    )
     assert [
         i.vdom for i in result.validation.issues if i.field == "active_auth_method"
     ] == ["blue"]
@@ -289,8 +296,8 @@ end
     assert ("members", "0") not in broken
     assert ("health_check", "probe") not in broken
     config = result.extracted.config
-    assert config.addresses[0].associated_interface is None
-    assert config.addresses[0].interface == "missing"
+    assert config.objects.addresses[0].associated_interface is None
+    assert config.objects.addresses[0].interface == "missing"
     assert not {"peer", "exception"} & {
         row["name"] for row in analyze_fortigate_hygiene(config)["unused_objects"]
     }

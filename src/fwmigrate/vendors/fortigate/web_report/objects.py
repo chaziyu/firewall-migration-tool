@@ -19,7 +19,7 @@ def build_address_group_rows(
     """Build address-group rows from existing core relationships."""
     address_group_references = fortigate_group_references(config, derived.references)
     address_groups = []
-    for item in config.address_groups:
+    for item in config.objects.address_groups:
         rel_members = address_group_references.get((item.vdom, item.name, item.address_family), [])
         resolved_member_count = 0
         unresolved_member_count = 0
@@ -149,7 +149,7 @@ def build_object_sections(
             "expiration_days": item.expiration_days,
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("schedule", "schedule_onetime"))),
         }
-        for item in config.one_time_schedules
+        for item in config.objects.one_time_schedules
     ] + [
         {
             "name": item.name,
@@ -160,7 +160,7 @@ def build_object_sections(
             "end": item.end,
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("schedule", "schedule_recurring"))),
         }
-        for item in config.recurring_schedules
+        for item in config.objects.recurring_schedules
     ]
 
     schedule_groups = [
@@ -170,12 +170,12 @@ def build_object_sections(
             "members": list(item.members),
             "review": _review(_messages(issue_index, vdom=item.vdom, names=(item.name,), domains=("schedule_group",))),
         }
-        for item in config.schedule_groups
+        for item in config.objects.schedule_groups
     ]
 
-    for i, (item, row) in enumerate(zip((*config.one_time_schedules, *config.recurring_schedules), schedules)):
+    for i, (item, row) in enumerate(zip((*config.objects.one_time_schedules, *config.objects.recurring_schedules), schedules)):
         row["object_id"] = fortigate_owner_id("schedules", item, i)
-    for i, (item, row) in enumerate(zip(config.schedule_groups, schedule_groups)):
+    for i, (item, row) in enumerate(zip(config.objects.schedule_groups, schedule_groups)):
         row["object_id"] = fortigate_owner_id("schedule_groups", item, i)
 
     return {
@@ -185,11 +185,11 @@ def build_object_sections(
         "service_groups": service_groups,
         "schedules": schedules,
         "schedule_groups": schedule_groups,
-        "wildcard_fqdns": _source_rows(config.wildcard_fqdns, ("name", "vdom", "wildcard_fqdn", "comment")),
+        "wildcard_fqdns": _source_rows(config.objects.wildcard_fqdns, ("name", "vdom", "wildcard_fqdn", "comment")),
         "address6_templates": _source_rows(
-            config.address_templates_ipv6,
+            config.objects.address_templates_ipv6,
             ("name", "vdom", "ip6", "subnet_segment_count", "fabric_object", "segments"),
         ),
-        "proxy_addresses": [_source_details(item) for item in config.proxy_addresses],
-        "multicast_addresses": [_source_details(item) for item in config.multicast_addresses],
+        "proxy_addresses": [_source_details(item) for item in config.objects.proxy_addresses],
+        "multicast_addresses": [_source_details(item) for item in config.objects.multicast_addresses],
     }

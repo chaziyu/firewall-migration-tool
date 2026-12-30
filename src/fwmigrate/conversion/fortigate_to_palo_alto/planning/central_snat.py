@@ -3,6 +3,7 @@
 The source rule table is independent of firewall policy NAT flags. Only
 explicit mode evidence, IPv4 interface PAT and no-translation are supported.
 """
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from dataclasses import replace
 from ipaddress import IPv4Interface
 from collections import Counter
@@ -59,7 +60,7 @@ def plan_central_snat(source, options, inventory, scopes, explicit_all):
     planned_interfaces = plan_interfaces(source, options)
     vdoms_by_target = Counter(m.vsys for m in options.vdoms.values() if m.vsys)
     for vdom in sorted(scopes):
-        rows = [r for r in getattr(source, 'central_snat_rules', ()) if (r.vdom or "root") == vdom]
+        rows = [r for r in source.nat.central_snat_rules if (r.vdom or "root") == vdom]
         mode = explicit_central_mode(inventory, vdom)
         vsys = getattr(options.vdoms.get(vdom), "vsys", None)
         context = []
@@ -70,13 +71,13 @@ def plan_central_snat(source, options, inventory, scopes, explicit_all):
         if not vsys or vdoms_by_target[vsys] != 1:
             context.append("Central SNAT requires distinct mapped target VSYS ownership.")
         if any((r.vdom or "root") == vdom for family in ("vips", "vip_groups")
-               for r in getattr(source, family, ())):
+               for r in collection_at(source, (COLLECTION_DOMAINS[family], family))):
             context.append("Central DNAT/VIP and combined translation require joint lookup verification.")
         # For this first subset, direct L3 interfaces must each map to their own
         # target zone, with no explicit FortiGate zone membership or collapse.
-        if any((r.vdom or "root") == vdom for r in getattr(source, "security_policies", ())):
+        if any((r.vdom or "root") == vdom for r in source.firewall.security_policies):
             context.append("Alternative security policy rulebase requires manual traffic proof.")
-        if any((r.vdom or "root") == vdom for r in getattr(source, "zones", ())):
+        if any((r.vdom or "root") == vdom for r in source.network.zones):
             context.append("Central SNAT with source zone membership requires interface-domain equivalence.")
         mappings = options.interfaces.get(vdom, {})
         zone_counts = Counter(m.target_zone for m in mappings.values() if m.target_zone)

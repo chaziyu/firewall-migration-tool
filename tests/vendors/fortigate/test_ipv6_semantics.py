@@ -20,7 +20,7 @@ def test_static6_keeps_its_native_source_fields():
 end
 """
     extracted = extract_fortigate_config(parse_fortigate_config(source))
-    route = extracted.config.static_routes[0]
+    route = extracted.config.routing.static_routes[0]
 
     assert route.address_family == "ipv6"
     assert route.dst == "2001:db8:1::/64"
@@ -43,11 +43,15 @@ def test_ippool6_has_independent_namespace_and_policy_reference():
     )
 
     config = FortiGateConfig(
-        ip_pools=[FGIPPool(name="shared"), FGIPv6Pool(name="shared", startip="2001:db8::1", nat46="enable")],
-        firewall_policies=[FGFirewallPolicy(policy_id=1, poolname6=["shared", "missing-v6"])],
+        nat={
+            "ip_pools": [FGIPPool(name="shared"), FGIPv6Pool(name="shared", startip="2001:db8::1", nat46="enable")],
+        },
+        firewall={
+            "firewall_policies": [FGFirewallPolicy(policy_id=1, poolname6=["shared", "missing-v6"])],
+        },
     )
     index = build_reference_index(config)
-    assert index.get(ReferenceKind.IP_POOL, vdom="root", name="shared") is config.ip_pools[0]
+    assert index.get(ReferenceKind.IP_POOL, vdom="root", name="shared") is config.nat.ip_pools[0]
     assert index.get(ReferenceKind.IP_POOL6, vdom="root", name="shared") is ipv6_ip_pools(config)[0]
     assert [(item.source_field, item.reference, item.expected_kinds) for item in collect_broken_references(config)] == [
         ("poolname6", "missing-v6", (ReferenceKind.IP_POOL6,))
@@ -83,13 +87,15 @@ def test_vip6_and_vipgrp6_keep_separate_namespaces():
     )
 
     config = FortiGateConfig(
-        vips=[FGVIP(name="same"), FGIPv6VIP(name="same")],
-        vip_groups=[FGVIPGroup(name="group"), FGIPv6VIPGroup(name="group", members=["same", "missing-v6"])],
+        nat={
+            "vips": [FGVIP(name="same"), FGIPv6VIP(name="same")],
+            "vip_groups": [FGVIPGroup(name="group"), FGIPv6VIPGroup(name="group", members=["same", "missing-v6"])],
+        },
     )
     index = build_reference_index(config)
-    assert index.get(ReferenceKind.VIP, vdom="root", name="same") is config.vips[0]
+    assert index.get(ReferenceKind.VIP, vdom="root", name="same") is config.nat.vips[0]
     assert index.get(ReferenceKind.VIP6, vdom="root", name="same") is ipv6_vips(config)[0]
-    assert not index.duplicates
+    assert not tuple(index.iter_duplicates())
     assert [(item.source_field, item.reference) for item in collect_broken_references(config)] == [
         ("members", "missing-v6")
     ]

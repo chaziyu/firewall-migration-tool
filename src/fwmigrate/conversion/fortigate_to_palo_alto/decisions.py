@@ -104,8 +104,8 @@ def build_decision_set(config, derived, requirements, *, mappings=None) -> PANMi
     source_interfaces = {}
     if requirements.get("interfaces"):
         source_interfaces = {(item.vdom or "root", item.name): item
-                             for item in getattr(config, "interfaces", ()) if item.name}
-        for zone in getattr(config, "zones", ()):
+                             for item in config.network.interfaces if item.name}
+        for zone in config.network.zones:
             if zone.name:
                 for member in zone.members or ():
                     memberships_by_interface.setdefault((zone.vdom or "root", member), set()).add(zone.name)
@@ -239,7 +239,7 @@ def build_decision_set(config, derived, requirements, *, mappings=None) -> PANMi
     # A separate zone per standalone interface avoids merging security domains.
     occupied = {(d.source_vdom, d.value) for d in by_key.values()
                 if d.target_field == "target_zone" and d.value}
-    occupied.update((z.vdom or "root", z.name) for z in getattr(config, "zones", ()))
+    occupied.update((z.vdom or "root", z.name) for z in config.network.zones)
     standalone = {}
     for d in decisions:
         if d.source_kind != "interface" or d.target_field != "target_zone" or d.key in mappings:

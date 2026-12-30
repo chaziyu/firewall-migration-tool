@@ -1,4 +1,4 @@
-"""Family-specific source objects share collections without losing their identities."""
+﻿"""Family-specific source objects share collections without losing their identities."""
 
 import json
 
@@ -11,6 +11,7 @@ from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_i
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS
 from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP
 from fwmigrate.vendors.fortigate.model.nat.vip_ipv6 import FGIPv6VIP
 from fwmigrate.vendors.fortigate.model.network.dhcp import FGDHCPServer
@@ -85,13 +86,13 @@ end
 
 def test_family_collections_preserve_types_evidence_and_round_trip():
     config = extract_fortigate_config(parse_fortigate_config(SOURCE)).config
-    v4, v6 = config.vips
+    v4, v6 = config.nat.vips
     assert isinstance(v4, FGVIP) and isinstance(v6, FGIPv6VIP)
     assert v4.mappedip == ["10.0.0.1", "10.0.0.2"]
     assert v4.realservers[0].ip == "10.0.0.3"
     assert v6.mappedip == "2001:db8:1::1"
     assert v6.raw_extra["vendor-setting"] == "retained"
-    dhcp4, dhcp6 = config.dhcp_servers
+    dhcp4, dhcp6 = config.network.dhcp_servers
     assert isinstance(dhcp4, FGDHCPServer) and isinstance(dhcp6, FGDHCPv6Server)
     assert dhcp4.exclude_ranges[0].end_ip == "10.0.0.3"
     assert dhcp4.reserved_addresses[0].ip == "10.0.0.4"
@@ -99,39 +100,42 @@ def test_family_collections_preserve_types_evidence_and_round_trip():
     assert dhcp6.options[0].code == 23
     restored = FortiGateConfig.model_validate_json(config.model_dump_json())
     assert restored.model_dump() == config.model_dump()
-    assert isinstance(restored.vips[1], FGIPv6VIP)
-    assert isinstance(restored.dhcp_servers[1], FGDHCPv6Server)
+    assert isinstance(restored.nat.vips[1], FGIPv6VIP)
+    assert isinstance(restored.network.dhcp_servers[1], FGDHCPv6Server)
     assert ipv4_vips(config) == (v4,) and ipv6_vips(config) == (v6,)
 
 
 @pytest.mark.parametrize("field", ["vips", "vip_groups", "ip_pools", "dhcp_servers"])
 def test_mapping_requires_family_discriminator(field):
     with pytest.raises(ValidationError):
-        FortiGateConfig.model_validate({field: [{"name": "missing-family"}]})
+        FortiGateConfig.model_validate({COLLECTION_DOMAINS[field]: {field: [{"name": "missing-family"}]}})
     with pytest.raises(ValidationError):
-        FortiGateConfig.model_validate({field: [{"address_family": "unknown"}]})
+        FortiGateConfig.model_validate({COLLECTION_DOMAINS[field]: {field: [{"address_family": "unknown"}]}})
 
 
 @pytest.mark.parametrize("field", ["vips_ipv6", "vip_groups_ipv6", "ip_pools_ipv6", "dhcp_servers_ipv6"])
-def test_unversioned_split_model_payload_is_rejected(field):
-    with pytest.raises(ValidationError, match="canonical family collections"):
-        FortiGateConfig.model_validate({field: []})
+def test_unversioned_split_model_payload_is_not_a_runtime_input(field):
+    config = FortiGateConfig.model_validate({field: [{"name": "obsolete"}]})
+    assert field not in config.model_dump()
+    assert not any(getattr(getattr(config, domain), field_name) for domain, field_name in (
+        ("nat", "vips"), ("nat", "vip_groups"), ("nat", "ip_pools"), ("network", "dhcp_servers"),
+    ))
 
 
 def test_reference_visibility_keeps_family_and_scope_separate():
     global_scope = FGSourceScope(kind="global")
     unknown_scope = FGSourceScope(kind="unknown")
-    config = FortiGateConfig(vips=[
+    config = FortiGateConfig(nat={"vips": [
         FGVIP(name="same", vdom="root"),
         FGIPv6VIP(name="same", vdom="root"),
         FGIPv6VIP(name="same", vdom="branch"),
         FGVIP(name="global-only", source_scope=global_scope),
         FGIPv6VIP(name="unknown", source_scope=unknown_scope),
-    ])
+    ]})
     index = build_reference_index(config)
-    assert index.get(ReferenceKind.VIP, vdom="root", name="same") is config.vips[0]
-    assert index.get(ReferenceKind.VIP6, vdom="root", name="same") is config.vips[1]
-    assert index.get(ReferenceKind.VIP6, vdom="branch", name="same") is config.vips[2]
+    assert index.get(ReferenceKind.VIP, vdom="root", name="same") is config.nat.vips[0]
+    assert index.get(ReferenceKind.VIP6, vdom="root", name="same") is config.nat.vips[1]
+    assert index.get(ReferenceKind.VIP6, vdom="branch", name="same") is config.nat.vips[2]
     assert index.get(ReferenceKind.VIP, vdom="branch", name="same") is None
     assert index.get(ReferenceKind.VIP, vdom="root", name="global-only") is None
     assert index.get(ReferenceKind.VIP6, vdom="root", name="unknown") is None
@@ -185,7 +189,7 @@ def test_structural_family_cannot_be_overridden_by_cli_evidence():
 end
 """
     config = extract_fortigate_config(parse_fortigate_config(source)).config
-    server = config.dhcp_servers[0]
+    server = config.network.dhcp_servers[0]
     assert isinstance(server, FGDHCPServer)
     assert server.address_family == "ipv4"
     assert server.raw_extra["address-family"] == "ipv6"

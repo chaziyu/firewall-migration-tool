@@ -23,11 +23,46 @@ from openpyxl import load_workbook
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class ScopedReferenceKey:
+    scope: Any
+    kind: Any
+    name: str
+
+
 def _value(value: Any) -> Any:
     if isinstance(value, enum.Enum):
         return _value(value.value)
+    if (
+        type(value).__name__ == "ReferenceIndex"
+        and type(value).__module__.endswith(".relationships.references.index")
+    ):
+        objects = {}
+        scoped_objects = {}
+        duplicate_keys = set()
+        scoped_duplicates = set()
+        for key, target in value.iter_visible_candidates():
+            scoped_key = ScopedReferenceKey(key.scope, key.kind, key.name)
+            scoped_objects.setdefault(scoped_key, target)
+            if key.scope.kind == "vdom":
+                objects.setdefault(key.kind, {}).setdefault((key.scope.vdom, key.name), target)
+                if value.has_duplicate(key.kind, scope=key.scope, name=key.name):
+                    duplicate_keys.add((key.kind, key.scope.vdom, key.name))
+            if value.has_duplicate(key.kind, scope=key.scope, name=key.name):
+                scoped_duplicates.add(scoped_key)
+        return _value({
+            "objects": objects,
+            "duplicates": list(value.iter_duplicates()),
+            "duplicate_keys": duplicate_keys,
+            "scoped_objects": scoped_objects,
+            "scoped_duplicates": scoped_duplicates,
+        })
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {field.name: _value(getattr(value, field.name)) for field in dataclasses.fields(value)}
+        return {
+            field.name: _value(getattr(value, field.name))
+            for field in dataclasses.fields(value)
+            if field.metadata.get("snapshot", True)
+        }
     if hasattr(value, "model_dump"):
         return _value(value.model_dump(mode="python"))
     if type(value).__name__ == "ASAReferenceIndex":

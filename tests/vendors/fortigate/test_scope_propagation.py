@@ -48,7 +48,7 @@ end
 
 def test_scope_propagation_and_exact_coverage():
     extracted = extract_fortigate_config(parse_fortigate_config(SOURCE))
-    port, unassigned = extracted.config.interfaces
+    port, unassigned = extracted.config.network.interfaces
     assert port.source_scope.kind == "global" and port.vdom == "red"
     assert unassigned.source_scope.kind == "global" and unassigned.vdom is None
     index = build_typed_source_identity_index(build_typed_source_inventory(extracted.config))

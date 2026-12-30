@@ -13,23 +13,25 @@ class NatSemanticsTest(unittest.TestCase):
     def _nat(self, interface: FGInterface):
         return transform_nat(
             FortiGateConfig(
-                interfaces=[interface],
-                firewall_policies=[
-                    FGFirewallPolicy(
-                        policy_id=1,
-                        nat="enable",
-                        dstintf=[interface.name],
-                    )
-                ],
+                network={"interfaces": [interface]},
+                firewall={
+                    "firewall_policies": [
+                        FGFirewallPolicy(
+                            policy_id=1,
+                            nat="enable",
+                            dstintf=[interface.name],
+                        )
+                    ],
+                },
             )
         )[0]
 
     def _policy_nat(self, policy: FGFirewallPolicy, *, interfaces=(), ip_pools=()):
         return transform_nat(
             FortiGateConfig(
-                interfaces=list(interfaces),
-                ip_pools=list(ip_pools),
-                firewall_policies=[policy],
+                network={"interfaces": list(interfaces)},
+                nat={"ip_pools": list(ip_pools)},
+                firewall={"firewall_policies": [policy]},
             )
         )[0]
 
@@ -103,8 +105,12 @@ class NatSemanticsTest(unittest.TestCase):
 
     def test_explicit_nat_and_nat64_are_derived_separately(self):
         rows = transform_nat(FortiGateConfig(
-            ip_pools=[FGIPPool(name="POOL1", type="overload", startip="198.51.100.10", endip="198.51.100.10", explicit_fields={"type"})],
-            firewall_policies=[FGFirewallPolicy(nat="enable", nat64="enable", ippool="enable", poolname=["POOL1"])],
+            nat={
+                "ip_pools": [FGIPPool(name="POOL1", type="overload", startip="198.51.100.10", endip="198.51.100.10", explicit_fields={"type"})],
+            },
+            firewall={
+                "firewall_policies": [FGFirewallPolicy(nat="enable", nat64="enable", ippool="enable", poolname=["POOL1"])],
+            },
         ))
 
         self.assertEqual(
@@ -135,7 +141,7 @@ class NatSemanticsTest(unittest.TestCase):
                 self.assertEqual(result.pool_names, (pool,) if pool else ())
 
     def test_nat46_does_not_fall_through_ordinary_nat(self):
-        rows = transform_nat(FortiGateConfig(firewall_policies=[FGFirewallPolicy(nat="enable", nat46="enable")]))
+        rows = transform_nat(FortiGateConfig(firewall={"firewall_policies": [FGFirewallPolicy(nat="enable", nat46="enable")]}))
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0].translation_type.startswith("unsupported_"))
 
@@ -179,26 +185,30 @@ class NatSemanticsTest(unittest.TestCase):
     def test_sdwan_interface_nat_index_is_vdom_scoped(self):
         rows = transform_nat(
             FortiGateConfig(
-                interfaces=[
-                    FGInterface(name="wan-a", vdom="a", ip="192.0.2.1/24"),
-                    FGInterface(name="wan-b", vdom="b", ip="198.51.100.1/24"),
-                ],
-                sdwan_settings=[
-                    FGSDWANSettings(
-                        vdom="a",
-                        zones=[FGSDWANZone(name="overlay")],
-                        members=[FGSDWANMember(interface="wan-a", zone="overlay")],
-                    ),
-                    FGSDWANSettings(
-                        vdom="b",
-                        zones=[FGSDWANZone(name="overlay")],
-                        members=[FGSDWANMember(interface="wan-b", zone="overlay")],
-                    ),
-                ],
-                firewall_policies=[
-                    FGFirewallPolicy(policy_id=1, vdom="a", nat="enable", dstintf=["overlay"]),
-                    FGFirewallPolicy(policy_id=2, vdom="b", nat="enable", dstintf=["overlay"]),
-                ],
+                network={
+                    "interfaces": [
+                        FGInterface(name="wan-a", vdom="a", ip="192.0.2.1/24"),
+                        FGInterface(name="wan-b", vdom="b", ip="198.51.100.1/24"),
+                    ],
+                    "sdwan_settings": [
+                        FGSDWANSettings(
+                            vdom="a",
+                            zones=[FGSDWANZone(name="overlay")],
+                            members=[FGSDWANMember(interface="wan-a", zone="overlay")],
+                        ),
+                        FGSDWANSettings(
+                            vdom="b",
+                            zones=[FGSDWANZone(name="overlay")],
+                            members=[FGSDWANMember(interface="wan-b", zone="overlay")],
+                        ),
+                    ],
+                },
+                firewall={
+                    "firewall_policies": [
+                        FGFirewallPolicy(policy_id=1, vdom="a", nat="enable", dstintf=["overlay"]),
+                        FGFirewallPolicy(policy_id=2, vdom="b", nat="enable", dstintf=["overlay"]),
+                    ],
+                },
             )
         )
 
@@ -217,7 +227,7 @@ if __name__ == "__main__":
 class Phase2SemanticTest(unittest.TestCase):
 
     def _policy_nat(self, policy, *, interfaces=(), ip_pools=()):
-        return transform_nat(FortiGateConfig(interfaces=list(interfaces), ip_pools=list(ip_pools), firewall_policies=[policy]))[0]
+        return transform_nat(FortiGateConfig(network={"interfaces": list(interfaces)}, nat={"ip_pools": list(ip_pools)}, firewall={"firewall_policies": [policy]}))[0]
 
 
 
@@ -228,17 +238,21 @@ class Phase2SemanticTest(unittest.TestCase):
 
     def test_ambiguous_interface_nat_has_no_address(self):
         config = FortiGateConfig(
-            interfaces=[
-                FGInterface(name="port1", ip="192.0.2.1/24"),
-                FGInterface(name="port2", ip="192.0.2.2/24"),
-            ],
-            firewall_policies=[
-                FGFirewallPolicy(
-                    policy_id=1,
-                    nat="enable",
-                    dstintf=["port1", "port2"],
-                )
-            ],
+            network={
+                "interfaces": [
+                    FGInterface(name="port1", ip="192.0.2.1/24"),
+                    FGInterface(name="port2", ip="192.0.2.2/24"),
+                ],
+            },
+            firewall={
+                "firewall_policies": [
+                    FGFirewallPolicy(
+                        policy_id=1,
+                        nat="enable",
+                        dstintf=["port1", "port2"],
+                    )
+                ],
+            },
         )
 
         result = transform_nat(config)[0]
@@ -263,7 +277,7 @@ config firewall policy
     next
 end
 ''')
-        policy = analysis.extracted.config.firewall_policies[0]
+        policy = analysis.extracted.config.firewall.firewall_policies[0]
 
         self.assertIsNone(policy.nat)
         self.assertEqual(policy.nat64, "enable")
@@ -324,7 +338,7 @@ config firewall policy
     next
 end
 ''')
-        pool = analysis.extracted.config.ip_pools[0]
+        pool = analysis.extracted.config.nat.ip_pools[0]
         self.assertEqual(pool.type, "overload")
         self.assertIn("type", pool.explicit_fields)
         row = analysis.derived.nat[0]
@@ -383,19 +397,19 @@ end
 def test_central_nat_preserves_scope_order_edits_absence_and_unknown_evidence():
     analysis = FortiGateSourceReporter().analyze_source(SOURCE)
     config = analysis.extracted.config
-    assert [row.policy_id for row in config.central_snat_rules] == [20, 3, 0, 0]
-    rule = config.central_snat_rules[0]
+    assert [row.policy_id for row in config.nat.central_snat_rules] == [20, 3, 0, 0]
+    rule = config.nat.central_snat_rules[0]
     assert rule.vdom == "blue" and rule.srcintf == ["lan", "dmz"]
     assert rule.orig_port == "1000-2000" and rule.nat_port is None
     assert "nat_port" not in rule.explicit_fields
     assert rule.port_preserve == "disable" and rule.raw_extra["future-option"] == "retained"
-    assert config.central_snat_rules[1].srcintf is None
+    assert config.nat.central_snat_rules[1].srcintf is None
     assert analysis.derived.central_nat[0].translation_type == "ip_pool"
     assert analysis.derived.central_nat[1].translation_type == "no_nat"
     assert analysis.derived.central_nat[2].issues
     assert any(row.source_kind == "central_snat" and row.reference == "missing-pool"
                for row in analysis.derived.broken_references)
-    assert config.firewall_policies[0].fixedport == "enable"
+    assert config.firewall.firewall_policies[0].fixedport == "enable"
     assert analysis.derived.nat[0].fixedport == "enable"
     assert analysis.derived.nat[0].port_preserve == "enable"
     assert sum(row.source_path == "firewall central-snat-map"
@@ -406,24 +420,28 @@ def test_central_nat_preserves_scope_order_edits_absence_and_unknown_evidence():
 
 def test_interface_snat_report_candidates_do_not_change_deterministic_translation():
     config = FortiGateConfig(
-        interfaces=[
-            FGInterface(name="wan-static", ip="192.0.2.2/24"),
-            FGInterface(name="wan-pppoe", mode="pppoe"),
-            FGInterface(name="wan-dhcp", mode="dhcp"),
-            FGInterface(name="lan-no-ip"),
-        ],
-        sdwan_settings=[FGSDWANSettings(
-            zones=[FGSDWANZone(name="virtual-wan-link")],
-            members=[
-                FGSDWANMember(seq_num=1, interface="wan-static"),
-                FGSDWANMember(seq_num=2, interface="wan-pppoe"),
+        network={
+            "interfaces": [
+                FGInterface(name="wan-static", ip="192.0.2.2/24"),
+                FGInterface(name="wan-pppoe", mode="pppoe"),
+                FGInterface(name="wan-dhcp", mode="dhcp"),
+                FGInterface(name="lan-no-ip"),
             ],
-        )],
-        firewall_policies=[
-            FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["virtual-wan-link"]),
-            FGFirewallPolicy(policy_id=2, nat="enable", dstintf=["wan-dhcp", "lan-no-ip"]),
-            FGFirewallPolicy(policy_id=3, nat="enable", dstintf=["missing"]),
-        ],
+            "sdwan_settings": [FGSDWANSettings(
+                zones=[FGSDWANZone(name="virtual-wan-link")],
+                members=[
+                    FGSDWANMember(seq_num=1, interface="wan-static"),
+                    FGSDWANMember(seq_num=2, interface="wan-pppoe"),
+                ],
+            )],
+        },
+        firewall={
+            "firewall_policies": [
+                FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["virtual-wan-link"]),
+                FGFirewallPolicy(policy_id=2, nat="enable", dstintf=["wan-dhcp", "lan-no-ip"]),
+                FGFirewallPolicy(policy_id=3, nat="enable", dstintf=["missing"]),
+            ],
+        },
     )
     before = config.model_dump()
     first, second, third = transform_nat(config)
@@ -438,12 +456,18 @@ def test_snat_inactive_mode_and_invalid_addresses():
     from fwmigrate.vendors.fortigate.model.system.settings import FGSystemSettings
 
     config = FortiGateConfig(
-        system_settings=[FGSystemSettings(vdom="root", central_nat="enable", ngfw_mode="profile-based")],
-        interfaces=[FGInterface(name="wan", ip="0.0.0.0/0"), FGInterface(name="v6", ip="2001:db8::1/64")],
-        firewall_policies=[
-            FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["wan"], ippool="disable", poolname=["retained"]),
-            FGFirewallPolicy(policy_id=2, nat="enable", dstintf=["v6"]),
-        ],
+        system={
+            "system_settings": [FGSystemSettings(vdom="root", central_nat="enable", ngfw_mode="profile-based")],
+        },
+        network={
+            "interfaces": [FGInterface(name="wan", ip="0.0.0.0/0"), FGInterface(name="v6", ip="2001:db8::1/64")],
+        },
+        firewall={
+            "firewall_policies": [
+                FGFirewallPolicy(policy_id=1, nat="enable", dstintf=["wan"], ippool="disable", poolname=["retained"]),
+                FGFirewallPolicy(policy_id=2, nat="enable", dstintf=["v6"]),
+            ],
+        },
     )
     before = config.model_dump()
     first, second = transform_nat(config)
@@ -460,10 +484,14 @@ def test_vip_consumer_report_is_scoped_and_group_aware():
     from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
 
     config = FortiGateConfig(
-        vips=[FGVIP(name="pub", vdom="root"), FGVIP(name="pub", vdom="other")],
-        vip_groups=[FGVIPGroup(name="group", members=["pub", "group"], vdom="root")],
-        firewall_policies=[FGFirewallPolicy(policy_id=9, dstaddr=["group"], vdom="root"),
-                  FGFirewallPolicy(policy_id=2, dstaddr=["pub"], vdom="other")],
+        nat={
+            "vips": [FGVIP(name="pub", vdom="root"), FGVIP(name="pub", vdom="other")],
+            "vip_groups": [FGVIPGroup(name="group", members=["pub", "group"], vdom="root")],
+        },
+        firewall={
+            "firewall_policies": [FGFirewallPolicy(policy_id=9, dstaddr=["group"], vdom="root"),
+                      FGFirewallPolicy(policy_id=2, dstaddr=["pub"], vdom="other")],
+        },
     )
     assert vip_policy_references(config, build_reference_index(config)) == {
         ("root", "ipv4", "pub"): (9,), ("other", "ipv4", "pub"): (2,),
@@ -476,7 +504,7 @@ def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
     from fwmigrate.vendors.fortigate.transform.effective_values import derive_effective_values
     from fwmigrate.vendors.fortigate.transform.nat import nat_modes
 
-    config = FortiGateConfig(system_settings=[
+    config = FortiGateConfig(system={"system_settings": [
         FGSystemSettings(vdom="root"),
         FGSystemSettings(vdom="central", central_nat="enable"),
         FGSystemSettings(vdom="policy-based", ngfw_mode="policy-based", central_nat="disable"),
@@ -485,7 +513,8 @@ def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
         FGSystemSettings(vdom="ambiguous"),
         FGSystemSettings(vdom="ambiguous"),
         FGSystemSettings(vdom="invalid", ngfw_mode="unknown"),
-    ], firewall_policies=[FGFirewallPolicy(vdom="absent", policy_id=1, nat="enable")])
+    ]},
+        firewall={"firewall_policies": [FGFirewallPolicy(vdom="absent", policy_id=1, nat="enable")]})
     original = config.model_dump()
     explicit = {"central": "Central NAT", "policy-based": "Central NAT", "explicit": "Policy NAT"}
     assert nat_modes(config) == explicit
@@ -497,3 +526,31 @@ def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
         values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version))
         assert nat_modes(config, values) == explicit
     assert config.model_dump() == original
+
+
+def test_nat_reuses_one_sdwan_index_per_settings(monkeypatch):
+    import importlib
+    from fwmigrate.vendors.fortigate.relationships.topology.context import build_topology_context
+
+    nat_module = importlib.import_module("fwmigrate.vendors.fortigate.transform.nat")
+    sdwan = FGSDWANSettings(
+        vdom="root",
+        zones=[FGSDWANZone(name="wan-zone")],
+        members=[FGSDWANMember(seq_num=i, interface=f"wan{i}", zone="wan-zone") for i in range(1, 17)],
+    )
+    config = FortiGateConfig(network={"sdwan_settings": [sdwan]})
+    topology_context = build_topology_context(config)
+    original = nat_module.build_sdwan_settings_index
+    calls = []
+
+    def count_index_build(settings):
+        calls.append(settings)
+        return original(settings)
+
+    monkeypatch.setattr(nat_module, "build_sdwan_settings_index", count_index_build)
+    nat_module.transform_nat(config)
+    assert calls == [sdwan]
+
+    calls.clear()
+    nat_module.transform_nat(config, topology_context=topology_context)
+    assert calls == []

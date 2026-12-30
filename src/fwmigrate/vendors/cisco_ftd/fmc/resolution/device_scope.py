@@ -23,6 +23,26 @@ def _extract_member_ids(container: dict[str, Any]) -> set[str]:
     return ids
 
 
+def _record_scope_values(record: Any) -> tuple[str | None, str | None]:
+    """Read device and domain ownership from typed provenance when present."""
+    scope = getattr(record, "source_scope", None)
+    if scope is not None:
+        device_id = getattr(scope, "device_id", None)
+        domain_id = getattr(scope, "domain_id", None)
+        return (
+            str(device_id) if device_id else None,
+            str(domain_id) if domain_id else None,
+        )
+    attrs = getattr(record, "source_attributes", None)
+    attrs = attrs if isinstance(attrs, dict) else {}
+    device_id = getattr(record, "device_id", None) or attrs.get("device_id")
+    domain_id = getattr(record, "domain_id", None) or attrs.get("domain_id")
+    return (
+        str(device_id) if device_id else None,
+        str(domain_id) if domain_id else None,
+    )
+
+
 @dataclass(frozen=True)
 class EffectiveDeviceView:
     """Effective configuration applicability for a single FTD device UUID."""
@@ -117,13 +137,13 @@ def resolve_device_scopes(config: CiscoFTDConfig) -> DeviceScopeResolution:
         config.ecmp_zones,
     ):
         for item in collection:
-            dev_id = getattr(item, "device_id", None) or (item.source_attributes or {}).get("device_id")
+            dev_id, record_domain_id = _record_scope_values(item)
             if dev_id and str(dev_id) not in device_index:
                 device_index[str(dev_id)] = {
                     "device_id": str(dev_id),
                     "device_name": (item.source_attributes or {}).get("device_name"),
                     "model": None,
-                    "domain_id": item.domain_id or domain_id,
+                    "domain_id": record_domain_id or domain_id,
                 }
 
     logical_members: dict[str, set[str]] = {}
@@ -226,19 +246,19 @@ def resolve_device_scopes(config: CiscoFTDConfig) -> DeviceScopeResolution:
         if_ids = tuple(
             item.source_id or item.name or ""
             for item in config.source_interfaces
-            if (getattr(item, "device_id", None) or (item.source_attributes or {}).get("device_id")) == dev_id
+            if _record_scope_values(item)[0] == dev_id
             and (item.source_id or item.name)
         )
         route_ids = tuple(
             item.source_id or item.name or ""
             for item in config.routes
-            if (getattr(item, "device_id", None) or (item.source_attributes or {}).get("device_id")) == dev_id
+            if _record_scope_values(item)[0] == dev_id
             and (item.source_id or item.name)
         )
         vr_ids = tuple(
             item.source_id or item.name or ""
             for item in config.virtual_routers
-            if (getattr(item, "device_id", None) or (item.source_attributes or {}).get("device_id")) == dev_id
+            if _record_scope_values(item)[0] == dev_id
             and (item.source_id or item.name)
         )
 

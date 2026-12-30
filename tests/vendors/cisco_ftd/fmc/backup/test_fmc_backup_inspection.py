@@ -405,7 +405,7 @@ def test_deferred_native_settings_and_associations_keep_provenance():
 def test_scoped_override_reader_keeps_unverified_binary_ids_and_excludes_content():
     import sqlite3
     from uuid import UUID
-    from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import inspection_overrides
+    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import inspection_overrides
     from fwmigrate.vendors.cisco_ftd.fmc.backup.inspection import add_inspection_overrides
 
     config = map_deployment([("policies", A, "Snort3IntrusionPolicy", {"name": "ips", "mode": 0})], "1", "2")

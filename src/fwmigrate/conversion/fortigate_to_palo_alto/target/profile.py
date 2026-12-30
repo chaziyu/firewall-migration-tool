@@ -157,7 +157,7 @@ def valid_target_identity(value):
 
 def policy_identity_groups(source):
     groups = {}
-    for policy in getattr(source, 'firewall_policies', ()):
+    for policy in source.firewall.firewall_policies:
         vdom = policy.vdom or 'root'
         for kind, identities in (('user', policy.users), ('group', policy.groups)):
             for name in identities or ():
@@ -170,7 +170,7 @@ def policy_identity_groups(source):
 
 def management_profile_groups(source):
     groups = {}
-    for item in getattr(source, 'interfaces', ()):
+    for item in source.network.interfaces:
         if not item.allowaccess:
             continue
         vdom = item.vdom or 'root'
@@ -183,13 +183,13 @@ def management_profile_groups(source):
 
 
 def interface_consumers(source):
-    consumers = {(item.vdom or 'root', item.interface) for item in source.interfaces if item.interface}
-    consumers.update((item.vdom or 'root', name) for item in source.interfaces for name in item.members or ())
-    consumers.update((item.vdom or 'root', name) for item in source.zones for name in item.members or ())
-    consumers.update((item.vdom or 'root', name) for item in source.firewall_policies for name in (*(item.srcintf or ()), *(item.dstintf or ())))
-    consumers.update((item.vdom or 'root', name) for item in getattr(source, 'central_snat_rules', ()) for name in (*(item.srcintf or ()), *(item.dstintf or ())))
-    consumers.update((item.vdom or 'root', item.device) for item in source.static_routes)
-    consumers.update((item.vdom or 'root', item.interface) for item in (*ipv4_dhcp_servers(source), *source.ipsec_phase1))
+    consumers = {(item.vdom or 'root', item.interface) for item in source.network.interfaces if item.interface}
+    consumers.update((item.vdom or 'root', name) for item in source.network.interfaces for name in item.members or ())
+    consumers.update((item.vdom or 'root', name) for item in source.network.zones for name in item.members or ())
+    consumers.update((item.vdom or 'root', name) for item in source.firewall.firewall_policies for name in (*(item.srcintf or ()), *(item.dstintf or ())))
+    consumers.update((item.vdom or 'root', name) for item in source.nat.central_snat_rules for name in (*(item.srcintf or ()), *(item.dstintf or ())))
+    consumers.update((item.vdom or 'root', item.device) for item in source.routing.static_routes)
+    consumers.update((item.vdom or 'root', item.interface) for item in (*ipv4_dhcp_servers(source), *source.vpn.ipsec_phase1))
     consumers.update((item.vdom or 'root', item.extintf) for item in ipv4_vips(source))
     return consumers
 
@@ -197,6 +197,6 @@ def interface_consumers(source):
 def interface_scope_suggestions(source):
     consumers = interface_consumers(source)
     return [{'identity': f'{item.vdom or "root"}/{item.name}', 'reason': 'No explicit addressing, management access or source consumers; review before excluding.'}
-            for item in source.interfaces if (item.type or '').lower() in {'physical', 'ethernet'}
+            for item in source.network.interfaces if (item.type or '').lower() in {'physical', 'ethernet'}
             and not item.ip and not item.secondary_ips and not item.allowaccess and item.mode in {None, 'static'}
             and not (set(item.raw_extra) - {'snmp-index'}) and (item.vdom or 'root', item.name) not in consumers]

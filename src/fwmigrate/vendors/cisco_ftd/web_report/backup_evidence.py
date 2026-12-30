@@ -353,9 +353,8 @@ def _backup_detail_rows(config, section, derived=None):
             or config.source_metadata.get("lina_vpn_evidence", [])
         )
     if section == "archived_ha_evidence":
-        return config.source_metadata.get("archived_device_evidence", {}).get(
-            "ha_records", []
-        )
+        evidence = config.archived_device_evidence
+        return [row.model_dump(mode="python", exclude_unset=True) for row in evidence.ha_records] if evidence else []
     if section == "archived_interface_evidence":
         return [
             *config.source_metadata.get("lina_interface_reconciliation", []),

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import unittest
@@ -10,6 +10,7 @@ from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.routing.static_route import FGStaticRoute
 from fwmigrate.vendors.fortigate.model.objects.service import FGService
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
@@ -101,7 +102,7 @@ end
     serialized = json.dumps(report)
     assert "never-export-this-secret" not in serialized
     assert "raw_extra" not in serialized
-    config = FortiGateConfig(firewall_policies=[FGFirewallPolicy(policy_id=0, srcaddr=[], service=[])])
+    config = FortiGateConfig(firewall={"firewall_policies": [FGFirewallPolicy(policy_id=0, srcaddr=[], service=[])]})
     derived = build_derived_views(config)
     empty = build_web_report(config, derived, validate_config(config, derived=derived), top_level_sections=1)
     assert empty["sections"]["policies"][0]["source_addresses"] == []
@@ -118,14 +119,24 @@ def test_report_exposes_nested_typed_families_and_redacts_nested_evidence():
     from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import FGSSLVPNSettings, FGSSLVPNAuthenticationRule
 
     config = FortiGateConfig(
-        user_groups=[FGUserGroup(name="staff", vdom="branch", matches=[FGUserGroupMatch(id=1, group_name="remote")])],
-        admin_profiles=[FGAdminProfile(name="operator", cli_vdom="branch", scope="vdom",
-            system_permission=FGAdminSystemPermission(raw_extra={"password": "NESTED_SECRET", "safe": "retained"}))],
-        ips_sensors=[FGIPSSensor(name="sensor", entries=[FGIPSSensorEntry(id=2, action="block")])],
-        sdwan_settings=[FGSDWANSettings(vdom="branch", members=[FGSDWANMember(seq_num=1, cost=0)])],
-        vips=[FGVIP(name="vip", realservers=[FGVIPRealServer(id=1, ip="192.0.2.10")])],
-        dhcp_servers=[FGDHCPServer(id=1, ip_ranges=[FGDHCPIPRange(id=1, start_ip="192.0.2.20", end_ip="192.0.2.30")])],
-        ssl_vpn_settings=[FGSSLVPNSettings(authentication_rules=[FGSSLVPNAuthenticationRule(id=1, groups=["staff"])])],
+        identity={
+            "user_groups": [FGUserGroup(name="staff", vdom="branch", matches=[FGUserGroupMatch(id=1, group_name="remote")])],
+        },
+        system={
+            "admin_profiles": [FGAdminProfile(name="operator", cli_vdom="branch", scope="vdom",
+                system_permission=FGAdminSystemPermission(raw_extra={"password": "NESTED_SECRET", "safe": "retained"}))],
+        },
+        security={
+            "ips_sensors": [FGIPSSensor(name="sensor", entries=[FGIPSSensorEntry(id=2, action="block")])],
+        },
+        network={
+            "sdwan_settings": [FGSDWANSettings(vdom="branch", members=[FGSDWANMember(seq_num=1, cost=0)])],
+            "dhcp_servers": [FGDHCPServer(id=1, ip_ranges=[FGDHCPIPRange(id=1, start_ip="192.0.2.20", end_ip="192.0.2.30")])],
+        },
+        nat={"vips": [FGVIP(name="vip", realservers=[FGVIPRealServer(id=1, ip="192.0.2.10")])]},
+        vpn={
+            "ssl_vpn_settings": [FGSSLVPNSettings(authentication_rules=[FGSSLVPNAuthenticationRule(id=1, groups=["staff"])])],
+        },
     )
     derived = build_derived_views(config)
     before = deepcopy(config.model_dump())
@@ -214,53 +225,61 @@ class WebReportTest(unittest.TestCase):
     def setUp(self) -> None:
         self.secret = "do-not-serialize-this-psk"
         self.config = FortiGateConfig(
-            interfaces=[
-                FGInterface(
-                    name="agg1",
-                    type="aggregate",
-                    members=["port1"],
-                ),
-                FGInterface(
-                    name="port1",
-                    ip="192.0.2.1 255.255.255.0",
-                    raw_extra={"psksecret": self.secret},
-                )
-            ],
-            addresses=[FGAddress(name="server", subnet="10.0.0.0 255.255.255.0")],
-            address_groups=[FGAddressGroup(name="broken", members=["missing"])],
-            services=[FGService(name="WEB", tcp_portrange="80 443")],
-            firewall_policies=[
-                FGFirewallPolicy(
-                    policy_id=1,
-                    name="A" * 34,
-                    srcintf=["port1"],
-                    dstintf=["port1"],
-                    srcaddr=["all"],
-                    dstaddr=["server"],
-                    service=["WEB"],
-                    schedule="always",
-                    action="accept",
-                    nat="enable",
-                )
-            ],
-            static_routes=[FGStaticRoute(seq_num=1, dst="0.0.0.0 0.0.0.0")],
-            ipsec_phase1=[
-                FGIPsecPhase1(
-                    name="tunnel",
-                    interface="port1",
-                    remote_gw="198.51.100.1",
-                    ike_version="2",
-                )
-            ],
-            ipsec_phase2=[
-                FGIPsecPhase2(
-                    name="selectors",
-                    phase1name="tunnel",
-                    src_subnet="192.0.2.0 255.255.255.0",
-                    dst_addr_type="name",
-                    dst_name="server",
-                )
-            ],
+            network={
+                "interfaces": [
+                    FGInterface(
+                        name="agg1",
+                        type="aggregate",
+                        members=["port1"],
+                    ),
+                    FGInterface(
+                        name="port1",
+                        ip="192.0.2.1 255.255.255.0",
+                        raw_extra={"psksecret": self.secret},
+                    )
+                ],
+            },
+            objects={
+                "addresses": [FGAddress(name="server", subnet="10.0.0.0 255.255.255.0")],
+                "address_groups": [FGAddressGroup(name="broken", members=["missing"])],
+                "services": [FGService(name="WEB", tcp_portrange="80 443")],
+            },
+            firewall={
+                "firewall_policies": [
+                    FGFirewallPolicy(
+                        policy_id=1,
+                        name="A" * 34,
+                        srcintf=["port1"],
+                        dstintf=["port1"],
+                        srcaddr=["all"],
+                        dstaddr=["server"],
+                        service=["WEB"],
+                        schedule="always",
+                        action="accept",
+                        nat="enable",
+                    )
+                ],
+            },
+            routing={"static_routes": [FGStaticRoute(seq_num=1, dst="0.0.0.0 0.0.0.0")]},
+            vpn={
+                "ipsec_phase1": [
+                    FGIPsecPhase1(
+                        name="tunnel",
+                        interface="port1",
+                        remote_gw="198.51.100.1",
+                        ike_version="2",
+                    )
+                ],
+                "ipsec_phase2": [
+                    FGIPsecPhase2(
+                        name="selectors",
+                        phase1name="tunnel",
+                        src_subnet="192.0.2.0 255.255.255.0",
+                        dst_addr_type="name",
+                        dst_name="server",
+                    )
+                ],
+            },
         )
         self.derived = build_derived_views(self.config)
         self.validation = validate_config(self.config, derived=self.derived)
@@ -318,7 +337,7 @@ class WebReportTest(unittest.TestCase):
         self.assertEqual("10.0.0.0-10.0.0.255", phase2["destination_range"])
 
     def test_policy_report_keeps_ipv4_and_ipv6_addresses_separate(self):
-        self.config.firewall_policies.extend(
+        self.config.firewall.firewall_policies.extend(
             [
                 FGFirewallPolicy(
                     policy_id=2,
@@ -350,8 +369,8 @@ class WebReportTest(unittest.TestCase):
         self.assertEqual(["DST-V6"], by_id[2]["destination_addresses_ipv6"])
         self.assertEqual("enable", by_id[2]["source_address_negate_ipv6"])
         self.assertEqual("disable", by_id[2]["destination_address_negate_ipv6"])
-        self.assertIsNone(self.config.firewall_policies[-1].srcaddr)
-        self.assertIsNone(self.config.firewall_policies[-1].dstaddr)
+        self.assertIsNone(self.config.firewall.firewall_policies[-1].srcaddr)
+        self.assertIsNone(self.config.firewall.firewall_policies[-1].dstaddr)
         self.assertIsNone(by_id[3]["source_addresses"])
         self.assertEqual(["ONLY-SRC-V6"], by_id[3]["source_addresses_ipv6"])
         self.assertIsNone(by_id[3]["destination_addresses"])
@@ -497,7 +516,7 @@ end'''))
     def test_invalid_interface_address_is_reported_directly_without_repair(self):
         for value in ("ource static any any destination static", "192.0.2.1 255.0.255.0", "2001:db8::1/64", ""):
             with self.subTest(value=value):
-                config = FortiGateConfig(interfaces=[FGInterface(name="wan1", ip=value)])
+                config = FortiGateConfig(network={"interfaces": [FGInterface(name="wan1", ip=value)]})
                 before = config.model_dump()
                 result = validate_config(config)
                 findings = [issue for issue in result.issues if issue.domain == "interface" and issue.field == "ip"]
@@ -507,7 +526,7 @@ end'''))
                 self.assertEqual(before, config.model_dump())
         for value in (None, "192.0.2.1 255.255.255.0", "192.0.2.1/24", "0.0.0.0 0.0.0.0"):
             with self.subTest(value=value):
-                config = FortiGateConfig(interfaces=[FGInterface(name="wan1", ip=value)])
+                config = FortiGateConfig(network={"interfaces": [FGInterface(name="wan1", ip=value)]})
                 self.assertFalse([issue for issue in validate_config(config).issues if issue.domain == "interface" and issue.field == "ip"])
 
     def test_extended_fortigate_sections_and_fields_preserve_source_data_without_secret_leaks(self):
@@ -1113,7 +1132,7 @@ end
             "router_bgp": "bgp_settings", "router_ospf": "ospf_settings",
             "router_ospf6": "ospf_ipv6_settings", "router_rip": "rip_settings",
         }.get(key, key)
-        assert not getattr(analysis.extracted.config, field)
+        assert not collection_at(analysis.extracted.config, (COLLECTION_DOMAINS[field], field))
         assert preview["sections"][key] == deferred["sections"][key] == []
         assert preview["summary"]["objects"][key] == 0
     inventory = preview["sections"]["source_inventory"]
@@ -1164,15 +1183,15 @@ end
 def test_routing_unset_and_unmodeled_commands_are_not_empty_containers():
     reporter = FortiGateSourceReporter()
     analysis = reporter.analyze_source("config router bgp\n unset as\nend\nconfig router ospf\n set future-field enabled\nend\n")
-    assert len(analysis.extracted.config.bgp_settings) == 1
-    assert len(analysis.extracted.config.ospf_settings) == 1
+    assert len(analysis.extracted.config.routing.bgp_settings) == 1
+    assert len(analysis.extracted.config.routing.ospf_settings) == 1
     preview = reporter.build_preview(analysis)
     assert "future_field" in preview["sections"]["router_ospf"][0]["additional_settings"]
     assert any(row["source_path"] == "router bgp" and "as" in row["unset_fields"] for row in preview["sections"]["source_inventory"])
 
 
 def test_policy_match_conditions_summarize_reported_restrictions_only():
-    config = FortiGateConfig(firewall_policies=[
+    config = FortiGateConfig(firewall={"firewall_policies": [
         FGFirewallPolicy(policy_id=1, schedule="always", srcaddr_negate="disable",
                  internet_service="disable", internet_service_name=["stale"]),
         FGFirewallPolicy(policy_id=2, groups=["staff"], users=["alice"], schedule="work-hours",
@@ -1180,7 +1199,7 @@ def test_policy_match_conditions_summarize_reported_restrictions_only():
                  internet_service="enable", internet_service_name=["Microsoft-Web"],
                  internet_service_src_name=["source-catalog"], ztna_ems_tag=["managed"]),
         FGFirewallPolicy(policy_id=3, internet_service="enable"),
-    ])
+    ]})
     derived = build_derived_views(config)
     rows = build_web_report(config, derived, validate_config(config, derived=derived),
                             top_level_sections=1)["sections"]["policies"]

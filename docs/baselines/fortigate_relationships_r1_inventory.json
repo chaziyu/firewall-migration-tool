@@ -1,0 +1,3186 @@
+{
+  "audited_checkout_revision": "9cfba5be5c68f4a14752d3f681b883a784b83216",
+  "baseline_source_revision": "4d899ccde5963e5feed37eec959d1dae5cddcc9b",
+  "broken_reference_check_sites": [
+    {
+      "if_context_nearest_first": [
+        "interface.interface"
+      ],
+      "line": 129,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='interface', vdom=interface.vdom, source_name=interface.name, source_field='interface', names=(interface.interface,), kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 140,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='interface', vdom=interface.vdom, source_name=interface.name, source_field='members', names=interface.members, kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 152,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='zone', vdom=zone.vdom, source_name=zone.name, source_field='members', names=zone.members, kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "address.type == 'interface-subnet' and address.interface"
+      ],
+      "line": 169,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='address', vdom=address.vdom, source_name=address.name, source_field='interface', names=(address.interface,), kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 173,
+      "reference_kinds": [
+        "ADDRESS6",
+        "ADDRESS_GROUP6"
+      ],
+      "source": "check(source_kind='address_group', vdom=group.vdom, source_name=group.name, source_field='members', names=group.members or (), kinds=(ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6) if group.address_family == 'ipv6' else ipv4_address_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 185,
+      "reference_kinds": [
+        "ADDRESS6",
+        "ADDRESS_GROUP6"
+      ],
+      "source": "check(source_kind='address_group', vdom=group.vdom, source_name=group.name, source_field='exclude_members', names=group.exclude_members or (), kinds=(ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6) if group.address_family == 'ipv6' else ipv4_address_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 198,
+      "reference_kinds": [],
+      "source": "check(source_kind='service_group', vdom=group.vdom, source_name=group.name, source_field='members', names=group.members or (), kinds=service_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 208,
+      "reference_kinds": [
+        "SCHEDULE"
+      ],
+      "source": "check(source_kind='schedule_group', vdom=group.vdom, source_name=group.name, source_field='members', names=group.members or (), kinds=(ReferenceKind.SCHEDULE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 218,
+      "reference_kinds": [
+        "VIP"
+      ],
+      "source": "check(source_kind='vip_group', vdom=group.vdom, source_name=group.name, source_field='members', names=group.members or (), kinds=(ReferenceKind.VIP,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 240,
+      "reference_kinds": [],
+      "source": "check(source_kind='central_snat', vdom=rule.vdom, source_name=str(rule.policy_id), source_field=field, names=getattr(rule, field) or (), kinds=kinds)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 253,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='srcintf', names=policy.srcintf or (), kinds=policy_interface_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 262,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='dstintf', names=policy.dstintf or (), kinds=policy_interface_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 271,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='srcaddr', names=policy.srcaddr or (), kinds=ipv4_address_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 280,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='dstaddr', names=policy.dstaddr or (), kinds=destination_address_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 289,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='srcaddr6', names=policy.srcaddr6 or (), kinds=ipv6_address_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 298,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='dstaddr6', names=policy.dstaddr6 or (), kinds=ipv6_address_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 307,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='service', names=policy.service or (), kinds=service_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 316,
+      "reference_kinds": [
+        "LOCAL_USER"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='users', names=policy.users or (), kinds=(ReferenceKind.LOCAL_USER,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 318,
+      "reference_kinds": [
+        "USER_GROUP"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='groups', names=policy.groups or (), kinds=(ReferenceKind.USER_GROUP,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.schedule"
+      ],
+      "line": 322,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='schedule', names=(policy.schedule,), kinds=schedule_like)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 331,
+      "reference_kinds": [
+        "IP_POOL"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='poolname', names=policy.poolname or (), kinds=(ReferenceKind.IP_POOL,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 342,
+      "reference_kinds": [
+        "IP_POOL6"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='poolname6', names=policy.poolname6 or (), kinds=(ReferenceKind.IP_POOL6,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.vpntunnel"
+      ],
+      "line": 352,
+      "reference_kinds": [
+        "IPSEC_POLICY_PHASE1"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='vpntunnel', names=(policy.vpntunnel,), kinds=(ReferenceKind.IPSEC_POLICY_PHASE1,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.profile_group"
+      ],
+      "line": 362,
+      "reference_kinds": [
+        "PROFILE_GROUP"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='profile_group', names=(policy.profile_group,), kinds=(ReferenceKind.PROFILE_GROUP,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.ips_sensor"
+      ],
+      "line": 374,
+      "reference_kinds": [
+        "IPS_SENSOR"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='ips_sensor', names=(policy.ips_sensor,), kinds=(ReferenceKind.IPS_SENSOR,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.profile_protocol_options"
+      ],
+      "line": 386,
+      "reference_kinds": [
+        "PROTOCOL_OPTIONS"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='profile_protocol_options', names=(policy.profile_protocol_options,), kinds=(ReferenceKind.PROTOCOL_OPTIONS,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "shaper"
+      ],
+      "line": 394,
+      "reference_kinds": [
+        "TRAFFIC_SHAPER"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field=field, names=(shaper,), kinds=(ReferenceKind.TRAFFIC_SHAPER,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.per_ip_shaper"
+      ],
+      "line": 397,
+      "reference_kinds": [
+        "PER_IP_SHAPER"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='per_ip_shaper', names=(policy.per_ip_shaper,), kinds=(ReferenceKind.PER_IP_SHAPER,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "val and index.objects.get(kind)"
+      ],
+      "line": 414,
+      "reference_kinds": [],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field=field, names=(val,), kinds=(kind,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "dlp_profile"
+      ],
+      "line": 419,
+      "reference_kinds": [
+        "DLP_PROFILE"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field='dlp_profile', names=(dlp_profile,) if isinstance(dlp_profile, str) else dlp_profile, kinds=(ReferenceKind.DLP_PROFILE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 434,
+      "reference_kinds": [
+        "INTERNET_SERVICE_NAME"
+      ],
+      "source": "check(source_kind='policy', vdom=policy.vdom, source_name=source_name, source_field=isdb_field, names=unresolved_isdb, kinds=(ReferenceKind.INTERNET_SERVICE_NAME,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 451,
+      "reference_kinds": [],
+      "source": "check(source_kind='shaping_policy', vdom=policy.vdom, source_name=source_name, source_field=field, names=names, kinds=kinds)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 462,
+      "reference_kinds": [],
+      "source": "check(source_kind='dos_policy', vdom=policy.vdom, source_name=source_name, source_field=field, names=names, kinds=kinds)"
+    },
+    {
+      "if_context_nearest_first": [
+        "group.ips_sensor"
+      ],
+      "line": 467,
+      "reference_kinds": [
+        "IPS_SENSOR"
+      ],
+      "source": "check(source_kind='profile_group', vdom=group.vdom, source_name=group.name, source_field='ips_sensor', names=(group.ips_sensor,), kinds=(ReferenceKind.IPS_SENSOR,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "group.profile_protocol_options"
+      ],
+      "line": 470,
+      "reference_kinds": [
+        "PROTOCOL_OPTIONS"
+      ],
+      "source": "check(source_kind='profile_group', vdom=group.vdom, source_name=group.name, source_field='profile_protocol_options', names=(group.profile_protocol_options,), kinds=(ReferenceKind.PROTOCOL_OPTIONS,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "val and (index.objects.get(kind) or kind == ReferenceKind.DLP_PROFILE)"
+      ],
+      "line": 486,
+      "reference_kinds": [],
+      "source": "check(source_kind='profile_group', vdom=group.vdom, source_name=group.name, source_field=field, names=(val,), kinds=(kind,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 503,
+      "reference_kinds": [],
+      "source": "check(source_kind='proxy_policy', vdom=proxy.vdom, source_name=pname, source_field=field, names=names or (), kinds=kinds)"
+    },
+    {
+      "if_context_nearest_first": [
+        "proxy.schedule"
+      ],
+      "line": 506,
+      "reference_kinds": [],
+      "source": "check(source_kind='proxy_policy', vdom=proxy.vdom, source_name=pname, source_field='schedule', names=(proxy.schedule,), kinds=schedule_like)"
+    },
+    {
+      "if_context_nearest_first": [
+        "val and (not gated or index.objects.get(kind) or kind == ReferenceKind.DLP_PROFILE)"
+      ],
+      "line": 523,
+      "reference_kinds": [],
+      "source": "check(source_kind='proxy_policy', vdom=proxy.vdom, source_name=pname, source_field=field, names=(val,), kinds=(kind,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 538,
+      "reference_kinds": [],
+      "source": "check(source_kind='auth_policy', vdom=auth.vdom, source_name=aname, source_field=field, names=names or (), kinds=kinds)"
+    },
+    {
+      "if_context_nearest_first": [
+        "value"
+      ],
+      "line": 547,
+      "reference_kinds": [],
+      "source": "check(source_kind='dlp_rule', vdom=owned_vdom(profile), source_name=f'{profile.name}:{rule.name}', source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "value"
+      ],
+      "line": 558,
+      "reference_kinds": [],
+      "source": "check(source_kind='dlp_dependency', vdom=owned_vdom(dependency), source_name=dependency.name or '<unnamed>', source_field=field, names=value if isinstance(value, (list, tuple)) else (value,), kinds=(kind,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "data_type and data_type not in builtin_data_types",
+        "dependency.source_path == 'dlp dictionary'"
+      ],
+      "line": 564,
+      "reference_kinds": [
+        "DLP_DATA_TYPE"
+      ],
+      "source": "check(source_kind='dlp_dictionary_entry', vdom=owned_vdom(dependency), source_name=f'{dependency.name}:{entry.name}', source_field='type', names=(data_type,), kinds=(ReferenceKind.DLP_DATA_TYPE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "stitch.trigger"
+      ],
+      "line": 571,
+      "reference_kinds": [
+        "AUTOMATION_TRIGGER"
+      ],
+      "source": "check(source_kind='automation_stitch', vdom=vdom, source_name=stitch.name, source_field='trigger', names=(stitch.trigger,), kinds=(ReferenceKind.AUTOMATION_TRIGGER,), scope=scope)"
+    },
+    {
+      "if_context_nearest_first": [
+        "action.action"
+      ],
+      "line": 575,
+      "reference_kinds": [
+        "AUTOMATION_ACTION"
+      ],
+      "source": "check(source_kind='automation_stitch', vdom=vdom, source_name=stitch.name, source_field='action', names=(action.action,), kinds=(ReferenceKind.AUTOMATION_ACTION,), scope=scope)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 582,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind=rkind, vdom=proute.vdom, source_name=rname, source_field='input_device', names=proute.input_device, kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "proute.output_device"
+      ],
+      "line": 585,
+      "reference_kinds": [
+        "INTERFACE",
+        "IPSEC_PHASE1"
+      ],
+      "source": "check(source_kind=rkind, vdom=proute.vdom, source_name=rname, source_field='output_device', names=(proute.output_device,), kinds=(ReferenceKind.INTERFACE, ReferenceKind.IPSEC_PHASE1))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 587,
+      "reference_kinds": [],
+      "source": "check(source_kind=rkind, vdom=proute.vdom, source_name=rname, source_field='srcaddr', names=proute.srcaddr, kinds=addr_kinds)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 589,
+      "reference_kinds": [],
+      "source": "check(source_kind=rkind, vdom=proute.vdom, source_name=rname, source_field='dstaddr', names=proute.dstaddr, kinds=addr_kinds)"
+    },
+    {
+      "if_context_nearest_first": [
+        "val and index.objects.get(kind)"
+      ],
+      "line": 600,
+      "reference_kinds": [],
+      "source": "check(source_kind='local_user', vdom=luser.vdom, source_name=luser.name, source_field=field, names=(val,), kinds=(kind,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "match.server_name",
+        "auth_server_kinds"
+      ],
+      "line": 616,
+      "reference_kinds": [],
+      "source": "check(source_kind='user_group', vdom=ugroup.vdom, source_name=ugroup.name, source_field='matches.server_name', names=(match.server_name,), kinds=auth_server_kinds)"
+    },
+    {
+      "if_context_nearest_first": [
+        "keytab.ldap_server and index.objects.get(ReferenceKind.LDAP_SERVER)"
+      ],
+      "line": 621,
+      "reference_kinds": [
+        "LDAP_SERVER"
+      ],
+      "source": "check(source_kind='kerberos_keytab', vdom=keytab.vdom, source_name=keytab.name, source_field='ldap_server', names=(keytab.ldap_server,), kinds=(ReferenceKind.LDAP_SERVER,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "val",
+        "index.objects.get(ReferenceKind.RADIUS_SERVER)"
+      ],
+      "line": 629,
+      "reference_kinds": [
+        "RADIUS_SERVER"
+      ],
+      "source": "check(source_kind='wireless_vap', vdom=vap.vdom, source_name=vap.name, source_field=field, names=(val,), kinds=(ReferenceKind.RADIUS_SERVER,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 631,
+      "reference_kinds": [
+        "USER_GROUP"
+      ],
+      "source": "check(source_kind='wireless_vap', vdom=vap.vdom, source_name=vap.name, source_field='usergroup', names=vap.usergroup, kinds=(ReferenceKind.USER_GROUP,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 633,
+      "reference_kinds": [
+        "USER_GROUP"
+      ],
+      "source": "check(source_kind='wireless_vap', vdom=vap.vdom, source_name=vap.name, source_field='selected_usergroups', names=vap.selected_usergroups, kinds=(ReferenceKind.USER_GROUP,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 635,
+      "reference_kinds": [
+        "ADDRESS",
+        "ADDRESS_GROUP"
+      ],
+      "source": "check(source_kind='wireless_vap', vdom=vap.vdom, source_name=vap.name, source_field='address_group', names=vap.address_group, kinds=(ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.firewall_address"
+      ],
+      "line": 640,
+      "reference_kinds": [
+        "ADDRESS",
+        "ADDRESS6",
+        "ADDRESS_GROUP",
+        "ADDRESS_GROUP6"
+      ],
+      "source": "check(source_kind='nac_policy', vdom=policy.vdom, source_name=policy.name, source_field='firewall_address', names=(policy.firewall_address,), kinds=(ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6))"
+    },
+    {
+      "if_context_nearest_first": [
+        "policy.user_group"
+      ],
+      "line": 644,
+      "reference_kinds": [
+        "USER_GROUP"
+      ],
+      "source": "check(source_kind='nac_policy', vdom=policy.vdom, source_name=policy.name, source_field='user_group', names=(policy.user_group,), kinds=(ReferenceKind.USER_GROUP,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "wtp.wtp_profile",
+        "index.objects.get(ReferenceKind.WTP_PROFILE)"
+      ],
+      "line": 651,
+      "reference_kinds": [
+        "WTP_PROFILE"
+      ],
+      "source": "check(source_kind='wireless_wtp', vdom=wtp.vdom, source_name=wtp.wtp_id, source_field='wtp_profile', names=(wtp.wtp_profile,), kinds=(ReferenceKind.WTP_PROFILE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "port_policy.qos_policy and index.objects.get(ReferenceKind.SWITCH_QOS_POLICY)"
+      ],
+      "line": 657,
+      "reference_kinds": [
+        "SWITCH_QOS_POLICY"
+      ],
+      "source": "check(source_kind='switch_port_policy', vdom=port_policy.vdom, source_name=port_policy.name, source_field='qos_policy', names=(port_policy.qos_policy,), kinds=(ReferenceKind.SWITCH_QOS_POLICY,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "port_policy.vlan_policy and index.objects.get(ReferenceKind.SWITCH_VLAN_POLICY)"
+      ],
+      "line": 661,
+      "reference_kinds": [
+        "SWITCH_VLAN_POLICY"
+      ],
+      "source": "check(source_kind='switch_port_policy', vdom=port_policy.vdom, source_name=port_policy.name, source_field='vlan_policy', names=(port_policy.vlan_policy,), kinds=(ReferenceKind.SWITCH_VLAN_POLICY,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "port_policy.user_group and index.objects.get(ReferenceKind.USER_GROUP)"
+      ],
+      "line": 665,
+      "reference_kinds": [
+        "USER_GROUP"
+      ],
+      "source": "check(source_kind='switch_port_policy', vdom=port_policy.vdom, source_name=port_policy.name, source_field='user_group', names=port_policy.user_group, kinds=(ReferenceKind.USER_GROUP,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "port.lldp_profile and index.objects.get(ReferenceKind.SWITCH_LLDP_PROFILE)"
+      ],
+      "line": 672,
+      "reference_kinds": [
+        "SWITCH_LLDP_PROFILE"
+      ],
+      "source": "check(source_kind='managed_switch_port', vdom=sw.vdom, source_name=f'{sw.switch_id}:{port.port_name}', source_field='lldp_profile', names=(port.lldp_profile,), kinds=(ReferenceKind.SWITCH_LLDP_PROFILE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "port.qos_policy and index.objects.get(ReferenceKind.SWITCH_QOS_POLICY)"
+      ],
+      "line": 676,
+      "reference_kinds": [
+        "SWITCH_QOS_POLICY"
+      ],
+      "source": "check(source_kind='managed_switch_port', vdom=sw.vdom, source_name=f'{sw.switch_id}:{port.port_name}', source_field='qos_policy', names=(port.qos_policy,), kinds=(ReferenceKind.SWITCH_QOS_POLICY,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "port.port_security_policy and index.objects.get(ReferenceKind.SWITCH_PORT_POLICY)"
+      ],
+      "line": 680,
+      "reference_kinds": [
+        "SWITCH_PORT_POLICY"
+      ],
+      "source": "check(source_kind='managed_switch_port', vdom=sw.vdom, source_name=f'{sw.switch_id}:{port.port_name}', source_field='port_security_policy', names=(port.port_security_policy,), kinds=(ReferenceKind.SWITCH_PORT_POLICY,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "sniffer.interface"
+      ],
+      "line": 686,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='on_demand_sniffer', vdom=sniffer.vdom, source_name=sniffer.name, source_field='interface', names=(sniffer.interface,), kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "scheme"
+      ],
+      "line": 697,
+      "reference_kinds": [
+        "AUTH_SCHEME"
+      ],
+      "source": "check(source_kind='fortigate_auth_rules', vdom=rule.vdom, source_name=rule.name, source_field=field, names=(scheme,), kinds=(ReferenceKind.AUTH_SCHEME,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "target"
+      ],
+      "line": 708,
+      "reference_kinds": [],
+      "source": "check(source_kind='ipsec_phase1', vdom=phase1.vdom, source_name=phase1.name, source_field=field, names=(target,), kinds=kinds)"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 713,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='ipsec_phase1', vdom=phase1.vdom, source_name=phase1.name, source_field='interface', names=(phase1.interface,), kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 728,
+      "reference_kinds": [
+        "IPSEC_PHASE1"
+      ],
+      "source": "check(source_kind='ipsec_phase2', vdom=phase2.vdom, source_name=phase2.name, source_field='phase1name', names=(phase2.phase1name,), kinds=(ReferenceKind.IPSEC_PHASE1,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "member.interface"
+      ],
+      "line": 751,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='sdwan_member', vdom=sdwan.vdom, source_name=source_name, source_field='interface', names=(member.interface,), kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "member.zone"
+      ],
+      "line": 763,
+      "reference_kinds": [
+        "SDWAN_ZONE"
+      ],
+      "source": "check(source_kind='sdwan_member', vdom=sdwan.vdom, source_name=source_name, source_field='zone', names=(member.zone,), kinds=(ReferenceKind.SDWAN_ZONE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 775,
+      "reference_kinds": [
+        "SDWAN_MEMBER"
+      ],
+      "source": "check(source_kind='sdwan_health_check', vdom=sdwan.vdom, source_name=health.name, source_field='members', names=(str(n) for n in health.members or () if n != 0), kinds=(ReferenceKind.SDWAN_MEMBER,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 785,
+      "reference_kinds": [],
+      "source": "check(source_kind='sdwan_rule', vdom=sdwan.vdom, source_name=str(service.id), source_field=field, names=names, kinds=(kind,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "administrator.accprofile"
+      ],
+      "line": 801,
+      "reference_kinds": [
+        "ADMIN_PROFILE"
+      ],
+      "source": "check(source_kind='administrator', vdom='root', source_name=administrator.name, source_field='accprofile', names=(administrator.accprofile,), kinds=(ReferenceKind.ADMIN_PROFILE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "administrator.schedule"
+      ],
+      "line": 810,
+      "reference_kinds": [],
+      "source": "check(source_kind='administrator', vdom='root', source_name=administrator.name, source_field='schedule', names=(administrator.schedule,), kinds=schedule_like)"
+    },
+    {
+      "if_context_nearest_first": [
+        "route.dstaddr"
+      ],
+      "line": 822,
+      "reference_kinds": [
+        "ADDRESS",
+        "ADDRESS6",
+        "ADDRESS_GROUP",
+        "ADDRESS_GROUP6"
+      ],
+      "source": "check(source_kind='static_route6' if route.address_family == 'ipv6' else 'static_route', vdom=route.vdom, source_name=source_name, source_field='dstaddr', names=(route.dstaddr,), kinds=(ReferenceKind.ADDRESS6, ReferenceKind.ADDRESS_GROUP6) if route.address_family == 'ipv6' else (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP))"
+    },
+    {
+      "if_context_nearest_first": [
+        "route.device"
+      ],
+      "line": 835,
+      "reference_kinds": [
+        "INTERFACE",
+        "IPSEC_PHASE1"
+      ],
+      "source": "check(source_kind='static_route6' if route.address_family == 'ipv6' else 'static_route', vdom=route.vdom, source_name=source_name, source_field='device', names=(route.device,), kinds=(ReferenceKind.INTERFACE, ReferenceKind.IPSEC_PHASE1))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 843,
+      "reference_kinds": [
+        "SDWAN_ZONE"
+      ],
+      "source": "check(source_kind='static_route6' if route.address_family == 'ipv6' else 'static_route', vdom=route.vdom, source_name=source_name, source_field='sdwan_zone', names=route.sdwan_zone, kinds=(ReferenceKind.SDWAN_ZONE,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "phase2.phase1name"
+      ],
+      "line": 854,
+      "reference_kinds": [
+        "IPSEC_POLICY_PHASE1"
+      ],
+      "source": "check(source_kind='ipsec_policy_phase2', vdom=phase2.vdom, source_name=phase2.name, source_field='phase1name', names=(phase2.phase1name,), kinds=(ReferenceKind.IPSEC_POLICY_PHASE1,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "server.interface"
+      ],
+      "line": 862,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='dhcp_server', vdom=server.vdom, source_name=str(server.id), source_field='interface', names=(server.interface,), kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 872,
+      "reference_kinds": [
+        "VIP6"
+      ],
+      "source": "check(source_kind='vip_group6', vdom=group.vdom, source_name=group.name, source_field='members', names=group.members, kinds=(ReferenceKind.VIP6,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "vip.extintf"
+      ],
+      "line": 879,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='vip', vdom=vip.vdom, source_name=vip.name, source_field='extintf', names=(vip.extintf,), kinds=(ReferenceKind.INTERFACE,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 884,
+      "reference_kinds": [
+        "ADDRESS"
+      ],
+      "source": "check(source_kind='vip', vdom=vip.vdom, source_name=vip.name, source_field='extaddr', names=vip.extaddr, kinds=(ReferenceKind.ADDRESS,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "vip.mapped_addr"
+      ],
+      "line": 890,
+      "reference_kinds": [
+        "ADDRESS"
+      ],
+      "source": "check(source_kind='vip', vdom=vip.vdom, source_name=vip.name, source_field='mapped_addr', names=(vip.mapped_addr,), kinds=(ReferenceKind.ADDRESS,))"
+    },
+    {
+      "if_context_nearest_first": [],
+      "line": 895,
+      "reference_kinds": [],
+      "source": "check(source_kind='vip', vdom=vip.vdom, source_name=vip.name, source_field='service', names=vip.service, kinds=service_like)"
+    },
+    {
+      "if_context_nearest_first": [
+        "server.address"
+      ],
+      "line": 901,
+      "reference_kinds": [
+        "ADDRESS"
+      ],
+      "source": "check(source_kind='vip', vdom=vip.vdom, source_name=vip.name, source_field=f'realservers[{server.id}].address', names=(server.address,), kinds=(ReferenceKind.ADDRESS,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "server.monitor and index.objects.get(ReferenceKind.LDB_MONITOR)"
+      ],
+      "line": 907,
+      "reference_kinds": [
+        "LDB_MONITOR"
+      ],
+      "source": "check(source_kind='vip', vdom=vip.vdom, source_name=vip.name, source_field=f'realservers[{server.id}].monitor', names=server.monitor, kinds=(ReferenceKind.LDB_MONITOR,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "vip.monitor and index.objects.get(ReferenceKind.LDB_MONITOR)"
+      ],
+      "line": 913,
+      "reference_kinds": [
+        "LDB_MONITOR"
+      ],
+      "source": "check(source_kind='vip', vdom=vip.vdom, source_name=vip.name, source_field='monitor', names=vip.monitor, kinds=(ReferenceKind.LDB_MONITOR,))"
+    },
+    {
+      "if_context_nearest_first": [
+        "group.interface"
+      ],
+      "line": 920,
+      "reference_kinds": [
+        "INTERFACE"
+      ],
+      "source": "check(source_kind='vip_group', vdom=group.vdom, source_name=group.name, source_field='interface', names=(group.interface,), kinds=(ReferenceKind.INTERFACE,))"
+    }
+  ],
+  "compatibility_behavior_source": "\n    \"\"\"\n    VDOM-scoped FortiGate source-object lookup.\n\n    Relationships are resolved without modifying source models.\n    \"\"\"\n\n    objects: dict[\n        ReferenceKind,\n        dict[tuple[str, str], Any],\n    ] = dataclass_field(default_factory=dict)\n\n    duplicates: list[DuplicateObject] = dataclass_field(\n        default_factory=list\n    )\n    duplicate_keys: set[tuple[ReferenceKind, str, str]] = dataclass_field(\n        default_factory=set\n    )\n\n    scoped_objects: dict[ScopedReferenceKey, Any] = dataclass_field(default_factory=dict)\n    scoped_duplicates: set[ScopedReferenceKey] = dataclass_field(default_factory=set)\n\n    def add(\n        self,\n        kind: ReferenceKind,\n        *,\n        vdom: str | None,\n        name: str,\n        target: Any,\n        scope: FGSourceScope | None = None,\n    ) -> None:\n        scope = scope or source_scope(\"vdom\", vdom)\n        if scope.kind == \"unknown\" or not name:\n            return\n        scoped_key = ScopedReferenceKey(scope, kind, name)\n        if scoped_key in self.scoped_objects:\n            self.scoped_duplicates.add(scoped_key)\n            label = scope.vdom if scope.kind == \"vdom\" else \"global\"\n            self.duplicates.append(DuplicateObject(kind=kind, vdom=label, name=name))\n            if scope.kind == \"vdom\":\n                self.duplicate_keys.add((kind, scope.vdom, name))\n            return\n        self.scoped_objects[scoped_key] = target\n        if scope.kind != \"vdom\":\n            return\n        vdom = scope.vdom\n        bucket = self.objects.setdefault(\n            kind,\n            {},\n        )\n\n        key = (\n            vdom,\n            name,\n        )\n\n        if key in bucket:\n            duplicate_key = (kind, vdom, name)\n            self.duplicates.append(DuplicateObject(kind=kind, vdom=vdom, name=name))\n            self.duplicate_keys.add(duplicate_key)\n            return\n\n        bucket[key] = target\n\n    def lookup(self, kind: ReferenceKind, *, scope: FGSourceScope, name: str):\n        \"\"\"Return a status and target for an exact visibility scope.\"\"\"\n        if scope.kind == \"unknown\":\n            return \"Scope unverified\", None\n        key = ScopedReferenceKey(scope, kind, name)\n        if key in self.scoped_duplicates:\n            return \"Ambiguous\", None\n        target = self.scoped_objects.get(key)\n        return (\"Resolved\", target) if target is not None else (\"Missing\", None)\n\n    def get(self, kind: ReferenceKind, *, vdom: str | None, name: str) -> Any | None:\n        return self.lookup(kind, scope=source_scope(\"vdom\", vdom), name=name)[1]\n\n    def resolve_any(self, *, vdom: str | None, name: str,\n                    kinds: Iterable[ReferenceKind]) -> ResolvedReference | None:\n        return self.resolve_any_in_scope(scope=source_scope(\"vdom\", vdom), name=name, kinds=kinds)\n\n    def resolve_any_in_scope(self, *, scope: FGSourceScope, name: str,\n                             kinds: Iterable[ReferenceKind]) -> ResolvedReference | None:\n        if scope.kind == \"unknown\":\n            return None\n        kinds = tuple(kinds)\n        matches = []\n        for kind in kinds:\n            status, target = self.lookup(kind, scope=scope, name=name)\n            if status == \"Ambiguous\":\n                return None\n            if status == \"Resolved\":\n                matches.append(ResolvedReference(kind, scope.vdom, name, target))\n        if len(matches) == 1:\n            return matches[0]\n        if matches:\n            return None\n        # Built-ins are VDOM policy selectors, never global object visibility.\n        implicit = _implicit_reference(name, kinds) if scope.kind == \"vdom\" else None\n        return ResolvedReference(implicit, scope.vdom, name, None, True) if implicit else None\n\n\n",
+  "entrypoint_lifecycle": {
+    "application_cache": "application/source/analysis.py and preview.py use AnalysisCache.get_or_build_derived; source_report is not the owner of the application cache.",
+    "derived_views": "One ReferenceIndex is passed to broken-reference collection, interface/switch topology, NAT and VPN transforms; FSSO, multicast and VIP consumer work remains separate.",
+    "fallback_builds": "Topology, NAT, VPN, Excel policy rows and standalone broken-reference entry points may build an index when no index is passed.",
+    "source_report": "FortiGateSourceReporter.analyze_source -> parse -> extract -> build_derived_views -> validate; its result is reused by preview and Excel."
+  },
+  "graph_contracts": {
+    "policy_lookup": {
+      "additional_indexes": [
+        "source IP intervals",
+        "destination IP intervals",
+        "service ports"
+      ],
+      "edge_types": [
+        "group_membership",
+        "vip_membership"
+      ],
+      "node_id": "bare object names within one VDOM-keyed bundle",
+      "path": "src/fwmigrate/vendors/fortigate/policy_lookup.py"
+    },
+    "shared_native_graph": "src/fwmigrate/analysis/objects/reference_graph.py; immutable CSR graph with forward/reverse edges, transitive traversal, cycles and memory_usage_bytes().",
+    "where_used": {
+      "cache_keys": [
+        "fortigate.where_used.ip",
+        "fortigate.where_used.groups"
+      ],
+      "edge_types": [
+        "addrgrp_member",
+        "vipgrp_member"
+      ],
+      "node_id": "VDOM + NUL + object name",
+      "path": "src/fwmigrate/vendors/fortigate/where_used.py"
+    }
+  },
+  "legacy_reference_index_access": [
+    {
+      "line": 7,
+      "path": "src/fwmigrate/application/source/object_evidence.py",
+      "source": "from fwmigrate.analysis.objects.usage_index import UsageIndex"
+    },
+    {
+      "line": 24,
+      "path": "src/fwmigrate/application/source/object_evidence.py",
+      "source": "duplicates = index.duplicate_keys"
+    },
+    {
+      "line": 34,
+      "path": "src/fwmigrate/source_reporting/object_relationships.py",
+      "source": "duplicate_keys = index.duplicate_keys"
+    },
+    {
+      "line": 98,
+      "path": "src/fwmigrate/source_reporting/object_relationships.py",
+      "source": "duplicate_keys = index.duplicate_keys"
+    },
+    {
+      "line": 90,
+      "path": "src/fwmigrate/source_reporting/policy_relationships.py",
+      "source": "if len(matches) > 1 or any((kind, scope, name) in index.duplicate_keys for kind in matches):"
+    },
+    {
+      "line": 11,
+      "path": "src/fwmigrate/vendors/fortigate/policy_lookup.py",
+      "source": "from fwmigrate.analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache"
+    },
+    {
+      "line": 413,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if val and index.objects.get(kind):"
+    },
+    {
+      "line": 485,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if val and (index.objects.get(kind) or kind == ReferenceKind.DLP_PROFILE):"
+    },
+    {
+      "line": 522,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if val and (not gated or index.objects.get(kind) or kind == ReferenceKind.DLP_PROFILE):"
+    },
+    {
+      "line": 599,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if val and index.objects.get(kind):"
+    },
+    {
+      "line": 610,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if index.objects.get(k)"
+    },
+    {
+      "line": 620,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if keytab.ldap_server and index.objects.get(ReferenceKind.LDAP_SERVER):"
+    },
+    {
+      "line": 625,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if index.objects.get(ReferenceKind.RADIUS_SERVER):"
+    },
+    {
+      "line": 648,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if index.objects.get(ReferenceKind.WTP_PROFILE):"
+    },
+    {
+      "line": 656,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if port_policy.qos_policy and index.objects.get(ReferenceKind.SWITCH_QOS_POLICY):"
+    },
+    {
+      "line": 660,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if port_policy.vlan_policy and index.objects.get(ReferenceKind.SWITCH_VLAN_POLICY):"
+    },
+    {
+      "line": 664,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if port_policy.user_group and index.objects.get(ReferenceKind.USER_GROUP):"
+    },
+    {
+      "line": 671,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if port.lldp_profile and index.objects.get(ReferenceKind.SWITCH_LLDP_PROFILE):"
+    },
+    {
+      "line": 675,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if port.qos_policy and index.objects.get(ReferenceKind.SWITCH_QOS_POLICY):"
+    },
+    {
+      "line": 679,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if port.port_security_policy and index.objects.get(ReferenceKind.SWITCH_PORT_POLICY):"
+    },
+    {
+      "line": 906,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if server.monitor and index.objects.get(ReferenceKind.LDB_MONITOR):"
+    },
+    {
+      "line": 912,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if vip.monitor and index.objects.get(ReferenceKind.LDB_MONITOR):"
+    },
+    {
+      "line": 61,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "group_objects = index.objects.get(ReferenceKind.USER_GROUP, {})"
+    },
+    {
+      "line": 88,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "for duplicate_kind, duplicate_vdom, duplicate_name in index.duplicate_keys"
+    },
+    {
+      "line": 196,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "_add_named(index, ReferenceKind.SCHEDULE, config.objects.one_time_schedules)"
+    },
+    {
+      "line": 197,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "_add_named(index, ReferenceKind.SCHEDULE, config.objects.recurring_schedules)"
+    },
+    {
+      "line": 198,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "_add_named(index, ReferenceKind.SCHEDULE_GROUP, config.objects.schedule_groups)"
+    },
+    {
+      "line": 222,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "_add_named(index, ReferenceKind.PROXY_ADDRESS, config.objects.proxy_addresses)"
+    },
+    {
+      "line": 249,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "_add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.internet_service_names)"
+    },
+    {
+      "line": 250,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "_add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.custom_internet_services)"
+    },
+    {
+      "line": 362,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "source": "if (kind, vdom, name) in index.duplicate_keys:"
+    },
+    {
+      "line": 59,
+      "path": "src/fwmigrate/vendors/fortigate/transform/ssl_vpn.py",
+      "source": "addresses = _index(config.objects.addresses)"
+    },
+    {
+      "line": 13,
+      "path": "src/fwmigrate/vendors/fortigate/where_used.py",
+      "source": "from fwmigrate.analysis.objects.ip_index import IPIntervalIndex"
+    }
+  ],
+  "method": "AST inventory of the pinned FortiGate source and repository-wide direct consumer search. Function call lines and direct access sites are retained as evidence; feature-specific meanings are summarized below and in fortigate_relationships_r1.md.",
+  "on_reference_sites": [
+    {
+      "line": 148,
+      "path": "src/fwmigrate/conversion/fortigate_to_palo_alto/interface_candidates.py",
+      "source": "or (derived.get(\"policy_destination_reference_count\") and target_usage.get(\"destination_reference_count\"))):"
+    },
+    {
+      "line": 19,
+      "path": "src/fwmigrate/source_reporting/fast_xlsx.py",
+      "source": "from fwmigrate.native_runtime import extension_reference"
+    },
+    {
+      "line": 21,
+      "path": "src/fwmigrate/source_reporting/fast_xlsx.py",
+      "source": "_fast_xlsx_native = extension_reference(\"fwmigrate.source_reporting._fast_xlsx_native\")"
+    },
+    {
+      "line": 12,
+      "path": "src/fwmigrate/vendors/fortigate/command_evaluator.py",
+      "source": "from fwmigrate.native_runtime import extension_reference"
+    },
+    {
+      "line": 14,
+      "path": "src/fwmigrate/vendors/fortigate/command_evaluator.py",
+      "source": "_fortigate_native = extension_reference(\"fwmigrate.vendors.fortigate._fortigate_native\")"
+    },
+    {
+      "line": 18,
+      "path": "src/fwmigrate/vendors/fortigate/parser.py",
+      "source": "from fwmigrate.native_runtime import extension_reference"
+    },
+    {
+      "line": 20,
+      "path": "src/fwmigrate/vendors/fortigate/parser.py",
+      "source": "_fortigate_native = extension_reference(\"fwmigrate.vendors.fortigate._fortigate_native\")"
+    },
+    {
+      "line": 33,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "on_reference: Callable[[str, str], None] | None = None,"
+    },
+    {
+      "line": 93,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "if on_reference is not None:"
+    },
+    {
+      "line": 94,
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "source": "on_reference(vdom, name)"
+    },
+    {
+      "line": 492,
+      "path": "src/fwmigrate/vendors/fortigate/security_audit.py",
+      "source": "collect_broken_references(config, index=references, on_reference=_ref)"
+    }
+  ],
+  "reference_consumers": [
+    {
+      "path": "src/fwmigrate/application/source/object_evidence.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_any",
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/conversion/fortigate_to_palo_alto/planner.py",
+      "symbols": [
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/conversion/fortigate_to_palo_alto/planning/vips.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "resolve_any"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/source_reporting/identity.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_scoped_reference"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/source_reporting/object_relationships.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "resolve_any",
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/source_reporting/policy_relationships.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_any"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/source_reporting/route_relationships.py",
+      "symbols": [
+        "ReferenceKind"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/source_reporting/security_profiles.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_scoped_reference"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/source_reporting/system_relationships.py",
+      "symbols": [
+        "ReferenceKind"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/derived.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "build_reference_index",
+        "collect_broken_references",
+        "resolve_any",
+        "owned_vdom",
+        "build_interface_topology",
+        "build_managed_switch_topology"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/export/excel_rows/policies.py",
+      "symbols": [
+        "ReferenceKind",
+        "build_reference_index",
+        "resolve_scoped_reference"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/export/excel_rows/topology.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_scoped_reference"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/exposure_context.py",
+      "symbols": [
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/policy_lookup.py",
+      "symbols": [
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/address_bindings.py",
+      "symbols": [
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/interface_topology.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "build_reference_index",
+        "resolve_scoped_reference",
+        "build_interface_topology"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/managed_switch_topology.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "resolve_scoped_reference",
+        "build_managed_switch_topology"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/__init__.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "build_reference_index",
+        "collect_broken_references",
+        "resolve_scoped_reference"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "build_reference_index",
+        "collect_broken_references",
+        "resolve_any",
+        "resolve_any_in_scope",
+        "reference_scope_for",
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "build_reference_index",
+        "resolve_scoped_reference",
+        "resolve_any",
+        "reference_scope_for"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/models.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "resolve_any",
+        "resolve_any_in_scope",
+        "reference_scope_for",
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_scoped_reference",
+        "owned_vdom",
+        "vip_policy_references"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/security_audit.py",
+      "symbols": [
+        "ReferenceIndex",
+        "collect_broken_references",
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/transform/effective_values.py",
+      "symbols": [
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/transform/nat.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "build_reference_index",
+        "resolve_any",
+        "owned_vdom"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/transform/vpn.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "build_reference_index",
+        "resolve_any"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/validation/validator.py",
+      "symbols": [
+        "ReferenceKind"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/web_report/network.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_scoped_reference",
+        "vip_policy_references"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/web_report/policies.py",
+      "symbols": [
+        "ReferenceKind",
+        "resolve_scoped_reference"
+      ]
+    },
+    {
+      "path": "src/fwmigrate/vendors/fortigate/web_report/shared.py",
+      "symbols": [
+        "ReferenceIndex",
+        "ReferenceKind",
+        "resolve_scoped_reference"
+      ]
+    }
+  ],
+  "reference_kinds": [
+    {
+      "definition_line": 16,
+      "name": "INTERFACE",
+      "registration_sites": [
+        {
+          "kind": "INTERFACE",
+          "line": 139,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.INTERFACE,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 31,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/export/excel_rows/topology.py",
+        "src/fwmigrate/vendors/fortigate/relationships/interface_topology.py",
+        "src/fwmigrate/vendors/fortigate/relationships/managed_switch_topology.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py",
+        "src/fwmigrate/vendors/fortigate/transform/nat.py",
+        "src/fwmigrate/vendors/fortigate/validation/validator.py",
+        "src/fwmigrate/vendors/fortigate/web_report/network.py"
+      ],
+      "value": "interface"
+    },
+    {
+      "definition_line": 17,
+      "name": "ZONE",
+      "registration_sites": [
+        {
+          "kind": "ZONE",
+          "line": 145,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.ZONE,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 4,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py",
+        "src/fwmigrate/vendors/fortigate/transform/nat.py"
+      ],
+      "value": "zone"
+    },
+    {
+      "definition_line": 19,
+      "name": "ADDRESS",
+      "registration_sites": [
+        {
+          "kind": "ADDRESS",
+          "line": 153,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "else ReferenceKind.ADDRESS,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 46,
+      "use_files": [
+        "src/fwmigrate/conversion/fortigate_to_palo_alto/planning/vips.py",
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/derived.py",
+        "src/fwmigrate/vendors/fortigate/export/excel_rows/policies.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py",
+        "src/fwmigrate/vendors/fortigate/transform/vpn.py",
+        "src/fwmigrate/vendors/fortigate/web_report/shared.py"
+      ],
+      "value": "address"
+    },
+    {
+      "definition_line": 20,
+      "name": "PROXY_ADDRESS",
+      "registration_sites": [
+        {
+          "kind": "PROXY_ADDRESS",
+          "line": 222,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.PROXY_ADDRESS, config.objects.proxy_addresses)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 4,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "proxy_address"
+    },
+    {
+      "definition_line": 21,
+      "name": "ADDRESS6",
+      "registration_sites": [
+        {
+          "kind": "ADDRESS6",
+          "line": 151,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.ADDRESS6"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 18,
+      "use_files": [
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/export/excel_rows/policies.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py",
+        "src/fwmigrate/vendors/fortigate/transform/vpn.py",
+        "src/fwmigrate/vendors/fortigate/web_report/shared.py"
+      ],
+      "value": "address6"
+    },
+    {
+      "definition_line": 22,
+      "name": "ADDRESS_GROUP",
+      "registration_sites": [
+        {
+          "kind": "ADDRESS_GROUP",
+          "line": 163,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "else ReferenceKind.ADDRESS_GROUP,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 29,
+      "use_files": [
+        "src/fwmigrate/conversion/fortigate_to_palo_alto/planning/vips.py",
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/derived.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py",
+        "src/fwmigrate/vendors/fortigate/transform/vpn.py"
+      ],
+      "value": "address_group"
+    },
+    {
+      "definition_line": 23,
+      "name": "ADDRESS_GROUP6",
+      "registration_sites": [
+        {
+          "kind": "ADDRESS_GROUP6",
+          "line": 161,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.ADDRESS_GROUP6"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 15,
+      "use_files": [
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py",
+        "src/fwmigrate/vendors/fortigate/transform/vpn.py"
+      ],
+      "value": "address_group6"
+    },
+    {
+      "definition_line": 24,
+      "name": "MULTICAST_ADDRESS",
+      "registration_sites": [
+        {
+          "kind": "MULTICAST_ADDRESS",
+          "line": 232,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.MULTICAST_ADDRESS,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 4,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/derived.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "multicast_address"
+    },
+    {
+      "definition_line": 25,
+      "name": "WILDCARD_FQDN",
+      "registration_sites": [
+        {
+          "kind": "WILDCARD_FQDN",
+          "line": 171,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.WILDCARD_FQDN,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/derived.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "wildcard_fqdn"
+    },
+    {
+      "definition_line": 26,
+      "name": "EXTERNAL_ADDRESS",
+      "registration_sites": [
+        {
+          "kind": "EXTERNAL_ADDRESS",
+          "line": 178,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.EXTERNAL_ADDRESS,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/derived.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "external_address"
+    },
+    {
+      "definition_line": 28,
+      "name": "SERVICE",
+      "registration_sites": [
+        {
+          "kind": "SERVICE",
+          "line": 186,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.SERVICE,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 9,
+      "use_files": [
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "service"
+    },
+    {
+      "definition_line": 29,
+      "name": "SERVICE_GROUP",
+      "registration_sites": [
+        {
+          "kind": "SERVICE_GROUP",
+          "line": 192,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.SERVICE_GROUP,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/source_reporting/object_relationships.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "service_group"
+    },
+    {
+      "definition_line": 30,
+      "name": "SCHEDULE",
+      "registration_sites": [
+        {
+          "kind": "SCHEDULE",
+          "line": 196,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SCHEDULE, config.objects.one_time_schedules)"
+        },
+        {
+          "kind": "SCHEDULE",
+          "line": 197,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SCHEDULE, config.objects.recurring_schedules)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 7,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "schedule"
+    },
+    {
+      "definition_line": 31,
+      "name": "SCHEDULE_GROUP",
+      "registration_sites": [
+        {
+          "kind": "SCHEDULE_GROUP",
+          "line": 198,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SCHEDULE_GROUP, config.objects.schedule_groups)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "schedule_group"
+    },
+    {
+      "definition_line": 33,
+      "name": "VIP",
+      "registration_sites": [
+        {
+          "kind": "VIP",
+          "line": 202,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.VIP,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 15,
+      "use_files": [
+        "src/fwmigrate/conversion/fortigate_to_palo_alto/planning/vips.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py"
+      ],
+      "value": "vip"
+    },
+    {
+      "definition_line": 34,
+      "name": "VIP6",
+      "registration_sites": [
+        {
+          "kind": "VIP6",
+          "line": 205,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.VIP6, ipv6_vips(config))"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py"
+      ],
+      "value": "vip6"
+    },
+    {
+      "definition_line": 35,
+      "name": "VIP_GROUP",
+      "registration_sites": [
+        {
+          "kind": "VIP_GROUP",
+          "line": 209,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.VIP_GROUP,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 8,
+      "use_files": [
+        "src/fwmigrate/conversion/fortigate_to_palo_alto/planning/vips.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py"
+      ],
+      "value": "vip_group"
+    },
+    {
+      "definition_line": 36,
+      "name": "VIP_GROUP6",
+      "registration_sites": [
+        {
+          "kind": "VIP_GROUP6",
+          "line": 212,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.VIP_GROUP6, ipv6_vip_groups(config))"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 2,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/vip_consumers.py"
+      ],
+      "value": "vip_group6"
+    },
+    {
+      "definition_line": 38,
+      "name": "IP_POOL",
+      "registration_sites": [
+        {
+          "kind": "IP_POOL",
+          "line": 216,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.IP_POOL,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 8,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/transform/nat.py"
+      ],
+      "value": "ip_pool"
+    },
+    {
+      "definition_line": 39,
+      "name": "IP_POOL6",
+      "registration_sites": [
+        {
+          "kind": "IP_POOL6",
+          "line": 219,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.IP_POOL6, ipv6_ip_pools(config))"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "ip_pool6"
+    },
+    {
+      "definition_line": 41,
+      "name": "LOCAL_USER",
+      "registration_sites": [
+        {
+          "kind": "LOCAL_USER",
+          "line": 221,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.LOCAL_USER, config.identity.local_users)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 7,
+      "use_files": [
+        "src/fwmigrate/source_reporting/identity.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "local_user"
+    },
+    {
+      "definition_line": 42,
+      "name": "USER_GROUP",
+      "registration_sites": [
+        {
+          "kind": "USER_GROUP",
+          "line": 225,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.USER_GROUP,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 16,
+      "use_files": [
+        "src/fwmigrate/source_reporting/identity.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "user_group"
+    },
+    {
+      "definition_line": 43,
+      "name": "FSSO_GROUP",
+      "registration_sites": [
+        {
+          "kind": "FSSO_GROUP",
+          "line": 228,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.FSSO_GROUP, config.identity.fsso_groups)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 1,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "fsso_group"
+    },
+    {
+      "definition_line": 44,
+      "name": "FSSO_SERVER",
+      "registration_sites": [
+        {
+          "kind": "FSSO_SERVER",
+          "line": 229,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.FSSO_SERVER, config.identity.fsso_servers)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 2,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/derived.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "fsso_server"
+    },
+    {
+      "definition_line": 46,
+      "name": "SSL_VPN_PORTAL",
+      "registration_sites": [
+        {
+          "kind": "SSL_VPN_PORTAL",
+          "line": 238,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.SSL_VPN_PORTAL,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 1,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "ssl_vpn_portal"
+    },
+    {
+      "definition_line": 48,
+      "name": "PROFILE_GROUP",
+      "registration_sites": [
+        {
+          "kind": "PROFILE_GROUP",
+          "line": 244,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.PROFILE_GROUP,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "profile_group"
+    },
+    {
+      "definition_line": 49,
+      "name": "PROTOCOL_OPTIONS",
+      "registration_sites": [
+        {
+          "kind": "PROTOCOL_OPTIONS",
+          "line": 247,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.security.protocol_options_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 4,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "protocol_options"
+    },
+    {
+      "definition_line": 50,
+      "name": "PER_IP_SHAPER",
+      "registration_sites": [
+        {
+          "kind": "PER_IP_SHAPER",
+          "line": 248,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.PER_IP_SHAPER, config.network.per_ip_shapers)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/export/excel_rows/policies.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/web_report/policies.py"
+      ],
+      "value": "per_ip_shaper"
+    },
+    {
+      "definition_line": 51,
+      "name": "IPS_SENSOR",
+      "registration_sites": [
+        {
+          "kind": "IPS_SENSOR",
+          "line": 254,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.IPS_SENSOR,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "ips_sensor"
+    },
+    {
+      "definition_line": 52,
+      "name": "ADMIN_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "ADMIN_PROFILE",
+          "line": 295,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.ADMIN_PROFILE, config.system.admin_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/source_reporting/identity.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "admin_profile"
+    },
+    {
+      "definition_line": 54,
+      "name": "AV_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "AV_PROFILE",
+          "line": 258,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.AV_PROFILE, config.security.antivirus_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "av_profile"
+    },
+    {
+      "definition_line": 55,
+      "name": "WEBFILTER_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "WEBFILTER_PROFILE",
+          "line": 259,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.WEBFILTER_PROFILE, config.security.web_filter_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "webfilter_profile"
+    },
+    {
+      "definition_line": 56,
+      "name": "DNSFILTER_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "DNSFILTER_PROFILE",
+          "line": 260,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.DNSFILTER_PROFILE, config.security.dns_filter_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 4,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "dnsfilter_profile"
+    },
+    {
+      "definition_line": 57,
+      "name": "APPLICATION_LIST",
+      "registration_sites": [
+        {
+          "kind": "APPLICATION_LIST",
+          "line": 261,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.APPLICATION_LIST, config.security.application_lists)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "application_list"
+    },
+    {
+      "definition_line": 58,
+      "name": "SSL_SSH_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "SSL_SSH_PROFILE",
+          "line": 262,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SSL_SSH_PROFILE, config.security.ssl_ssh_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "ssl_ssh_profile"
+    },
+    {
+      "definition_line": 59,
+      "name": "FILE_FILTER_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "FILE_FILTER_PROFILE",
+          "line": 263,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.FILE_FILTER_PROFILE, config.security.file_filter_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "file_filter_profile"
+    },
+    {
+      "definition_line": 60,
+      "name": "EMAILFILTER_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "EMAILFILTER_PROFILE",
+          "line": 264,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.EMAILFILTER_PROFILE, config.security.email_filter_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "emailfilter_profile"
+    },
+    {
+      "definition_line": 61,
+      "name": "VOIP_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "VOIP_PROFILE",
+          "line": 265,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.VOIP_PROFILE, config.security.voip_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "voip_profile"
+    },
+    {
+      "definition_line": 62,
+      "name": "WAF_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "WAF_PROFILE",
+          "line": 266,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.WAF_PROFILE, config.security.waf_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "waf_profile"
+    },
+    {
+      "definition_line": 63,
+      "name": "DLP_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "DLP_PROFILE",
+          "line": 267,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.DLP_PROFILE, config.security.dlp_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 6,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "dlp_profile"
+    },
+    {
+      "definition_line": 64,
+      "name": "DLP_SENSOR",
+      "registration_sites": [
+        {
+          "kind": "DLP_SENSOR",
+          "line": 275,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "\"dlp sensor\": ReferenceKind.DLP_SENSOR,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 2,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "dlp_sensor"
+    },
+    {
+      "definition_line": 65,
+      "name": "DLP_DICTIONARY",
+      "registration_sites": [
+        {
+          "kind": "DLP_DICTIONARY",
+          "line": 276,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "\"dlp dictionary\": ReferenceKind.DLP_DICTIONARY,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "dlp_dictionary"
+    },
+    {
+      "definition_line": 66,
+      "name": "DLP_DATA_TYPE",
+      "registration_sites": [
+        {
+          "kind": "DLP_DATA_TYPE",
+          "line": 277,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "\"dlp data-type\": ReferenceKind.DLP_DATA_TYPE,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "dlp_data_type"
+    },
+    {
+      "definition_line": 67,
+      "name": "DLP_FILEPATTERN",
+      "registration_sites": [
+        {
+          "kind": "DLP_FILEPATTERN",
+          "line": 278,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "\"dlp filepattern\": ReferenceKind.DLP_FILEPATTERN,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "dlp_filepattern"
+    },
+    {
+      "definition_line": 68,
+      "name": "AUTOMATION_TRIGGER",
+      "registration_sites": [
+        {
+          "kind": "AUTOMATION_TRIGGER",
+          "line": 268,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "for kind, objects in ((ReferenceKind.AUTOMATION_TRIGGER, config.automation.automation_triggers),"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 2,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "automation_trigger"
+    },
+    {
+      "definition_line": 69,
+      "name": "AUTOMATION_ACTION",
+      "registration_sites": [
+        {
+          "kind": "AUTOMATION_ACTION",
+          "line": 269,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "(ReferenceKind.AUTOMATION_ACTION, config.automation.automation_actions)):"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 2,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "automation_action"
+    },
+    {
+      "definition_line": 70,
+      "name": "AUTH_SCHEME",
+      "registration_sites": [
+        {
+          "kind": "AUTH_SCHEME",
+          "line": 282,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.AUTH_SCHEME, config.identity.authentication_schemes)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "auth_scheme"
+    },
+    {
+      "definition_line": 71,
+      "name": "TRAFFIC_SHAPER",
+      "registration_sites": [
+        {
+          "kind": "TRAFFIC_SHAPER",
+          "line": 283,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.network.traffic_shapers)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 8,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/export/excel_rows/policies.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/web_report/policies.py"
+      ],
+      "value": "traffic_shaper"
+    },
+    {
+      "definition_line": 72,
+      "name": "INTERNET_SERVICE_NAME",
+      "registration_sites": [
+        {
+          "kind": "INTERNET_SERVICE_NAME",
+          "line": 249,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.internet_service_names)"
+        },
+        {
+          "kind": "INTERNET_SERVICE_NAME",
+          "line": 250,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.custom_internet_services)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 6,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "internet_service_name"
+    },
+    {
+      "definition_line": 73,
+      "name": "LDB_MONITOR",
+      "registration_sites": [
+        {
+          "kind": "LDB_MONITOR",
+          "line": 284,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.LDB_MONITOR, config.nat.ldb_monitors)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 7,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+      ],
+      "value": "ldb_monitor"
+    },
+    {
+      "definition_line": 75,
+      "name": "LDAP_SERVER",
+      "registration_sites": [
+        {
+          "kind": "LDAP_SERVER",
+          "line": 285,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.LDAP_SERVER, config.identity.ldap_servers)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 9,
+      "use_files": [
+        "src/fwmigrate/source_reporting/identity.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "ldap_server"
+    },
+    {
+      "definition_line": 76,
+      "name": "RADIUS_SERVER",
+      "registration_sites": [
+        {
+          "kind": "RADIUS_SERVER",
+          "line": 286,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.RADIUS_SERVER, config.identity.radius_servers)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 8,
+      "use_files": [
+        "src/fwmigrate/source_reporting/identity.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "radius_server"
+    },
+    {
+      "definition_line": 77,
+      "name": "TACACS_SERVER",
+      "registration_sites": [
+        {
+          "kind": "TACACS_SERVER",
+          "line": 287,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.TACACS_SERVER, config.identity.tacacs_servers)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 6,
+      "use_files": [
+        "src/fwmigrate/source_reporting/identity.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "tacacs_server"
+    },
+    {
+      "definition_line": 78,
+      "name": "SAML_SERVER",
+      "registration_sites": [
+        {
+          "kind": "SAML_SERVER",
+          "line": 288,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SAML_SERVER, config.identity.saml_servers)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 4,
+      "use_files": [
+        "src/fwmigrate/source_reporting/identity.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "saml_server"
+    },
+    {
+      "definition_line": 80,
+      "name": "IPSEC_PHASE1",
+      "registration_sites": [
+        {
+          "kind": "IPSEC_PHASE1",
+          "line": 299,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.IPSEC_PHASE1,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "ipsec_phase1"
+    },
+    {
+      "definition_line": 81,
+      "name": "IPSEC_POLICY_PHASE1",
+      "registration_sites": [
+        {
+          "kind": "IPSEC_POLICY_PHASE1",
+          "line": 302,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.vpn.ipsec_policy_phase1)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "ipsec_policy_phase1"
+    },
+    {
+      "definition_line": 83,
+      "name": "WTP_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "WTP_PROFILE",
+          "line": 289,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.WTP_PROFILE, config.wireless.wtp_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "wtp_profile"
+    },
+    {
+      "definition_line": 84,
+      "name": "SWITCH_PORT_POLICY",
+      "registration_sites": [
+        {
+          "kind": "SWITCH_PORT_POLICY",
+          "line": 290,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SWITCH_PORT_POLICY, config.switching.switch_port_policies)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "switch_port_policy"
+    },
+    {
+      "definition_line": 85,
+      "name": "SWITCH_LLDP_PROFILE",
+      "registration_sites": [
+        {
+          "kind": "SWITCH_LLDP_PROFILE",
+          "line": 291,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SWITCH_LLDP_PROFILE, config.switching.switch_lldp_profiles)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "switch_lldp_profile"
+    },
+    {
+      "definition_line": 86,
+      "name": "SWITCH_QOS_POLICY",
+      "registration_sites": [
+        {
+          "kind": "SWITCH_QOS_POLICY",
+          "line": 292,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SWITCH_QOS_POLICY, config.switching.switch_qos_policies)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 5,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "switch_qos_policy"
+    },
+    {
+      "definition_line": 87,
+      "name": "SWITCH_VLAN_POLICY",
+      "registration_sites": [
+        {
+          "kind": "SWITCH_VLAN_POLICY",
+          "line": 293,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "_add_named(index, ReferenceKind.SWITCH_VLAN_POLICY, config.switching.switch_vlan_policies)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "switch_vlan_policy"
+    },
+    {
+      "definition_line": 88,
+      "name": "MANAGED_SWITCH",
+      "registration_sites": [
+        {
+          "kind": "MANAGED_SWITCH",
+          "line": 330,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=switch.switch_id, target=switch)"
+        },
+        {
+          "kind": "MANAGED_SWITCH",
+          "line": 333,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=alias, target=switch)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "managed_switch"
+    },
+    {
+      "definition_line": 89,
+      "name": "MANAGED_SWITCH_PORT",
+      "registration_sites": [
+        {
+          "kind": "MANAGED_SWITCH_PORT",
+          "line": 336,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.MANAGED_SWITCH_PORT,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 1,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "managed_switch_port"
+    },
+    {
+      "definition_line": 91,
+      "name": "SDWAN_MEMBER",
+      "registration_sites": [
+        {
+          "kind": "SDWAN_MEMBER",
+          "line": 307,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "index.add(ReferenceKind.SDWAN_MEMBER, vdom=sdwan.vdom, name=str(member.seq_num), target=member)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "sdwan_member"
+    },
+    {
+      "definition_line": 92,
+      "name": "SDWAN_HEALTH_CHECK",
+      "registration_sites": [
+        {
+          "kind": "SDWAN_HEALTH_CHECK",
+          "line": 309,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "index.add(ReferenceKind.SDWAN_HEALTH_CHECK, vdom=sdwan.vdom, name=health.name, target=health)"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 3,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+      ],
+      "value": "sdwan_health_check"
+    },
+    {
+      "definition_line": 93,
+      "name": "SDWAN_ZONE",
+      "registration_sites": [
+        {
+          "kind": "SDWAN_ZONE",
+          "line": 312,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.SDWAN_ZONE,"
+        },
+        {
+          "kind": "SDWAN_ZONE",
+          "line": 320,
+          "operation": "reference candidate registration in build_reference_index",
+          "source": "ReferenceKind.SDWAN_ZONE,"
+        }
+      ],
+      "registration_status": "indexed",
+      "use_count": 9,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/index.py",
+        "src/fwmigrate/vendors/fortigate/relationships/references/models.py",
+        "src/fwmigrate/vendors/fortigate/transform/nat.py"
+      ],
+      "value": "sdwan_zone"
+    },
+    {
+      "definition_line": 94,
+      "name": "SDWAN_HEALTH_CHECK_SLA",
+      "registration_sites": [],
+      "registration_status": "parent_scoped_special_resolver",
+      "use_count": 1,
+      "use_files": [
+        "src/fwmigrate/vendors/fortigate/relationships/references/broken.py"
+      ],
+      "value": "sdwan_health_check_sla"
+    }
+  ],
+  "registration_sites": [
+    {
+      "kind": "INTERFACE",
+      "line": 139,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.INTERFACE,"
+    },
+    {
+      "kind": "ZONE",
+      "line": 145,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.ZONE,"
+    },
+    {
+      "kind": "ADDRESS6",
+      "line": 151,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.ADDRESS6"
+    },
+    {
+      "kind": "ADDRESS",
+      "line": 153,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "else ReferenceKind.ADDRESS,"
+    },
+    {
+      "kind": "ADDRESS_GROUP6",
+      "line": 161,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.ADDRESS_GROUP6"
+    },
+    {
+      "kind": "ADDRESS_GROUP",
+      "line": 163,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "else ReferenceKind.ADDRESS_GROUP,"
+    },
+    {
+      "kind": "WILDCARD_FQDN",
+      "line": 171,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.WILDCARD_FQDN,"
+    },
+    {
+      "kind": "EXTERNAL_ADDRESS",
+      "line": 178,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.EXTERNAL_ADDRESS,"
+    },
+    {
+      "kind": "SERVICE",
+      "line": 186,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.SERVICE,"
+    },
+    {
+      "kind": "SERVICE_GROUP",
+      "line": 192,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.SERVICE_GROUP,"
+    },
+    {
+      "kind": "SCHEDULE",
+      "line": 196,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SCHEDULE, config.objects.one_time_schedules)"
+    },
+    {
+      "kind": "SCHEDULE",
+      "line": 197,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SCHEDULE, config.objects.recurring_schedules)"
+    },
+    {
+      "kind": "SCHEDULE_GROUP",
+      "line": 198,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SCHEDULE_GROUP, config.objects.schedule_groups)"
+    },
+    {
+      "kind": "VIP",
+      "line": 202,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.VIP,"
+    },
+    {
+      "kind": "VIP6",
+      "line": 205,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.VIP6, ipv6_vips(config))"
+    },
+    {
+      "kind": "VIP_GROUP",
+      "line": 209,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.VIP_GROUP,"
+    },
+    {
+      "kind": "VIP_GROUP6",
+      "line": 212,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.VIP_GROUP6, ipv6_vip_groups(config))"
+    },
+    {
+      "kind": "IP_POOL",
+      "line": 216,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.IP_POOL,"
+    },
+    {
+      "kind": "IP_POOL6",
+      "line": 219,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.IP_POOL6, ipv6_ip_pools(config))"
+    },
+    {
+      "kind": "LOCAL_USER",
+      "line": 221,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.LOCAL_USER, config.identity.local_users)"
+    },
+    {
+      "kind": "PROXY_ADDRESS",
+      "line": 222,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.PROXY_ADDRESS, config.objects.proxy_addresses)"
+    },
+    {
+      "kind": "USER_GROUP",
+      "line": 225,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.USER_GROUP,"
+    },
+    {
+      "kind": "FSSO_GROUP",
+      "line": 228,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.FSSO_GROUP, config.identity.fsso_groups)"
+    },
+    {
+      "kind": "FSSO_SERVER",
+      "line": 229,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.FSSO_SERVER, config.identity.fsso_servers)"
+    },
+    {
+      "kind": "MULTICAST_ADDRESS",
+      "line": 232,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.MULTICAST_ADDRESS,"
+    },
+    {
+      "kind": "SSL_VPN_PORTAL",
+      "line": 238,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.SSL_VPN_PORTAL,"
+    },
+    {
+      "kind": "PROFILE_GROUP",
+      "line": 244,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.PROFILE_GROUP,"
+    },
+    {
+      "kind": "PROTOCOL_OPTIONS",
+      "line": 247,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.PROTOCOL_OPTIONS, config.security.protocol_options_profiles)"
+    },
+    {
+      "kind": "PER_IP_SHAPER",
+      "line": 248,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.PER_IP_SHAPER, config.network.per_ip_shapers)"
+    },
+    {
+      "kind": "INTERNET_SERVICE_NAME",
+      "line": 249,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.internet_service_names)"
+    },
+    {
+      "kind": "INTERNET_SERVICE_NAME",
+      "line": 250,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.INTERNET_SERVICE_NAME, config.objects.custom_internet_services)"
+    },
+    {
+      "kind": "IPS_SENSOR",
+      "line": 254,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.IPS_SENSOR,"
+    },
+    {
+      "kind": "AV_PROFILE",
+      "line": 258,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.AV_PROFILE, config.security.antivirus_profiles)"
+    },
+    {
+      "kind": "WEBFILTER_PROFILE",
+      "line": 259,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.WEBFILTER_PROFILE, config.security.web_filter_profiles)"
+    },
+    {
+      "kind": "DNSFILTER_PROFILE",
+      "line": 260,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.DNSFILTER_PROFILE, config.security.dns_filter_profiles)"
+    },
+    {
+      "kind": "APPLICATION_LIST",
+      "line": 261,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.APPLICATION_LIST, config.security.application_lists)"
+    },
+    {
+      "kind": "SSL_SSH_PROFILE",
+      "line": 262,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SSL_SSH_PROFILE, config.security.ssl_ssh_profiles)"
+    },
+    {
+      "kind": "FILE_FILTER_PROFILE",
+      "line": 263,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.FILE_FILTER_PROFILE, config.security.file_filter_profiles)"
+    },
+    {
+      "kind": "EMAILFILTER_PROFILE",
+      "line": 264,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.EMAILFILTER_PROFILE, config.security.email_filter_profiles)"
+    },
+    {
+      "kind": "VOIP_PROFILE",
+      "line": 265,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.VOIP_PROFILE, config.security.voip_profiles)"
+    },
+    {
+      "kind": "WAF_PROFILE",
+      "line": 266,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.WAF_PROFILE, config.security.waf_profiles)"
+    },
+    {
+      "kind": "DLP_PROFILE",
+      "line": 267,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.DLP_PROFILE, config.security.dlp_profiles)"
+    },
+    {
+      "kind": "AUTOMATION_TRIGGER",
+      "line": 268,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "for kind, objects in ((ReferenceKind.AUTOMATION_TRIGGER, config.automation.automation_triggers),"
+    },
+    {
+      "kind": "AUTOMATION_ACTION",
+      "line": 269,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "(ReferenceKind.AUTOMATION_ACTION, config.automation.automation_actions)):"
+    },
+    {
+      "kind": "DLP_SENSOR",
+      "line": 275,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "\"dlp sensor\": ReferenceKind.DLP_SENSOR,"
+    },
+    {
+      "kind": "DLP_DICTIONARY",
+      "line": 276,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "\"dlp dictionary\": ReferenceKind.DLP_DICTIONARY,"
+    },
+    {
+      "kind": "DLP_DATA_TYPE",
+      "line": 277,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "\"dlp data-type\": ReferenceKind.DLP_DATA_TYPE,"
+    },
+    {
+      "kind": "DLP_FILEPATTERN",
+      "line": 278,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "\"dlp filepattern\": ReferenceKind.DLP_FILEPATTERN,"
+    },
+    {
+      "kind": "AUTH_SCHEME",
+      "line": 282,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.AUTH_SCHEME, config.identity.authentication_schemes)"
+    },
+    {
+      "kind": "TRAFFIC_SHAPER",
+      "line": 283,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.TRAFFIC_SHAPER, config.network.traffic_shapers)"
+    },
+    {
+      "kind": "LDB_MONITOR",
+      "line": 284,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.LDB_MONITOR, config.nat.ldb_monitors)"
+    },
+    {
+      "kind": "LDAP_SERVER",
+      "line": 285,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.LDAP_SERVER, config.identity.ldap_servers)"
+    },
+    {
+      "kind": "RADIUS_SERVER",
+      "line": 286,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.RADIUS_SERVER, config.identity.radius_servers)"
+    },
+    {
+      "kind": "TACACS_SERVER",
+      "line": 287,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.TACACS_SERVER, config.identity.tacacs_servers)"
+    },
+    {
+      "kind": "SAML_SERVER",
+      "line": 288,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SAML_SERVER, config.identity.saml_servers)"
+    },
+    {
+      "kind": "WTP_PROFILE",
+      "line": 289,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.WTP_PROFILE, config.wireless.wtp_profiles)"
+    },
+    {
+      "kind": "SWITCH_PORT_POLICY",
+      "line": 290,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SWITCH_PORT_POLICY, config.switching.switch_port_policies)"
+    },
+    {
+      "kind": "SWITCH_LLDP_PROFILE",
+      "line": 291,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SWITCH_LLDP_PROFILE, config.switching.switch_lldp_profiles)"
+    },
+    {
+      "kind": "SWITCH_QOS_POLICY",
+      "line": 292,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SWITCH_QOS_POLICY, config.switching.switch_qos_policies)"
+    },
+    {
+      "kind": "SWITCH_VLAN_POLICY",
+      "line": 293,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.SWITCH_VLAN_POLICY, config.switching.switch_vlan_policies)"
+    },
+    {
+      "kind": "ADMIN_PROFILE",
+      "line": 295,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.ADMIN_PROFILE, config.system.admin_profiles)"
+    },
+    {
+      "kind": "IPSEC_PHASE1",
+      "line": 299,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.IPSEC_PHASE1,"
+    },
+    {
+      "kind": "IPSEC_POLICY_PHASE1",
+      "line": 302,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "_add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.vpn.ipsec_policy_phase1)"
+    },
+    {
+      "kind": "SDWAN_MEMBER",
+      "line": 307,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "index.add(ReferenceKind.SDWAN_MEMBER, vdom=sdwan.vdom, name=str(member.seq_num), target=member)"
+    },
+    {
+      "kind": "SDWAN_HEALTH_CHECK",
+      "line": 309,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "index.add(ReferenceKind.SDWAN_HEALTH_CHECK, vdom=sdwan.vdom, name=health.name, target=health)"
+    },
+    {
+      "kind": "SDWAN_ZONE",
+      "line": 312,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.SDWAN_ZONE,"
+    },
+    {
+      "kind": "SDWAN_ZONE",
+      "line": 320,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.SDWAN_ZONE,"
+    },
+    {
+      "kind": "MANAGED_SWITCH",
+      "line": 330,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=switch.switch_id, target=switch)"
+    },
+    {
+      "kind": "MANAGED_SWITCH",
+      "line": 333,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=alias, target=switch)"
+    },
+    {
+      "kind": "MANAGED_SWITCH_PORT",
+      "line": 336,
+      "operation": "reference candidate registration in build_reference_index",
+      "source": "ReferenceKind.MANAGED_SWITCH_PORT,"
+    }
+  ],
+  "schema_version": 2,
+  "source_identity_files": [
+    "src/fwmigrate/vendors/fortigate/extraction/common.py",
+    "src/fwmigrate/vendors/fortigate/extraction/coverage.py",
+    "src/fwmigrate/vendors/fortigate/extraction/section_index.py",
+    "src/fwmigrate/vendors/fortigate/extraction/source_inventory.py",
+    "src/fwmigrate/vendors/fortigate/model/common/base.py",
+    "src/fwmigrate/vendors/fortigate/model/common/scope.py",
+    "src/fwmigrate/vendors/fortigate/model/common/source_identity.py",
+    "src/fwmigrate/vendors/fortigate/relationships/references/broken.py",
+    "src/fwmigrate/vendors/fortigate/relationships/references/models.py"
+  ],
+  "special_resolvers": [
+    {
+      "line": 101,
+      "name": "resolve_route_destination",
+      "path": "src/fwmigrate/conversion/fortigate_to_palo_alto/planning/routing.py"
+    },
+    {
+      "line": 27,
+      "name": "resolve_ipam_pool",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 37,
+      "name": "resolve_sdwan_service_sla",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 55,
+      "name": "resolve_administrator_remote_groups",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 344,
+      "name": "resolve_internet_service_name",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 355,
+      "name": "resolve_scoped_reference",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 367,
+      "name": "resolve_auth_schemes",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 375,
+      "name": "resolve_switch_8021x_refs",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 389,
+      "name": "resolve_proxy_address_refs",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 404,
+      "name": "index_dns_domain_filter_tables",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 412,
+      "name": "resolve_dns_domain_filter_table",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/references/index.py"
+    },
+    {
+      "line": 8,
+      "name": "resolve_sdwan_member_zone",
+      "path": "src/fwmigrate/vendors/fortigate/relationships/sdwan.py"
+    },
+    {
+      "line": 104,
+      "name": "resolve_vpn_field",
+      "path": "src/fwmigrate/vendors/fortigate/transform/effective_values.py"
+    }
+  ],
+  "status": "complete_source_inventory",
+  "synthetic_fixtures": [
+    "identity_authentication_full.conf",
+    "multi_vendor_blockers.conf",
+    "multi_vendor_explicit.conf",
+    "p0_edge_cases.conf",
+    "p0_migration_critical.conf",
+    "palo_alto_mvp.conf",
+    "r1-managed-switch-topology (generated: duplicate switch alias and cyclic groups)"
+  ],
+  "targeted_test_modules": [
+    "tests/vendors/fortigate/test_domain_aggregates.py",
+    "tests/vendors/fortigate/test_domain_consumers.py",
+    "tests/vendors/fortigate/test_extraction_domains.py",
+    "tests/vendors/fortigate/test_fortilink_topology.py",
+    "tests/vendors/fortigate/test_interface_topology.py",
+    "tests/vendors/fortigate/test_ipv6_semantics.py",
+    "tests/vendors/fortigate/test_model_domain_layout.py",
+    "tests/vendors/fortigate/test_reference_semantics.py",
+    "tests/vendors/fortigate/test_reference_visibility.py",
+    "tests/vendors/fortigate/test_scope_propagation.py",
+    "tests/vendors/fortigate/test_sdwan_membership.py",
+    "tests/vendors/fortigate/test_source_identity.py",
+    "tests/vendors/fortigate/test_ssl_vpn_observations.py",
+    "tests/vendors/fortigate/test_validation.py",
+    "tests/vendors/fortigate/test_vip_exposure.py",
+    "tests/vendors/fortigate/test_vpn.py"
+  ]
+}

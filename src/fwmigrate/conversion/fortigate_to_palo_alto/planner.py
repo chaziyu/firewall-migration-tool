@@ -1,5 +1,6 @@
 """FortiGate to Palo Alto migration planner."""
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from typing import Any
 from .planning.addresses import explicit_all_vdoms, plan_addresses
 from .planning.dhcp import plan_dhcp
@@ -15,7 +16,7 @@ from .planning.vpn import attach_vpn_interfaces, plan_site_to_site_vpn
 from .vpn_retirement import apply_vpn_retirement
 from .requirements import build_mapping_requirements
 from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan, PANMigrationStatus
-from fwmigrate.vendors.fortigate.relationships.references.models import owned_vdom
+from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
 from .options import PANMigrationOptions
 
 
@@ -46,7 +47,7 @@ class FortiGateToPaloAltoPlanner:
         if scope == "services":
             collections = ("services", "service_groups")
         if scope not in {"services", "objects", "addresses"}:
-            collections += ("interfaces", "zones", "policies", "central_snat", "vips",
+            collections += ("interfaces", "zones", "firewall_policies", "central_snat_rules", "vips",
                             "vip_groups", "ip_pools", "static_routes", "dhcp_servers",
                             "schedule_groups", "one_time_schedules", "recurring_schedules",
                             "ipsec_phase1", "ipsec_phase2")
@@ -59,7 +60,7 @@ class FortiGateToPaloAltoPlanner:
                     or getattr(item, "seq_num", None) or getattr(item, "id", None) or "<unnamed>"
                 )),
             )
-            for collection in collections for item in getattr(source, collection, ())
+            for collection in collections for item in collection_at(source, (COLLECTION_DOMAINS[collection], collection))
             if owned_vdom(item) is None
         )
         if scope_issues:

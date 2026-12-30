@@ -499,14 +499,14 @@ def test_address_netmask_normalization_and_group_metadata():
     assert normalize_address_subnet("192.0.2.10/32") == "192.0.2.10/32"
     assert normalize_address_subnet("192.0.2.10 255.0.255.0") is None
     assert normalize_address_subnet("192.0.2.10 0.0.0.255") is None
-    src = FortiGateConfig(addresses=[
+    src = FortiGateConfig(objects={"addresses": [
         FGAddress(name="net", type="ipmask", subnet="10.240.15.0 255.255.0.0"),
         FGAddress(name="host", type="fqdn", fqdn="host.example.invalid"),
         FGAddress(name="wild", type="fqdn", fqdn="*.example.invalid"),
-    ], address_groups=[
+    ], "address_groups": [
         FGAddressGroup(name="netgroup", type="folder", category="default", allow_routing="enable", members=["net"]),
         FGAddressGroup(name="excluded", members=["net", "host"], exclude="enable", exclude_members=["host"]),
-    ])
+    ]})
     addresses, groups, _ = plan_addresses(src, _options())
     assert addresses[0].value == "10.240.0.0/16"
     assert addresses[0].status is PANMigrationStatus.SUPPORTED
@@ -517,13 +517,16 @@ def test_address_netmask_normalization_and_group_metadata():
 
 
 def test_named_static_route_expansion_is_complete_and_atomic():
-    src = FortiGateConfig(addresses=[
+    src = FortiGateConfig(objects={"addresses": [
         FGAddress(name="A", type="ipmask", subnet="192.0.2.0/25"),
         FGAddress(name="B", type="ipmask", subnet="192.0.2.128/25"),
-    ], address_groups=[
+    ], "address_groups": [
         FGAddressGroup(name="G", type="default", members=["A", "B"], allow_routing="enable"),
         FGAddressGroup(name="bad", members=["A", "missing"]),
-    ], static_routes=[FGStaticRoute(seq_num=10, dstaddr="G", blackhole="enable", distance=10)])
+    ]},
+        routing={
+            "static_routes": [FGStaticRoute(seq_num=10, dstaddr="G", blackhole="enable", distance=10)],
+        })
     assert resolve_route_destination(src, "root", "G") == (("192.0.2.0/25", "192.0.2.128/25"), None)
     assert resolve_route_destination(src, "root", "bad")[0] == ()
     routes = plan_routes(src, _options())
@@ -552,21 +555,41 @@ def test_vip_identical_port_ranges_do_not_translate_or_prove_overlap_independent
 
 
 def test_explicit_all_requires_verified_protocol_zero_and_no_custom_override():
-    source = FortiGateConfig(services=[FGService(name="ALL", protocol="IP", protocol_number=0)],
-                      service_groups=[FGServiceGroup(name="G", members=["ALL"])])
+    source = FortiGateConfig(objects={"services": [FGService(name="ALL", protocol="IP", protocol_number=0)], "service_groups": [FGServiceGroup(name="G", members=["ALL"])]})
     assert verified_native_all_scopes(source) == {"root"}
     views = transform_services(source)
     assert _service_matches(["ALL"], "root", views, native_all=True) == ("ALL",)
     assert _service_matches(["G"], "root", views, native_all=True) is None
-    assert not verified_native_all_scopes(source.model_copy(update={"services": [FGService(name="ALL", protocol="IP", protocol_number=47)]}))
-    assert not verified_native_all_scopes(source.model_copy(update={"services": [FGService(name="ALL", protocol="IP")]}))
+    for service in (FGService(name="ALL", protocol="IP", protocol_number=47),
+                    FGService(name="ALL", protocol="IP")):
+        changed = source.model_copy(update={
+            "objects": source.objects.model_copy(update={"services": [service]})
+        })
+        assert not verified_native_all_scopes(changed)
 
 
 def test_vpn_retirement_never_emits_credentials():
-    src = FortiGateConfig(ipsec_phase1=[FGIPsecPhase1(name="branch", remote_gw="198.51.100.10", psk_configured=True)],
-        ipsec_phase2=[FGIPsecPhase2(name="p2", phase1name="branch", src_subnet="192.0.2.7/24", dst_subnet="198.51.100.0/24")])
+    src = FortiGateConfig(vpn={"ipsec_phase1": [FGIPsecPhase1(name="branch", remote_gw="198.51.100.10", psk_configured=True)], "ipsec_phase2": [FGIPsecPhase2(name="p2", phase1name="branch", src_subnet="192.0.2.7/24", dst_subnet="198.51.100.0/24")]})
     plan = FortiGateToPaloAltoPlanner().plan(src, None, _options())
     assert {issue.source.source_name for issue in plan.issues if issue.code.startswith("VPN_")} == {"branch", "p2"}
     rendered = PANSetRenderer().render(plan)
     assert not rendered.commands
     assert "198.51.100.10" not in str(rendered.report)
+
+
+
+def test_unverified_policy_and_central_snat_scope_blocks_planning():
+    from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
+    from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+    from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
+    from fwmigrate.vendors.fortigate.model.nat.central_snat import FGCentralSNAT
+
+    unknown = FGSourceScope(kind="unknown")
+    config = FortiGateConfig(
+        firewall={"firewall_policies": [FGFirewallPolicy(policy_id=1, source_scope=unknown)]},
+        nat={"central_snat_rules": [FGCentralSNAT(policy_id=2, source_scope=unknown)]},
+    )
+    plan = FortiGateToPaloAltoPlanner().plan(config, None)
+    assert {issue.source.source_kind for issue in plan.issues} == {"firewall_policies", "central_snat_rules"}
+    assert all(issue.code == "source_scope_unverified" for issue in plan.issues)
+    assert not plan.security_rules and not plan.nat_rules

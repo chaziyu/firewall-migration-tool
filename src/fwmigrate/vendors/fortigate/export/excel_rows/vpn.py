@@ -26,7 +26,7 @@ def _vpn_phase1_rows(
         for item in context.derived.topology.vpns
     }
 
-    for item in context.config.ipsec_phase1:
+    for item in context.config.vpn.ipsec_phase1:
         top = topology.get(
             (item.vdom, item.name)
         )
@@ -117,7 +117,7 @@ def _vpn_phase1_rows(
 def _policy_vpn_phase1_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     return _model_rows(
         context,
-        context.config.ipsec_policy_phase1,
+        context.config.vpn.ipsec_policy_phase1,
         headers,
         {
             "Name": "name",
@@ -157,7 +157,7 @@ def _vpn_phase2_rows(
         for item in context.derived.vpn.phase2
     }
 
-    for item in context.config.ipsec_phase2:
+    for item in context.config.vpn.ipsec_phase2:
         norm = normalized.get(
             ("route-based", item.vdom, item.name)
         )
@@ -209,7 +209,7 @@ def _vpn_phase2_rows(
 
 def _policy_vpn_phase2_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     normalized = {(item.vpn_type, item.vdom, item.name): item for item in context.derived.vpn.phase2}
-    for item in context.config.ipsec_policy_phase2:
+    for item in context.config.vpn.ipsec_policy_phase2:
         norm = normalized.get(("policy-based", item.vdom, item.name))
         row = {
             "Name": item.name, "Phase 1": item.phase1name, "Proposal": item.proposal,
@@ -234,7 +234,7 @@ def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
     analysis, _ = build_ssl_vpn_observations(context.config, context.extracted.source_metadata.fortios_version)
     rows = _model_rows(
         context,
-        context.config.ssl_vpn_settings,
+        context.config.vpn.ssl_vpn_settings,
         headers,
         {
             "Status": "status",
@@ -274,7 +274,7 @@ def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterat
         yield row
 
 def _ssl_realm_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    rows = list(_model_rows(context, context.config.ssl_vpn_realms, headers, {
+    rows = list(_model_rows(context, context.config.vpn.ssl_vpn_realms, headers, {
         "URL Path": "url_path",
         "Login Page Configured": lambda item: bool(item.login_page),
         "Login Page Length": lambda item: len(item.login_page or ""),
@@ -290,7 +290,7 @@ def _ssl_realm_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[
     return rows
 
 def _ssl_client_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    return _model_rows(context, context.config.ssl_vpn_clients, headers, {
+    return _model_rows(context, context.config.vpn.ssl_vpn_clients, headers, {
         "Name": "name", "Certificate": "certificate", "Class ID": "class_id", "Comment": "comment",
         "Distance": "distance", "Interface": "interface", "IPv4 Subnets": "ipv4_subnets",
         "IPv6 Subnets": "ipv6_subnets", "Peer": "peer", "Port": "port", "Priority": "priority",
@@ -305,7 +305,7 @@ def _ssl_portal_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
     _, analysis = build_ssl_vpn_observations(context.config, context.extracted.source_metadata.fortios_version)
     rows = _model_rows(
         context,
-        context.config.ssl_vpn_portals,
+        context.config.vpn.ssl_vpn_portals,
         headers,
         {
             "Name": "name",
@@ -335,7 +335,7 @@ def _ssl_portal_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
         yield row
 
 def _ssl_auth_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for settings in context.config.ssl_vpn_settings:
+    for settings in context.config.vpn.ssl_vpn_settings:
         for item in settings.authentication_rules:
             row = {
                 "ID": item.id,
@@ -360,7 +360,7 @@ def _ssl_auth_rule_rows(context: _ExcelContext, headers: Sequence[str]) -> Itera
             yield row
 
 def _ike_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    for item in context.config.ike_settings:
+    for item in context.config.vpn.ike_settings:
         yield {
             "DH Keypair Cache": item.dh_keypair_cache, "DH Keypair Count": item.dh_keypair_count,
             "DH Keypair Throttle": item.dh_keypair_throttle, "DH Mode": item.dh_mode,

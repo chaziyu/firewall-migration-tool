@@ -8,6 +8,8 @@ from ..model import (
     CiscoFTDConfig, CiscoFTDInterface, CiscoFTDIPv6Address,
     CiscoFTDManagementSetting, CiscoFTDStaticRoute,
 )
+from ..model.evidence.provenance import CiscoFTDSourceProvenance, source_provenance_attributes
+from ..model.scope import CiscoFTDSourceScope
 
 
 
@@ -18,7 +20,19 @@ class CiscoFTDParser:
         self.content = sanitize_raw_text(content)
         self.config = CiscoFTDConfig()
 
+    @staticmethod
+    def _source_locator(kind: str, source_path: str, line_start: int, line_end: int | None = None) -> dict:
+        return source_provenance_attributes(CiscoFTDSourceProvenance(
+            source_plane="ftd-cli",
+            source_path=source_path,
+            table_or_resource_kind=kind,
+            record_position=line_start,
+            line_range=(line_start, line_end if line_end is not None else line_start),
+            scope=CiscoFTDSourceScope(ownership="unknown", source_context="ftd-cli"),
+        ))
+
     def _parse_interface_block(self, lines: list[str], index: int) -> int:
+        start_line = index + 1
         line = lines[index].strip()
         match = re.fullmatch(r"interface\s+(\S+)", line, re.I)
         if not match:
@@ -113,6 +127,9 @@ class CiscoFTDParser:
         if record.nameif and record.nameif.lower() == "diagnostic":
             self.config.diagnostic_interface = record.name
         record.explicit_fields = list(dict.fromkeys(record.explicit_fields))
+        record.source_attributes.update(
+            self._source_locator("interface", "interfaces", start_line, index)
+        )
         self.config.interfaces.append(record)
         return index
 
@@ -123,7 +140,10 @@ class CiscoFTDParser:
         if len(parts) < offset + 4:
             self.config.static_routes.append(CiscoFTDStaticRoute(
                 name=f"route_{line_number}", address_family="ipv6" if ipv6 else "ipv4", raw_line=line,
-                source_attributes={"source_line_number": line_number},
+                source_attributes={
+                    "source_line_number": line_number,
+                    **self._source_locator("static-route", "routes", line_number),
+                },
             ))
             self.config.unsupported_evidence.append({
                 "source_path": "ftd-cli/routes",
@@ -144,7 +164,10 @@ class CiscoFTDParser:
             name=f"route_{line_number}", interface=interface, destination=destination,
             mask=mask, gateway=gateway, address_family="ipv6" if ipv6 else "ipv4",
             administrative_distance=distance, raw_line=line,
-            source_attributes={"source_line_number": line_number},
+            source_attributes={
+                "source_line_number": line_number,
+                **self._source_locator("static-route", "routes", line_number),
+            },
         ))
 
     def parse_raw(self) -> CiscoFTDConfig:
@@ -175,14 +198,20 @@ class CiscoFTDParser:
                 self.config.cmi_enabled = False
                 self.config.management_settings.append(CiscoFTDManagementSetting(
                     name="no", setting="management-interface convergence", values=[], raw_lines=[line],
-                    source_attributes={"source_line_number": index + 1, "raw_command": line, "negated": True},
+                    source_attributes={
+                        "source_line_number": index + 1, "raw_command": line, "negated": True,
+                        **self._source_locator("management-setting", "management", index + 1),
+                    },
                 ))
                 index += 1
                 continue
             if parts[0].lower() == "no":
                 self.config.management_settings.append(CiscoFTDManagementSetting(
                     name="no", setting="no", values=parts[1:], raw_lines=[line],
-                    source_attributes={"source_line_number": index + 1, "raw_command": line, "negated": True},
+                    source_attributes={
+                        "source_line_number": index + 1, "raw_command": line, "negated": True,
+                        **self._source_locator("management-setting", "management", index + 1),
+                    },
                 ))
                 index += 1
                 continue
@@ -201,7 +230,10 @@ class CiscoFTDParser:
             if lower_parts[0] in {"configure", "management", "show-network-style", "show"}:
                 self.config.management_settings.append(CiscoFTDManagementSetting(
                     name=parts[0], setting=" ".join(parts[:2]), values=parts[2:],
-                    raw_lines=[line], source_attributes={"source_line_number": index + 1, "raw_command": line},
+                    raw_lines=[line], source_attributes={
+                        "source_line_number": index + 1, "raw_command": line,
+                        **self._source_locator("management-setting", "management", index + 1),
+                    },
                 ))
             index += 1
         for section in scan_cisco_ftd_sections(self.content):

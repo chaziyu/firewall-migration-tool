@@ -84,7 +84,7 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path, monkey
          b"class-map DEFAULT\n match default-inspection-traffic\nservice-policy GLOBAL global\n"),
     ]))
     raw = tar([("var/tmp/backupSynthetic/0/vms/filebackup.tar.gz", inner)])
-    from fwmigrate.application.source.fmc_backup_acceptance import check_backup
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.acceptance import check_backup
 
     backup = tmp_path / "synthetic.tar"
     backup.write_bytes(raw)

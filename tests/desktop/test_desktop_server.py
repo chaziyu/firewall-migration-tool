@@ -83,7 +83,7 @@ def test_waitress_server_uses_loopback_ephemeral_port_and_reuses_connection(monk
         assert adjustments.threads == 2
         assert adjustments.connection_limit == 64
         assert adjustments.channel_timeout == 60
-        from fwmigrate.collection.cisco_ftd.fmc.backup_archive import BackupLimits
+        from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits
 
         assert adjustments.max_request_body_size == max(
             desktop_server._waitress_max_request_body_size(), BackupLimits().archive_bytes

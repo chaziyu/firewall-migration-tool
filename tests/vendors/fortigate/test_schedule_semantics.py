@@ -20,11 +20,11 @@ def test_all_schedule_forms_are_extracted_from_source():
     result = reporter.analyze_source((FIXTURES / "p0_migration_critical.conf").read_text())
     config = result.extracted.config
 
-    assert [item.name for item in config.recurring_schedules] == ["WORK_HOURS"]
-    assert config.recurring_schedules[0].days == ["monday", "tuesday", "wednesday", "thursday", "friday"]
-    assert [item.name for item in config.one_time_schedules] == ["MAINT_WINDOW"]
-    assert config.one_time_schedules[0].start == "01:00 2026/10/01"
-    assert config.schedule_groups[0].members == ["WORK_HOURS", "MAINT_WINDOW"]
+    assert [item.name for item in config.objects.recurring_schedules] == ["WORK_HOURS"]
+    assert config.objects.recurring_schedules[0].days == ["monday", "tuesday", "wednesday", "thursday", "friday"]
+    assert [item.name for item in config.objects.one_time_schedules] == ["MAINT_WINDOW"]
+    assert config.objects.one_time_schedules[0].start == "01:00 2026/10/01"
+    assert config.objects.schedule_groups[0].members == ["WORK_HOURS", "MAINT_WINDOW"]
     preview = reporter.build_preview(result)
     assert preview["summary"]["objects"]["schedules"] == 2
     assert preview["sections"]["schedule_groups"][0]["members"] == ["WORK_HOURS", "MAINT_WINDOW"]
@@ -32,19 +32,23 @@ def test_all_schedule_forms_are_extracted_from_source():
 
 def test_schedule_references_are_vdom_scoped_and_groups_resolve():
     config = FortiGateConfig(
-        one_time_schedules=[
-            FGOneTimeSchedule(name="maintenance", vdom="vdom-a"),
-            FGOneTimeSchedule(name="maintenance", vdom="root"),
-        ],
-        recurring_schedules=[FGRecurringSchedule(name="business", vdom="vdom-b")],
-        schedule_groups=[FGScheduleGroup(name="group", vdom="vdom-a", members=["maintenance"])],
-        administrators=[FGAdministrator(name="admin", schedule="maintenance")],
-        firewall_policies=[
-            FGFirewallPolicy(policy_id=1, vdom="vdom-a", schedule="group"),
-            FGFirewallPolicy(policy_id=2, vdom="vdom-a", schedule="business"),
-            FGFirewallPolicy(policy_id=3, vdom="vdom-a", schedule="missing"),
-            FGFirewallPolicy(policy_id=4, vdom="vdom-a", schedule="always"),
-        ],
+        objects={
+            "one_time_schedules": [
+                FGOneTimeSchedule(name="maintenance", vdom="vdom-a"),
+                FGOneTimeSchedule(name="maintenance", vdom="root"),
+            ],
+            "recurring_schedules": [FGRecurringSchedule(name="business", vdom="vdom-b")],
+            "schedule_groups": [FGScheduleGroup(name="group", vdom="vdom-a", members=["maintenance"])],
+        },
+        system={"administrators": [FGAdministrator(name="admin", schedule="maintenance")]},
+        firewall={
+            "firewall_policies": [
+                FGFirewallPolicy(policy_id=1, vdom="vdom-a", schedule="group"),
+                FGFirewallPolicy(policy_id=2, vdom="vdom-a", schedule="business"),
+                FGFirewallPolicy(policy_id=3, vdom="vdom-a", schedule="missing"),
+                FGFirewallPolicy(policy_id=4, vdom="vdom-a", schedule="always"),
+            ],
+        },
     )
 
     broken = collect_broken_references(config)
@@ -63,7 +67,7 @@ def test_unknown_schedule_fields_remain_in_raw_extra():
 end
 """
     )
-    schedule = result.extracted.config.recurring_schedules[0]
+    schedule = result.extracted.config.objects.recurring_schedules[0]
     assert schedule.raw_extra["future-setting"] == "retain-me"
 
 
@@ -123,13 +127,13 @@ end
     ) + 'end\n'
     analysis = reporter.analyze_source(source)
     config = analysis.extracted.config
-    assert [(item.vdom, item.members) for item in config.schedule_groups] == [('a', ['final']), ('b', ['final'])]
-    assert all(item.raw_extra == {'future-setting': 'retained'} for item in config.schedule_groups)
-    assert all(item.explicit_fields == {'members'} for item in config.schedule_groups)
-    assert [(item.vdom, item.start, item.end, item.expiration_days) for item in config.one_time_schedules] == [
+    assert [(item.vdom, item.members) for item in config.objects.schedule_groups] == [('a', ['final']), ('b', ['final'])]
+    assert all(item.raw_extra == {'future-setting': 'retained'} for item in config.objects.schedule_groups)
+    assert all(item.explicit_fields == {'members'} for item in config.objects.schedule_groups)
+    assert [(item.vdom, item.start, item.end, item.expiration_days) for item in config.objects.one_time_schedules] == [
         (vdom, None, '02:00 2026/10/01', 0) for vdom in ('a', 'b')
     ]
-    assert all(item.days == ['friday'] and item.explicit_fields == {'days'} for item in config.recurring_schedules)
+    assert all(item.days == ['friday'] and item.explicit_fields == {'days'} for item in config.objects.recurring_schedules)
     assert not any('Multiple explicit objects' in issue.message for issue in analysis.validation.issues)
     output = BytesIO()
     reporter.export_excel(analysis, output)

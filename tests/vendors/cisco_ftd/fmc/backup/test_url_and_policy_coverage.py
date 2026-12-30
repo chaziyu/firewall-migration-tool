@@ -11,8 +11,8 @@ from fwmigrate.vendors.cisco_ftd.fmc.backup.field_coverage import FieldCoverage
 from fwmigrate.vendors.cisco_ftd.fmc.backup.inspection import _safe_list
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import _rule, map_deployment
 from fwmigrate.vendors.cisco_ftd.fmc.backup.native_status import native_status
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_vpn_settings import project_vpn_setting
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import _inspection_settings
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.vpn_settings import project_vpn_setting
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import _inspection_settings
 from fwmigrate.vendors.cisco_ftd.fmc.backup.url_values import archived_unverified_host_pattern, archived_url_literal
 from fwmigrate.vendors.cisco_ftd.web_report.backup_evidence import _backup_detail_rows
 

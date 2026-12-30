@@ -115,3 +115,39 @@ def test_backup_reconciliation_consolidates_objects_interfaces_zones_and_out_of_
     assert ifaces[0]["reconciled"] is True
 
     assert preview["summary"]["validation"]["severity_counts"] == {"error": 0, "warning": 0, "info": 1}
+
+
+def test_inventory_uses_typed_identity_for_evidence_matching_without_changing_public_id():
+    record = CiscoFTDNetworkAddress(
+        source_id="net-1",
+        name="Typed Host",
+        source_plane="fmc-rest-bundle",
+        source_attributes={
+            "source_provenance": {
+                "source_plane": "fmc-rest-bundle",
+                "source_path": "objects/networkaddresses",
+                "record_position": 1,
+                "occurrence": 0,
+                "scope": {"ownership": "domain", "domain_id": "dom-1"},
+            }
+        },
+    )
+    config = CiscoFTDConfig(
+        source_plane="fmc-rest-bundle",
+        network_addresses=[record],
+        unsupported_evidence=[{
+            "source_plane": "fmc-rest-bundle",
+            "source_path": "objects/networkaddresses",
+            "source_id": "net-1",
+            "domain_id": "dom-1",
+            "occurrence": 0,
+        }],
+    )
+
+    item = build_ftd_source_inventory(config)[0]
+    assert item.requires_manual_review is True
+    assert item.source_record_id == "fmc-rest-bundle/network-addresses/id=net-1"
+
+    config.unsupported_evidence[0]["source_path"] = "objects/networkgroups"
+    item = build_ftd_source_inventory(config)[0]
+    assert item.requires_manual_review is False

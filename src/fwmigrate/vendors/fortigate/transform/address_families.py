@@ -23,32 +23,32 @@ def _of_type(records: Iterable[object], model_type: type[T]) -> tuple[T, ...]:
 
 
 def ipv4_vips(config: FortiGateConfig) -> tuple[FGVIP, ...]:
-    return _of_type(getattr(config, "vips", ()), FGVIP)
+    return _of_type(config.nat.vips, FGVIP)
 
 
 def ipv6_vips(config: FortiGateConfig) -> tuple[FGIPv6VIP, ...]:
-    return _of_type(getattr(config, "vips", ()), FGIPv6VIP)
+    return _of_type(config.nat.vips, FGIPv6VIP)
 
 
 def ipv4_vip_groups(config: FortiGateConfig) -> tuple[FGVIPGroup, ...]:
-    return _of_type(getattr(config, "vip_groups", ()), FGVIPGroup)
+    return _of_type(config.nat.vip_groups, FGVIPGroup)
 
 
 def ipv6_vip_groups(config: FortiGateConfig) -> tuple[FGIPv6VIPGroup, ...]:
-    return _of_type(getattr(config, "vip_groups", ()), FGIPv6VIPGroup)
+    return _of_type(config.nat.vip_groups, FGIPv6VIPGroup)
 
 
 def ipv4_ip_pools(config: FortiGateConfig) -> tuple[FGIPPool, ...]:
-    return _of_type(getattr(config, "ip_pools", ()), FGIPPool)
+    return _of_type(config.nat.ip_pools, FGIPPool)
 
 
 def ipv6_ip_pools(config: FortiGateConfig) -> tuple[FGIPv6Pool, ...]:
-    return _of_type(getattr(config, "ip_pools", ()), FGIPv6Pool)
+    return _of_type(config.nat.ip_pools, FGIPv6Pool)
 
 
 def ipv4_dhcp_servers(config: FortiGateConfig) -> tuple[FGDHCPServer, ...]:
-    return _of_type(getattr(config, "dhcp_servers", ()), FGDHCPServer)
+    return _of_type(config.network.dhcp_servers, FGDHCPServer)
 
 
 def ipv6_dhcp_servers(config: FortiGateConfig) -> tuple[FGDHCPv6Server, ...]:
-    return _of_type(getattr(config, "dhcp_servers", ()), FGDHCPv6Server)
+    return _of_type(config.network.dhcp_servers, FGDHCPv6Server)

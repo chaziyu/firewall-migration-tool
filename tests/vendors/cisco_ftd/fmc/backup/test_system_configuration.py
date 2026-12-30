@@ -1,8 +1,8 @@
 from fwmigrate.vendors.cisco_ftd.fmc.backup.lina_system import add_system_evidence
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
-from fwmigrate.vendors.cisco_ftd.model.interface import CiscoFTDManagementSetting
+from fwmigrate.vendors.cisco_ftd.model.system.management import CiscoFTDManagementSetting
 from fwmigrate.vendors.cisco_ftd.model import CiscoFTDNativeResource
-from fwmigrate.vendors.cisco_ftd.model.policy import CiscoFTDAccessControlLoggingSetting
+from fwmigrate.vendors.cisco_ftd.model.policies.access_control import CiscoFTDAccessControlLoggingSetting
 from fwmigrate.vendors.cisco_ftd.policy_reporting import access_logging_rows
 from fwmigrate.vendors.cisco_ftd.system_reporting import (
     interface_setting_rows,

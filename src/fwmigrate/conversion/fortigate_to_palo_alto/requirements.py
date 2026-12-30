@@ -1,6 +1,7 @@
 """Explicit target mappings needed by the FortiGate to PAN-OS planner."""
 
 
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from fwmigrate.vendors.fortigate.transform.address_families import (
     ipv4_dhcp_servers,
     ipv4_vips,
@@ -26,22 +27,22 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
             views = getattr(derived, 'services', None)
             vdoms.update(item.vdom or 'root' for item in (
                 *getattr(views, 'services', ()), *getattr(views, 'groups', ()),
-                *getattr(config, 'firewall_policies', ()), *ipv4_vips(config)))
+                *config.firewall.firewall_policies, *ipv4_vips(config)))
         if planning_scope != 'services':
             vdoms.update(item.vdom or 'root' for family in ('addresses', 'address_groups')
-                         for item in getattr(config, family, ()))
+                         for item in collection_at(config, (COLLECTION_DOMAINS[family], family)))
         return {'vdoms': [{'source_vdom': vdom, 'requires': ['vsys']} for vdom in sorted(vdoms)],
                 'interfaces': [], 'zones': [], 'required_zones': [], 'required_zone_keys': [],
                 'policy_interface_references': [], 'optional': [], 'topology_issues': []}
     if planning_scope != 'full':
         raise ValueError('Unsupported early conversion scope')
-    if any(interface.vdom is None for interface in getattr(config, "interfaces", ())):
+    if any(interface.vdom is None for interface in config.network.interfaces):
         raise ValueError("FortiGate interface VDOM ownership is unresolved; resolve source ownership before migration planning.")
     unavailable = vpn_dependent_names(config)
     required = {}
     required_vdom_fields = {}
     zones_by_identity = {}
-    for zone in getattr(config, "zones", ()):
+    for zone in config.network.zones:
         zones_by_identity.setdefault((zone.vdom or "root", zone.name), zone)
     zone_names = zones_by_identity.keys()
     member_owners = aggregate_member_owners(config)
@@ -81,18 +82,18 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         need(vdom, egress, "interface", "vpn_egress", ("vpn", vdom, name), "target_interface")
 
     if include_configuration:
-        for interface in getattr(config, "interfaces", ()):
+        for interface in config.network.interfaces:
             fields = ("target_interface",) if (interface.vdom or "root", interface.name) in member_owners else ("target_interface", "target_zone")
             need(interface.vdom, interface.name, "interface", "design_configuration",
                  ("interface", interface.vdom or "root", interface.name), *fields)
-        for zone in getattr(config, "zones", ()):
+        for zone in config.network.zones:
             need(zone.vdom, zone.name, "zone", "design_configuration",
                  ("zone", zone.vdom or "root", zone.name), "target_zone")
             need_vdom(zone.vdom, "vsys")
 
     # VSYS-scoped families that the planner currently produces directly.
     for section in ("addresses", "address_groups", "recurring_schedules", "one_time_schedules"):
-        for item in getattr(config, section, ()):
+        for item in collection_at(config, (COLLECTION_DOMAINS[section], section)):
             need_vdom(getattr(item, "vdom", None), "vsys")
     service_views = getattr(derived, "services", None)
     for item in (*getattr(service_views, "services", ()), *getattr(service_views, "groups", ())):
@@ -108,7 +109,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
             need(vdom, server.interface, "interface", "dhcp_server",
                  ("dhcp_server", vdom, identity), "target_interface")
 
-    for policy_index, policy in enumerate(getattr(config, 'firewall_policies', ())):
+    for policy_index, policy in enumerate(config.firewall.firewall_policies):
         vdom = policy.vdom or "root"
         need_vdom(vdom, "vsys")
         identity = policy.policy_id if policy.policy_id is not None else policy.name or policy_index
@@ -124,7 +125,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
                     need(vdom, member, "interface", "zone_membership",
                          ("zone_membership", vdom, name), "target_interface")
 
-    for route_index, route in enumerate(getattr(config, "static_routes", ())):
+    for route_index, route in enumerate(config.routing.static_routes):
         vdom = route.vdom or "root"
         need_vdom(vdom, "virtual_router")
         if route.device:
@@ -132,7 +133,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
             need(vdom, route.device, "interface", "static_route",
                  ("static_route", vdom, identity), "target_interface")
 
-    policies = {(item.vdom or "root", item.policy_id): item for item in getattr(config, 'firewall_policies', ())}
+    policies = {(item.vdom or "root", item.policy_id): item for item in config.firewall.firewall_policies}
     for nat in getattr(derived, "nat", ()):
         vdom = getattr(nat, "vdom", None) or "root"
         need_vdom(vdom, "vsys")
@@ -152,7 +153,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
                 if (vdom, egress) not in zone_names:
                     need(vdom, egress, "interface", "source_nat", consumer, "target_interface")
 
-    for nat in getattr(config, 'central_snat_rules', ()):
+    for nat in config.nat.central_snat_rules:
         if nat.status == "disable":
             continue
         vdom = nat.vdom or "root"
@@ -192,7 +193,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
     # PAN-OS. Rendering the zone consumes target_interface for every explicit
     # member so a partial membership list can never be emitted silently.
     zone_memberships = {}
-    for zone in getattr(config, "zones", ()):
+    for zone in config.network.zones:
         vdom = zone.vdom or "root"
         for member in zone.members or ():
             zone_memberships.setdefault((vdom, member), []).append(zone)
@@ -203,7 +204,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         if kind == "interface" and "target_zone" in item["requires"]
     ]
     source_interfaces = {(item.vdom or "root", item.name): item
-                         for item in getattr(config, "interfaces", ()) if item.name}
+                         for item in config.network.interfaces if item.name}
     for vdom, name in zone_consuming_interfaces:
         # A dedicated destination zone needs its interface, not just a zone name.
         source = source_interfaces.get((vdom, name))
@@ -259,10 +260,10 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
              for (vdom, name, kind), item in sorted(required.items()) if kind == "zone"]
     required_keys = set(required)
     optional = [{"source_vdom": item.vdom or "root", "source_name": item.name, "kind": "interface"}
-                for item in getattr(config, "interfaces", ())
+                for item in config.network.interfaces
                 if item.name and (item.vdom or "root", item.name, "interface") not in required_keys]
     optional.extend({"source_vdom": item.vdom or "root", "source_name": item.name, "kind": "zone"}
-                    for item in getattr(config, "zones", ())
+                    for item in config.network.zones
                     if item.name and (item.vdom or "root", item.name, "zone") not in required_keys)
 
     return {
@@ -277,7 +278,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         "required_zone_keys": [(item["source_vdom"], item["source_zone"]) for item in zones],
         "policy_interface_references": sorted({
             name
-            for policy in getattr(config, 'firewall_policies', ())
+            for policy in config.firewall.firewall_policies
             for name in (*(policy.srcintf or ()), *(policy.dstintf or ()))
         }),
         "optional": optional,

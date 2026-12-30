@@ -13,6 +13,8 @@ from ..model import (
     CiscoFTDFDMNATRule, CiscoFTDNATPolicy, CiscoFTDRoute,
     CiscoFTDCollectionMetadata, CiscoFTDCollectionPart,
 )
+from ..model.evidence.provenance import CiscoFTDSourceProvenance, source_provenance_attributes
+from ..model.scope import CiscoFTDSourceScope
 
 FDM_BUNDLE_FORMAT = "cisco-fdm-rest-export-v1"
 
@@ -103,13 +105,61 @@ class CiscoFDMBundleParser:
         elif "collection" in self.payload:
             self._evidence("fdm/collection", collection, "Unsupported FDM collection metadata shape")
 
-        def items(*names: str) -> list[dict]:
-            return self._collection(*names)
+        def items_with_paths(*names: str) -> list[tuple[dict, str]]:
+            objects = self.payload.get("objects") if isinstance(self.payload.get("objects"), dict) else {}
+            result = []
+            for name in names:
+                if name in objects:
+                    self.consumed_collections.add(name)
+                    result.extend(
+                        (item, f"objects/{name}")
+                        for item in self._items(objects[name], f"fdm/objects/{name}")
+                    )
+            return result
 
-        def record(item: dict, index: int, cls, **values):
+        def record(
+            item: dict,
+            index: int,
+            cls,
+            *,
+            source_path: str,
+            parent_keys: tuple[str, ...] = (),
+            **values,
+        ):
             source_attributes = {"provenance": "FDM REST", "domain_id": self.domain_id,
                                  **({"source_name_explicit": False} if "name" not in item else {})}
-            source_attributes.update(values.pop("source_attributes", {}))
+            extra_attributes = values.pop("source_attributes", {})
+            if isinstance(extra_attributes, dict):
+                source_attributes.update(extra_attributes)
+            device_id = source_attributes.get("device_id", values.get("device_id"))
+            if device_id is None:
+                device_id = next((item[key] for key in ("device_id", "deviceId", "deviceUuid", "deviceUUID")
+                                  if item.get(key) is not None), None)
+            if isinstance(device_id, (str, int)) and not isinstance(device_id, bool):
+                device_id = str(device_id)
+                source_attributes["device_id"] = device_id
+            domain_id = source_attributes.get("domain_id")
+            if domain_id is None:
+                domain_id = self.domain_id
+            ownership = source_attributes.get("source_ownership", source_attributes.get("ownership"))
+            if ownership not in {"global", "domain", "device", "unknown"}:
+                ownership = "device" if device_id else "domain" if domain_id else "unknown"
+            if (ownership == "domain" and not domain_id) or (ownership == "device" and not device_id):
+                ownership = "unknown"
+            scope = CiscoFTDSourceScope(
+                ownership=ownership,
+                domain_id=(str(domain_id) if domain_id is not None and ownership != "global" else None),
+                device_id=(str(device_id) if device_id is not None and ownership != "global" else None),
+                source_context=self.context,
+            )
+            source_attributes.update(source_provenance_attributes(CiscoFTDSourceProvenance(
+                source_plane=plane,
+                source_path=source_path,
+                table_or_resource_kind=cls.__name__,
+                record_position=index,
+                parent_keys=parent_keys,
+                scope=scope,
+            )))
             return cls(
                 name=str(item.get("name") or item.get("id") or index),
                 source_id=str(item.get("id") or "") or None,
@@ -144,7 +194,8 @@ class CiscoFDMBundleParser:
         def has_override(item: dict) -> bool:
             return any("override" in key.lower() for key in item)
 
-        def network_address(item: dict, index: int, collection_name: str):
+        def network_address(item: dict, index: int, source_path: str):
+            collection_name = source_path.rsplit("/", 1)[-1]
             fields = {
                 "address_type": ("type",), "value": ("value",), "description": ("description",),
                 "fqdn_lookup_type": ("lookupType", "fqdnLookupType", "dnsResolutionType"),
@@ -162,9 +213,9 @@ class CiscoFDMBundleParser:
                                          if any(key in item for key in aliases)]
             if has_override(item):
                 values["explicit_fields"].append("override_metadata")
-            return record(item, index, CiscoFTDNetworkAddress, **values)
+            return record(item, index, CiscoFTDNetworkAddress, source_path=source_path, **values)
 
-        def network_group(item: dict, index: int):
+        def network_group(item: dict, index: int, source_path: str):
             values = {
                 "members": refs_field(item, "objects", "members"),
                 "literal_members": refs_field(item, "literals"),
@@ -175,9 +226,9 @@ class CiscoFDMBundleParser:
             }
             if has_override(item):
                 values["explicit_fields"].append("override_metadata")
-            return record(item, index, CiscoFTDNetworkGroup, **values)
+            return record(item, index, CiscoFTDNetworkGroup, source_path=source_path, **values)
 
-        def protocol_port_object(item: dict, index: int):
+        def protocol_port_object(item: dict, index: int, source_path: str):
             fields = {
                 "protocol": ("protocol",), "port": ("port", "destinationPort"),
                 "end_port": ("endPort", "end_port"), "icmp_type": ("icmpType", "icmp_type"),
@@ -194,9 +245,9 @@ class CiscoFDMBundleParser:
                 values["explicit_fields"].append("ports")
             if has_override(item):
                 values["explicit_fields"].append("override_metadata")
-            return record(item, index, CiscoFTDProtocolPortObject, **values)
+            return record(item, index, CiscoFTDProtocolPortObject, source_path=source_path, **values)
 
-        def port_object_group(item: dict, index: int):
+        def port_object_group(item: dict, index: int, source_path: str):
             values = {
                 "members": refs_field(item, "objects", "members"), "description": item.get("description"),
                 "override_metadata": override_metadata(item),
@@ -205,64 +256,114 @@ class CiscoFDMBundleParser:
             }
             if has_override(item):
                 values["explicit_fields"].append("override_metadata")
-            return record(item, index, CiscoFTDPortObjectGroup, **values)
+            return record(item, index, CiscoFTDPortObjectGroup, source_path=source_path, **values)
 
         network_groups = [
-            network_group(item, index)
-            for index, item in enumerate(items("network_groups", "networkgroups"), 1)
+            network_group(item, index, source_path)
+            for index, (item, source_path) in enumerate(items_with_paths("network_groups", "networkgroups"), 1)
         ]
         network_addresses = [
-            network_address(item, index, collection_name)
-            for collection_name in ("hosts", "network_hosts", "networks", "network_objects", "ranges", "network_ranges")
-            for index, item in enumerate(items(collection_name), 1)
+            network_address(item, index, source_path)
+            for index, (item, source_path) in enumerate(
+                (
+                    record
+                    for collection_name in ("hosts", "network_hosts", "networks", "network_objects", "ranges", "network_ranges")
+                    for record in items_with_paths(collection_name)
+                ),
+                1,
+            )
         ]
         services = [
-            protocol_port_object(item, index)
-            for index, item in enumerate(items("services", "service_objects"), 1)
+            protocol_port_object(item, index, source_path)
+            for index, (item, source_path) in enumerate(items_with_paths("services", "service_objects"), 1)
         ]
         port_groups = [
-            port_object_group(item, index)
-            for index, item in enumerate(items("service_groups", "servicegroups"), 1)
+            port_object_group(item, index, source_path)
+            for index, (item, source_path) in enumerate(items_with_paths("service_groups", "servicegroups"), 1)
         ]
-        zones = [record(item, index, CiscoFTDSecurityZone, interfaces=refs_field(item, "interfaces")) for index, item in enumerate(items("zones", "security_zones"), 1)]
+        zones = [record(item, index, CiscoFTDSecurityZone, source_path=source_path,
+                        interfaces=refs_field(item, "interfaces"))
+                 for index, (item, source_path) in enumerate(items_with_paths("zones", "security_zones"), 1)]
         interfaces = [
-            record(item, index, CiscoFTDDeviceInterface, interface_type=item.get("type"), address=item.get("address"), zone=reference(item["zone"]) if item.get("zone") else None)
-            for index, item in enumerate(items("interfaces"), 1)
+            record(item, index, CiscoFTDDeviceInterface, source_path=source_path,
+                   interface_type=item.get("type"), address=item.get("address"),
+                   zone=reference(item["zone"]) if item.get("zone") else None)
+            for index, (item, source_path) in enumerate(items_with_paths("interfaces"), 1)
         ]
         routes = [
-            record(item, index, CiscoFTDRoute,
+            record(item, index, CiscoFTDRoute, source_path=source_path,
                 interface=reference(item["interface"]) if item.get("interface") else None,
                 destination=reference(item["destination"]) if item.get("destination") else None,
                 gateway=reference(item["gateway"]) if item.get("gateway") else None)
-            for index, item in enumerate(items("routes", "static_routes"), 1)
+            for index, (item, source_path) in enumerate(items_with_paths("routes", "static_routes"), 1)
         ]
-        policy_records = self._items(self.payload["nat_policies"], "fdm/nat_policies") if "nat_policies" in self.payload else []
+        policy_records = [
+            (policy, "payload/nat_policies")
+            for policy in (
+                self._items(self.payload["nat_policies"], "fdm/nat_policies")
+                if "nat_policies" in self.payload
+                else []
+            )
+        ]
         if "nat_policy" in self.payload:
             if isinstance(self.payload["nat_policy"], dict):
-                policy_records.append(self.payload["nat_policy"])
+                policy_records.append((self.payload["nat_policy"], "payload/nat_policy"))
                 self.collection_states["nat_policy"] = "present"
             else:
                 self._evidence("fdm/nat_policy", self.payload["nat_policy"], "Unsupported FDM NAT policy shape")
         standalone_rules = self._items(self.payload["nat_rules"], "fdm/nat_rules") if "nat_rules" in self.payload else []
         synthetic_policy = {"id": None, "name": "default", "rules": standalone_rules} if standalone_rules else None
         if synthetic_policy is not None:
-            policy_records.append(synthetic_policy)
-        nat_policies = [record(policy, pindex, CiscoFTDNATPolicy, source_attributes={
-            **({"synthetic_container": True, "source_collection": "nat_rules"} if policy is synthetic_policy else {})
-        }, rules=[
-            record(item, index, CiscoFTDFDMNATRule,
-                source_interface=reference(item["sourceInterface"]) if item.get("sourceInterface") else None,
-                destination_interface=reference(item["destinationInterface"]) if item.get("destinationInterface") else None,
-                original_source=reference(item["originalSource"]) if item.get("originalSource") is not None else None,
-                translated_source=reference(item["translatedSource"]) if item.get("translatedSource") is not None else None,
-                original_destination=reference(item["originalDestination"]) if item.get("originalDestination") is not None else None,
-                translated_destination=reference(item["translatedDestination"]) if item.get("translatedDestination") is not None else None,
-                service=reference(item["service"]) if item.get("service") is not None else None,
-                rule_type=item.get("type"), sequence=item.get("sequence"), observed_collection_order=index,
-                enabled=item.get("enabled"), source_translation_mode=item.get("sourceTranslationMode"),
-                destination_translation_mode=item.get("destinationTranslationMode"))
-            for index, item in enumerate(self._items(policy["rules"], f"fdm/nat_policies/{pindex}/rules"), 1)] if "rules" in policy else None)
-            for pindex, policy in enumerate(policy_records, 1)]
+            policy_records.append((synthetic_policy, "payload/nat_rules"))
+        nat_policies = []
+        for pindex, (policy, policy_source_path) in enumerate(policy_records, 1):
+            rule_values = None
+            if "rules" in policy:
+                rule_values = [
+                    record(
+                        item,
+                        index,
+                        CiscoFTDFDMNATRule,
+                        source_path=(
+                            "payload/nat_rules"
+                            if policy is synthetic_policy
+                            else f"{policy_source_path}/rules"
+                        ),
+                        parent_keys=(str(policy["id"]),) if policy.get("id") is not None else (),
+                        source_interface=reference(item["sourceInterface"])
+                        if item.get("sourceInterface") else None,
+                        destination_interface=reference(item["destinationInterface"])
+                        if item.get("destinationInterface") else None,
+                        original_source=reference(item["originalSource"])
+                        if item.get("originalSource") is not None else None,
+                        translated_source=reference(item["translatedSource"])
+                        if item.get("translatedSource") is not None else None,
+                        original_destination=reference(item["originalDestination"])
+                        if item.get("originalDestination") is not None else None,
+                        translated_destination=reference(item["translatedDestination"])
+                        if item.get("translatedDestination") is not None else None,
+                        service=reference(item["service"]) if item.get("service") is not None else None,
+                        rule_type=item.get("type"), sequence=item.get("sequence"),
+                        observed_collection_order=index, enabled=item.get("enabled"),
+                        source_translation_mode=item.get("sourceTranslationMode"),
+                        destination_translation_mode=item.get("destinationTranslationMode"),
+                    )
+                    for index, item in enumerate(
+                        self._items(policy["rules"], f"fdm/nat_policies/{pindex}/rules"),
+                        1,
+                    )
+                ]
+            nat_policies.append(record(
+                policy,
+                pindex,
+                CiscoFTDNATPolicy,
+                source_path=policy_source_path,
+                source_attributes={
+                    **({"synthetic_container": True, "source_collection": "nat_rules"}
+                       if policy is synthetic_policy else {})
+                },
+                rules=rule_values,
+            ))
         objects = self.payload.get("objects")
         if isinstance(objects, dict):
             for name, value in objects.items():

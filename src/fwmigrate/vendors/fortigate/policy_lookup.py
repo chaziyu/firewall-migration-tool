@@ -18,7 +18,7 @@ from fwmigrate.analysis.traffic.policy_shared import (
     service_tokens_match,
 )
 from .model.config import FortiGateConfig
-from .relationships.references.models import owned_vdom
+from .relationships.references.scope import owned_vdom
 
 
 def _fg_vdom_matches(item_vdom: str | None, target_vdom: str | None) -> bool:
@@ -27,17 +27,17 @@ def _fg_vdom_matches(item_vdom: str | None, target_vdom: str | None) -> bool:
 
 def _fg_build_indexes(config: FortiGateConfig, vdom: str | None):
     addr_by_name: dict[str, list[Any]] = {}
-    for addr in config.addresses:
+    for addr in config.objects.addresses:
         if _fg_vdom_matches(owned_vdom(addr), vdom):
             addr_by_name.setdefault(addr.name, []).append(addr)
 
     iface_subnets: dict[str, list[str]] = {}
-    for iface in config.interfaces:
+    for iface in config.network.interfaces:
         if _fg_vdom_matches(owned_vdom(iface), vdom) and iface.ip:
             iface_subnets.setdefault(iface.name, []).append(iface.ip)
 
     groups: dict[str, Any] = {}
-    for grp in config.address_groups:
+    for grp in config.objects.address_groups:
         if _fg_vdom_matches(owned_vdom(grp), vdom):
             groups[grp.name] = grp
 
@@ -52,7 +52,7 @@ def _fg_build_indexes(config: FortiGateConfig, vdom: str | None):
             vip_groups[vg.name] = list(vg.members or [])
 
     svc_specs: dict[str, list[tuple[str, int, int]]] = {k: list(v) for k, v in WELL_KNOWN_SERVICES.items()}
-    for svc in config.services:
+    for svc in config.objects.services:
         if not _fg_vdom_matches(owned_vdom(svc), vdom):
             continue
         specs: list[tuple[str, int, int]] = []
@@ -69,7 +69,7 @@ def _fg_build_indexes(config: FortiGateConfig, vdom: str | None):
             svc_specs[svc.name.upper()] = specs
 
     svc_groups: dict[str, list[str]] = {}
-    for sg in config.service_groups:
+    for sg in config.objects.service_groups:
         if _fg_vdom_matches(owned_vdom(sg), vdom):
             svc_groups[sg.name.upper()] = [m for m in (sg.members or []) if m]
 
@@ -279,7 +279,7 @@ def evaluate_fortigate_policy_lookup(
 ) -> dict[str, Any]:
     """Evaluate FortiGate firewall policies top-to-bottom for a 5-tuple query."""
     if not vdom or vdom.lower() == "all":
-        scopes = {owned_vdom(policy) for policy in config.firewall_policies} - {None}
+        scopes = {owned_vdom(policy) for policy in config.firewall.firewall_policies} - {None}
         if len(scopes) > 1:
             return {"vendor": "fortigate", "matched": False, "action": "INDETERMINATE",
                     "reason": "Select a VDOM to evaluate policies in source order.",
@@ -334,12 +334,12 @@ def evaluate_fortigate_policy_lookup(
     } if packet_trace else set()
     address_members = {name: [*(group.members or []), *(group.exclude_members or [])] for name, group in groups.items()} if packet_trace else {}
     unresolved_services = {
-        svc.name.upper() for svc in config.services if _fg_vdom_matches(owned_vdom(svc), vdom)
+        svc.name.upper() for svc in config.objects.services if _fg_vdom_matches(owned_vdom(svc), vdom)
         and (any(":" in (value or "") for value in (svc.tcp_portrange, svc.udp_portrange, svc.sctp_portrange))
              or svc.icmptype is not None or svc.icmpcode is not None or svc.name.upper() not in svc_specs)
     } if packet_trace else set()
     matches: list[dict[str, Any]] = []
-    for pol in config.firewall_policies:
+    for pol in config.firewall.firewall_policies:
         if not _fg_vdom_matches(owned_vdom(pol), vdom):
             continue
         if (pol.status or "enable").lower() == "disable":

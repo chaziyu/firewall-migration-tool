@@ -188,7 +188,7 @@ def _named_diff(before, after, kind, fields, *, pan=False, unordered=()):
 
 def _fg_policy_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for p in cfg.firewall_policies:
+    for p in cfg.firewall.firewall_policies:
         vdom = p.vdom or "root"
         pid = str(p.policy_id) if p.policy_id is not None else "-"
         pname = p.name or "-"
@@ -235,7 +235,7 @@ def _fg_nat_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
             "External IP Range": ip_range,
             "Type": _val(p.type, "overload"),
         })
-    for cs in cfg.central_snat_rules:
+    for cs in cfg.nat.central_snat_rules:
         vdom = cs.vdom or "root"
         pid = str(cs.policy_id) if cs.policy_id is not None else "-"
         rows.append({
@@ -251,7 +251,7 @@ def _fg_nat_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
 
 def _fg_route_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for r in cfg.static_routes:
+    for r in cfg.routing.static_routes:
         vdom = r.vdom or "root"
         seq = str(r.seq_num) if r.seq_num is not None else "-"
         dst = _val(r.dst or r.dstaddr)
@@ -270,7 +270,7 @@ def _fg_route_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
 
 def _fg_vpn_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for t in cfg.ipsec_phase1:
+    for t in cfg.vpn.ipsec_phase1:
         vdom = t.vdom or "root"
         # Explicitly exclude secret/credential fields (only non-secret tunnel attributes).
         rows.append({
@@ -287,7 +287,7 @@ def _fg_vpn_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
 
 def _fg_iface_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for i in cfg.interfaces:
+    for i in cfg.network.interfaces:
         vdom = i.vdom or "root"
         rows.append({
             "_key": f"[{vdom}] {i.name}",
@@ -297,7 +297,7 @@ def _fg_iface_rows(cfg: FortiGateConfig) -> list[dict[str, Any]]:
             "Status": _val(i.status, "up"),
             "Members": _join(i.members),
         })
-    for z in cfg.zones:
+    for z in cfg.network.zones:
         vdom = z.vdom or "root"
         rows.append({
             "_key": f"[{vdom}] Zone: {z.name}",
@@ -357,16 +357,16 @@ def diff_fortigate_configs(
         ),
     }
     domain_map["Objects & Groups"] = (
-        _named_diff(before.addresses, after.addresses, "Address", ("type", "subnet", "ip6", "start_ip", "end_ip", "fqdn", "wildcard", "wildcard_fqdn", "associated_interface", "country", "allow_routing", "comment"))
-        + _named_diff(before.address_groups, after.address_groups, "Address group", ("members", "exclude", "exclude_members", "type", "category", "allow_routing", "comment"), unordered=("members", "exclude_members"))
-        + _named_diff(before.services, after.services, "Service", ("protocol", "protocol_number", "tcp_portrange", "udp_portrange", "sctp_portrange", "icmptype", "icmpcode", "proxy", "session_ttl", "comment"))
-        + _named_diff(before.service_groups, after.service_groups, "Service group", ("members", "proxy", "comment"), unordered=("members",))
+        _named_diff(before.objects.addresses, after.objects.addresses, "Address", ("type", "subnet", "ip6", "start_ip", "end_ip", "fqdn", "wildcard", "wildcard_fqdn", "associated_interface", "country", "allow_routing", "comment"))
+        + _named_diff(before.objects.address_groups, after.objects.address_groups, "Address group", ("members", "exclude", "exclude_members", "type", "category", "allow_routing", "comment"), unordered=("members", "exclude_members"))
+        + _named_diff(before.objects.services, after.objects.services, "Service", ("protocol", "protocol_number", "tcp_portrange", "udp_portrange", "sctp_portrange", "icmptype", "icmpcode", "proxy", "session_ttl", "comment"))
+        + _named_diff(before.objects.service_groups, after.objects.service_groups, "Service group", ("members", "proxy", "comment"), unordered=("members",))
     )
     phase2_fields = ("phase1name", "proposal", "pfs", "dhgrp", "keylifeseconds", "protocol", "src_port", "dst_port", "src_addr_type", "src_subnet", "src_start_ip", "src_end_ip", "dst_addr_type", "dst_subnet", "dst_start_ip", "dst_end_ip")
     domain_map["IPSec Phase 2"] = (
-        _named_diff(before.ipsec_phase2, after.ipsec_phase2, "Phase 2", phase2_fields)
-        + _named_diff(before.ipsec_policy_phase2, after.ipsec_policy_phase2, "Policy Phase 2", phase2_fields))
-    domain_map["Security Profile Groups"] = _named_diff(before.profile_groups, after.profile_groups, "Profile group",
+        _named_diff(before.vpn.ipsec_phase2, after.vpn.ipsec_phase2, "Phase 2", phase2_fields)
+        + _named_diff(before.vpn.ipsec_policy_phase2, after.vpn.ipsec_policy_phase2, "Policy Phase 2", phase2_fields))
+    domain_map["Security Profile Groups"] = _named_diff(before.security.profile_groups, after.security.profile_groups, "Profile group",
         ("application_list", "av_profile", "ips_sensor", "webfilter_profile", "dnsfilter_profile", "ssl_ssh_profile", "dlp_profile", "file_filter_profile", "emailfilter_profile", "waf_profile", "profile_protocol_options"))
     return _finalize_diff("fortigate", domain_map, before_name, after_name)
 

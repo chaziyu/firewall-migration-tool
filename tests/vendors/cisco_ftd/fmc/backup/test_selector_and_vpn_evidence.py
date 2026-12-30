@@ -8,8 +8,8 @@ from fwmigrate.vendors.cisco_ftd.derived.nat_evidence import build_nat_evidence
 from fwmigrate.vendors.cisco_ftd.fmc.backup.collection_evidence import archived_collection_parts
 from fwmigrate.vendors.cisco_ftd.fmc.backup.device_crosswalk import device_ownership_crosswalk
 from fwmigrate.vendors.cisco_ftd.fmc.backup.selector_literals import decode_selector_literal, selector_literal_shapes
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import _inspection_group_evidence
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_vpn_settings import project_ike_policy, project_vpn_setting
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import _inspection_group_evidence
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.vpn_settings import project_ike_policy, project_vpn_setting
 from fwmigrate.vendors.cisco_ftd.model import (
     CiscoFTDAutoNATRule, CiscoFTDConfig, CiscoFTDManualNATRule, CiscoFTDNetworkAddress, CiscoFTDNATPolicy,
     CiscoFTDReference,
@@ -170,6 +170,53 @@ def test_nat_candidates_require_four_explicit_operands_and_keep_duplicates():
     assert result["vms"]["1"]["status"] == "AMBIGUOUS_OPERANDS"
     assert result["lina"][9]["other_candidates"] == ["1", "2"]
     assert not result["lina"][9]["order_verified"]
+
+
+def test_nat_name_evidence_does_not_cross_archive_domain_scope():
+    values = ("192.0.2.1", "192.0.2.2", "198.51.100.1", "198.51.100.2")
+    bindings = {
+        key: {"status": "RESOLVED", "networks": [{"address": value, "mask": "32"}]}
+        for key, value in zip(
+            ("src-orig-network-bB", "src-trans-network-bB", "dest-orig-network-bB", "dest-trans-network-bB"),
+            values,
+        )
+    }
+    vms = CiscoFTDManualNATRule(source_plane="fmc-backup-vms", source_id="vms-1",
+                                raw_extra={"bindings": bindings})
+    refs = [CiscoFTDReference(value=value, source_type="lina-literal") for value in values]
+    refs[0] = CiscoFTDReference(name="Shared", source_id="address-b")
+    lina = CiscoFTDManualNATRule(
+        source_plane="fmc-backup-lina",
+        source_context="archive:1/revision:2",
+        domain_id="domain-a",
+        source_attributes={"source_line_number": 19},
+        original_source=refs[0],
+        translated_source=refs[1],
+        original_destination=refs[2],
+        translated_destination=refs[3],
+    )
+    address = CiscoFTDNetworkAddress(
+        source_plane="fmc-backup-lina",
+        source_context="archive:1/revision:2",
+        domain_id="domain-b",
+        source_id="address-b",
+        name="Shared",
+        value=values[0],
+    )
+    config = CiscoFTDConfig(
+        source_plane="fmc-backup",
+        network_addresses=[address],
+        nat_policies=[CiscoFTDNATPolicy(
+            source_plane="fmc-backup-vms",
+            unclassified_manual_rules=[vms],
+            manual_rules_before_auto=[lina],
+        )],
+    )
+
+    result = build_nat_evidence(config)
+
+    assert result["lina"][19]["status"] == "OPERANDS_UNVERIFIED"
+    assert "original_source" in result["lina"][19]["unverified_fields"]
 
 
 def test_archive_collection_evidence_never_claims_completeness():

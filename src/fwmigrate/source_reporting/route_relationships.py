@@ -59,17 +59,17 @@ def _gateway_evidence(owner_id, gateway, addresses, scope):
 def fortigate_route_relationships(config, index, object_id):
     from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind as K
 
-    matches = [route for i, route in enumerate(config.static_routes)
+    matches = [route for i, route in enumerate(config.routing.static_routes)
                if fortigate_owner_id("routes", route, i) == object_id]
     if len(matches) != 1:
         raise ValueError("Static route owner is unavailable or ambiguous")
     route = matches[0]
     edges = []
     targets = {}
-    for section, items in (("interfaces", config.interfaces), ("zones", config.zones)):
+    for section, items in (("interfaces", config.network.interfaces), ("zones", config.network.zones)):
         for i, item in enumerate(items):
             targets[id(item)] = dict(id=fortigate_owner_id(section, item, i), section=section)
-    for i, sdwan in enumerate(config.sdwan_settings):
+    for i, sdwan in enumerate(config.network.sdwan_settings):
         for zone in sdwan.zones:
             targets[id(zone)] = dict(id=fortigate_owner_id("sdwan", sdwan, i), section="sdwan")
     if route.dstaddr:
@@ -77,8 +77,8 @@ def fortigate_route_relationships(config, index, object_id):
         status, target, reason = _fg_resolve(index, route, route.dstaddr, kinds)
         navigation = None
         if status == "resolved":
-            for section, items, path in (("addresses", config.addresses, "firewall address"),
-                                          ("address_groups", config.address_groups, "firewall addrgrp")):
+            for section, items, path in (("addresses", config.objects.addresses, "firewall address"),
+                                          ("address_groups", config.objects.address_groups, "firewall addrgrp")):
                 if any(target is item for item in items):
                     identity_path = path + ("6" if target.address_family == "ipv6" else "")
                     navigation = dict(id=fortigate_identity(target, identity_path), section=section)
@@ -98,7 +98,7 @@ def fortigate_route_relationships(config, index, object_id):
                 category = "SD-WAN zones"
                 navigation = None
             edges.append(_edge(object_id, category, field, name, status, navigation, reason, route.vdom))
-            if status == "resolved" and field == "device" and any(target is iface for iface in config.interfaces):
+            if status == "resolved" and field == "device" and any(target is iface for iface in config.network.interfaces):
                 ips = [target.ip, *(item.ip for item in target.secondary_ips)]
                 if target.ipv6:
                     ips.append(target.ipv6.ip6_address)
@@ -110,7 +110,7 @@ def fortigate_route_relationships(config, index, object_id):
                     edges.extend(_gateway_evidence(object_id, route.gateway, ips, route.vdom))
                 # A same-name IPsec definition is reported separately, not treated
                 # as proof that the tunnel is established.
-                tunnels = [t for t in config.ipsec_phase1 if t.vdom == route.vdom and t.name == name]
+                tunnels = [t for t in config.vpn.ipsec_phase1 if t.vdom == route.vdom and t.name == name]
                 if len(tunnels) == 1:
                     edges.append(_edge(object_id, "VPN associations", "device", name, "reported",
                                        reason="Same scoped interface and Phase 1 name; operational binding not verified", scope=route.vdom))

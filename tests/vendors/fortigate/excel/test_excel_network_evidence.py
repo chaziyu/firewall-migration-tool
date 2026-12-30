@@ -206,7 +206,7 @@ end
         extracted = extract_fortigate_config(
             parse_fortigate_config(source),
         )
-        item = extracted.config.ipsec_phase1[0]
+        item = extracted.config.vpn.ipsec_phase1[0]
         self.assertEqual("2", item.ike_version)
         self.assertEqual("main", item.mode)
         self.assertEqual("signature", item.authmethod)
@@ -317,7 +317,7 @@ end
             parse_fortigate_config(_SAMPLE_CONFIG),
         )
         self.assertEqual(
-            len(extracted.config.interfaces),
+            len(extracted.config.network.interfaces),
             summary_values["Source Interfaces"],
         )
         self.assertNotIn("Interfaces", summary_values)

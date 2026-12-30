@@ -36,11 +36,11 @@ def fixture():
         src_addr_type="subnet", dst_addr_type="subnet",
         src_subnet="192.0.2.0 255.255.255.0", dst_subnet="203.0.113.0 255.255.255.0",
     )
-    source = FortiGateConfig(interfaces=[FGInterface(name="wan", vdom="root", type="physical",
+    source = FortiGateConfig(network={"interfaces": [FGInterface(name="wan", vdom="root", type="physical",
                                               ip="198.51.100.2 255.255.255.0"),
                                   FGInterface(name="branch", vdom="root", type="tunnel",
-                                              interface="wan", ip="0.0.0.0 0.0.0.0")],
-                      ipsec_phase1=[parent], ipsec_phase2=[child])
+                                              interface="wan", ip="0.0.0.0 0.0.0.0")]},
+        vpn={"ipsec_phase1": [parent], "ipsec_phase2": [child]})
     options = PANMigrationOptions(vdoms={"root": {"vsys": "vsys1", "virtual_router": "default"}},
                                   interfaces={"root": {
                                       "wan": {"target_interface": "ethernet1/1"},
@@ -51,7 +51,7 @@ def fixture():
 
 def test_nonsecret_candidate_groups_children_and_holds_forwarding():
     source, options = fixture()
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={
         "name": "child2", "dst_subnet": "192.0.2.0 255.255.255.0"}))
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ike_gateways) == len(plan.ike_crypto_profiles) == len(plan.ipsec_crypto_profiles) == 1
@@ -69,9 +69,9 @@ def test_nonsecret_candidate_groups_children_and_holds_forwarding():
 
 def test_conflicting_crypto_and_orphan_are_accounted_for():
     source, options = fixture()
-    source.ipsec_phase2.extend([
-        source.ipsec_phase2[0].model_copy(update={"name": "other", "proposal": ["aes128-sha256"]}),
-        source.ipsec_phase2[0].model_copy(update={"name": "orphan", "phase1name": "missing"}),
+    source.vpn.ipsec_phase2.extend([
+        source.vpn.ipsec_phase2[0].model_copy(update={"name": "other", "proposal": ["aes128-sha256"]}),
+        source.vpn.ipsec_phase2[0].model_copy(update={"name": "orphan", "phase1name": "missing"}),
     ])
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert not plan.ipsec_tunnels
@@ -80,7 +80,7 @@ def test_conflicting_crypto_and_orphan_are_accounted_for():
 
 def test_invalid_explicit_and_unknown_defaults_do_not_fall_back():
     source, options = fixture()
-    child = source.ipsec_phase2[0]
+    child = source.vpn.ipsec_phase2[0]
     child.keylifeseconds = None
     child.explicit_fields.add("keylifeseconds")
     assert resolve_vpn_field(child, "ipsec_phase2", "keylifeseconds", "7.4.6", complete_source=True) is None
@@ -94,11 +94,11 @@ def test_invalid_explicit_and_unknown_defaults_do_not_fall_back():
 
 def test_unsupported_crypto_and_dynamic_peer_do_not_generate_candidates():
     source, options = fixture()
-    source.ipsec_phase1[0].proposal.append("aes128-sha384")
+    source.vpn.ipsec_phase1[0].proposal.append("aes128-sha384")
     result = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert not result.ipsec_tunnels
     assert any(i.code == "VPN_CRYPTO_PROPOSAL_NOT_EQUIVALENT" for i in result.issues)
-    source.ipsec_phase1[0].type = "dynamic"
+    source.vpn.ipsec_phase1[0].type = "dynamic"
     result = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert any(i.code == "VPN_TYPE_OUT_OF_SCOPE" for i in result.issues)
 
@@ -106,9 +106,9 @@ def test_unsupported_crypto_and_dynamic_peer_do_not_generate_candidates():
 def test_shared_preflight_and_mapping_collision():
     source, options = fixture()
     assert vpn_mapping_requirements(source, None) == (("root", "branch", "wan"),)
-    source.ipsec_phase1.append(source.ipsec_phase1[0].model_copy(update={"name": "other"}))
-    source.interfaces.append(source.interfaces[1].model_copy(update={"name": "other"}))
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={
+    source.vpn.ipsec_phase1.append(source.vpn.ipsec_phase1[0].model_copy(update={"name": "other"}))
+    source.network.interfaces.append(source.network.interfaces[1].model_copy(update={"name": "other"}))
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={
         "name": "other-p2", "phase1name": "other", "dst_subnet": "192.0.2.0 255.255.255.0"}))
     options = PANMigrationOptions(vdoms=options.vdoms, interfaces={"root": {
         "wan": {"target_interface": "ethernet1/1"},
@@ -137,8 +137,8 @@ config vpn ipsec phase2-interface
 end
 ''')
     source = analysis.extracted.config
-    assert source.ipsec_phase1[0].ip_version == "4"
-    assert source.ipsec_phase2[0].keylife_type == "seconds"
+    assert source.vpn.ipsec_phase1[0].ip_version == "4"
+    assert source.vpn.ipsec_phase2[0].keylife_type == "seconds"
     assert "SECRET_CANARY" not in source.model_dump_json()
     assert "PPK_CANARY" not in source.model_dump_json()
 
@@ -161,7 +161,7 @@ def test_exact_lifetime_and_independent_profile_validation():
 
 def test_overlapping_selectors_and_missing_tunnel_are_held():
     source, options = fixture()
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={
         "name": "overlap", "dst_subnet": "203.0.113.0 255.255.255.128"}))
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ipsec_tunnels) == 1
@@ -170,27 +170,27 @@ def test_overlapping_selectors_and_missing_tunnel_are_held():
     rendered = PANSetRenderer().render(plan)
     assert rendered.report["vpn_candidates"][0]["export_held"]
     assert not any("tunnel.1" in c or "ike gateway" in c for c in rendered.commands)
-    source.ipsec_phase2.pop()
-    source.interfaces.pop()
+    source.vpn.ipsec_phase2.pop()
+    source.network.interfaces.pop()
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ipsec_tunnels) == 1
     assert vpn_mapping_requirements(source, None) == (("root", "branch", "wan"),)
     placeholder = next(i for i in plan.interfaces if i.source_name == "branch")
     assert placeholder.status.value == "MANUAL_REVIEW"
     assert not placeholder.ipv4_addresses
-    assert len(source.interfaces) == 1
+    assert len(source.network.interfaces) == 1
     assert any("interface record missing" in a for a in plan.ike_gateways[0].completion_actions)
     rendered = PANSetRenderer().render(plan)
     assert rendered.report["vpn_candidates"][0]["export_held"]
     assert not any("tunnel.1" in c or "ike gateway" in c for c in rendered.commands)
-    source.interfaces.clear()
+    source.network.interfaces.clear()
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 @pytest.mark.parametrize("mode", ["main", "aggressive"])
 def test_ikev1_mode_and_fqdn_are_preserved(mode):
     source, options = fixture()
-    parent = source.ipsec_phase1[0]
+    parent = source.vpn.ipsec_phase1[0]
     parent.ike_version = "1"
     parent.mode = mode
     parent.remote_gw = "0.0.0.0"
@@ -203,7 +203,7 @@ def test_ikev1_mode_and_fqdn_are_preserved(mode):
 
 def test_multiple_dh_and_volume_lifetime_are_blocked():
     source, options = fixture()
-    child = source.ipsec_phase2[0]
+    child = source.vpn.ipsec_phase2[0]
     child.pfs = "enable"
     child.dhgrp = [14, 19]
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
@@ -219,9 +219,9 @@ def test_multiple_dh_and_volume_lifetime_are_blocked():
 
 def test_duplicate_gateway_tuple_blocks_both_candidates():
     source, options = fixture()
-    source.ipsec_phase1.append(source.ipsec_phase1[0].model_copy(update={"name": "other"}))
-    source.interfaces.append(source.interfaces[1].model_copy(update={"name": "other"}))
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={
+    source.vpn.ipsec_phase1.append(source.vpn.ipsec_phase1[0].model_copy(update={"name": "other"}))
+    source.network.interfaces.append(source.network.interfaces[1].model_copy(update={"name": "other"}))
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={
         "name": "other-child", "phase1name": "other", "dst_subnet": "192.0.2.0 255.255.255.0"}))
     options = PANMigrationOptions(vdoms=options.vdoms, interfaces={"root": {
         "wan": {"target_interface": "ethernet1/1"},
@@ -257,7 +257,7 @@ def test_candidate_dependencies_use_device_profiles_without_a_cycle():
 
 def test_verified_candidate_paths_are_disabled_and_never_contain_credentials():
     source, options = fixture()
-    source.ipsec_phase1[0].dhgrp = [19, 14]
+    source.vpn.ipsec_phase1[0].dhgrp = [19, 14]
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert plan.ike_crypto_profiles[0].dh_groups == ("group19", "group14")
     gateway = plan.ike_gateways[0]
@@ -273,9 +273,9 @@ def test_verified_candidate_paths_are_disabled_and_never_contain_credentials():
 
 def test_scoped_names_and_output_are_stable_across_source_order():
     source, options = fixture()
-    source.interfaces.extend(i.model_copy(update={"vdom": "tenant"}) for i in tuple(source.interfaces))
-    source.ipsec_phase1.append(source.ipsec_phase1[0].model_copy(update={"vdom": "tenant"}))
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={"vdom": "tenant"}))
+    source.network.interfaces.extend(i.model_copy(update={"vdom": "tenant"}) for i in tuple(source.network.interfaces))
+    source.vpn.ipsec_phase1.append(source.vpn.ipsec_phase1[0].model_copy(update={"vdom": "tenant"}))
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={"vdom": "tenant"}))
     options = PANMigrationOptions(vdoms={
         "root": {"vsys": "vsys1", "virtual_router": "default"},
         "tenant": {"vsys": "vsys2", "virtual_router": "tenant-router"},
@@ -287,9 +287,9 @@ def test_scoped_names_and_output_are_stable_across_source_order():
     first = planner.plan(source, None, options)
     assert len({gateway.target_name for gateway in first.ike_gateways}) == 2
     assert len(first.ike_crypto_profiles) == 1
-    source.interfaces.reverse()
-    source.ipsec_phase1.reverse()
-    source.ipsec_phase2.reverse()
+    source.network.interfaces.reverse()
+    source.vpn.ipsec_phase1.reverse()
+    source.vpn.ipsec_phase2.reverse()
     second = planner.plan(source, None, options)
     first_cli = PANSetRenderer().render(first).commands
     second_cli = PANSetRenderer().render(second).commands
@@ -387,9 +387,9 @@ end
 
 def test_held_candidate_preserves_remote_address_and_management_completion():
     source, options = fixture()
-    source.interfaces[1].ip = None
-    source.interfaces[1].remote_ip = "192.0.2.2 255.255.255.255"
-    source.interfaces[1].allowaccess = ["ping"]
+    source.network.interfaces[1].ip = None
+    source.network.interfaces[1].remote_ip = "192.0.2.2 255.255.255.255"
+    source.network.interfaces[1].allowaccess = ["ping"]
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ipsec_tunnels) == 1
     actions = plan.ike_gateways[0].completion_actions
@@ -403,8 +403,8 @@ def test_held_candidate_preserves_remote_address_and_management_completion():
 
 def test_tunnel_blocker_names_exact_unsupported_fields():
     source, options = fixture()
-    source.interfaces[1].vrf = 2
-    source.interfaces[1].raw_extra["example-field"] = "enabled"
+    source.network.interfaces[1].vrf = 2
+    source.network.interfaces[1].raw_extra["example-field"] = "enabled"
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert not plan.ipsec_tunnels
     assert any("vrf" in issue.message and "example-field" in issue.message for issue in plan.issues)
@@ -412,18 +412,18 @@ def test_tunnel_blocker_names_exact_unsupported_fields():
 
 def test_typed_remote_ip_review_metadata_is_not_an_extra_blocker():
     source, options = fixture()
-    source.interfaces[1].remote_ip = "192.0.2.2 255.255.255.255"
-    source.interfaces[1].raw_extra["remote-ip"] = source.interfaces[1].remote_ip
+    source.network.interfaces[1].remote_ip = "192.0.2.2 255.255.255.255"
+    source.network.interfaces[1].raw_extra["remote-ip"] = source.network.interfaces[1].remote_ip
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ipsec_tunnels) == 1
     assert not any("tunnel.1" in command for command in PANSetRenderer().render(plan).commands)
-    source.interfaces[1].raw_extra["remote-ip"] = "conflicting evidence"
+    source.network.interfaces[1].raw_extra["remote-ip"] = "conflicting evidence"
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 def test_malformed_omitted_vpn_field_cannot_be_replaced_by_default():
     source, _ = fixture()
-    child = source.ipsec_phase2[0]
+    child = source.vpn.ipsec_phase2[0]
     child.keylifeseconds = None
     child.raw_extra["unparsed_keylifeseconds"] = "invalid"
     assert resolve_vpn_field(child, "ipsec_phase2", "keylifeseconds", "7.4.6", complete_source=True) is None
@@ -432,8 +432,8 @@ def test_malformed_omitted_vpn_field_cannot_be_replaced_by_default():
 def test_gateway_defaults_remain_provisional_without_holding_explicit_profiles():
     from types import SimpleNamespace
     source, options = fixture()
-    source.ipsec_phase1[0].type = None
-    source.ipsec_phase1[0].dpd = None
+    source.vpn.ipsec_phase1[0].type = None
+    source.vpn.ipsec_phase1[0].dpd = None
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="7.4.6"))
     plan = FortiGateToPaloAltoPlanner().plan(source, derived, options)
     assert len(plan.ipsec_tunnels) == 1
@@ -449,7 +449,7 @@ def test_gateway_defaults_remain_provisional_without_holding_explicit_profiles()
 def test_omitted_local_gateway_is_only_a_provisional_candidate(version):
     from types import SimpleNamespace
     source, options = fixture()
-    source.ipsec_phase1[0].local_gw = None
+    source.vpn.ipsec_phase1[0].local_gw = None
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version=version))
     plan = FortiGateToPaloAltoPlanner().plan(source, derived, options)
     assert len(plan.ipsec_tunnels) == 1
@@ -459,31 +459,31 @@ def test_omitted_local_gateway_is_only_a_provisional_candidate(version):
     assert any("ike-crypto-profiles" in c for c in rendered.commands)
     assert any("ipsec-crypto-profiles" in c for c in rendered.commands)
     assert not any("ike gateway" in c or "tunnel.1" in c for c in rendered.commands)
-    source.ipsec_phase1[0].explicit_fields.add("local-gw")
+    source.vpn.ipsec_phase1[0].explicit_fields.add("local-gw")
     assert not FortiGateToPaloAltoPlanner().plan(source, derived, options).ipsec_tunnels
 
 
 def test_static_net_device_and_disabled_save_password_stay_held():
     source, options = fixture()
-    source.ipsec_phase1[0].net_device = "enable"
-    source.ipsec_phase1[0].raw_extra["save-password"] = "disable"
+    source.vpn.ipsec_phase1[0].net_device = "enable"
+    source.vpn.ipsec_phase1[0].raw_extra["save-password"] = "disable"
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ipsec_tunnels) == 1
     assert any("net-device enabled" in action for action in plan.ike_gateways[0].completion_actions)
     assert not any("ike gateway" in c or "tunnel.1" in c for c in PANSetRenderer().render(plan).commands)
-    source.ipsec_phase1[0].raw_extra["save-password"] = "enable"
+    source.vpn.ipsec_phase1[0].raw_extra["save-password"] = "enable"
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 def test_explicit_secondary_local_endpoint_and_auto_primary_candidate():
     from fwmigrate.vendors.fortigate.model.network.interface import FGInterfaceSecondaryIP
     source, options = fixture()
-    source.interfaces[0].raw_extra["secondary-IP"] = "enable"
-    source.interfaces[0].secondary_ips = [FGInterfaceSecondaryIP(id=1, ip="198.51.100.3 255.255.255.0")]
-    source.ipsec_phase1[0].local_gw = "198.51.100.3"
+    source.network.interfaces[0].raw_extra["secondary-IP"] = "enable"
+    source.network.interfaces[0].secondary_ips = [FGInterfaceSecondaryIP(id=1, ip="198.51.100.3 255.255.255.0")]
+    source.vpn.ipsec_phase1[0].local_gw = "198.51.100.3"
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert plan.ike_gateways[0].local_address == "198.51.100.3"
-    source.ipsec_phase1[0].local_gw = "0.0.0.0"
+    source.vpn.ipsec_phase1[0].local_gw = "0.0.0.0"
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert plan.ike_gateways[0].local_address == "198.51.100.2"
     assert any("Provisional primary-interface endpoint" in action for action in plan.ike_gateways[0].completion_actions)
@@ -492,7 +492,7 @@ def test_explicit_secondary_local_endpoint_and_auto_primary_candidate():
 
 def test_phase2_initiation_and_keepalive_are_held_completion_requirements():
     source, options = fixture()
-    child = source.ipsec_phase2[0]
+    child = source.vpn.ipsec_phase2[0]
     child.auto_negotiate = "enable"
     child.keepalive = "enable"
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
@@ -508,9 +508,9 @@ def test_phase2_initiation_and_keepalive_are_held_completion_requirements():
 @pytest.mark.parametrize("group", [2, 5])
 def test_legacy_dh_is_preserved_not_exported_or_substituted(group):
     source, options = fixture()
-    source.ipsec_phase1[0].dhgrp = [group]
-    source.ipsec_phase2[0].pfs = "enable"
-    source.ipsec_phase2[0].dhgrp = [group]
+    source.vpn.ipsec_phase1[0].dhgrp = [group]
+    source.vpn.ipsec_phase2[0].pfs = "enable"
+    source.vpn.ipsec_phase2[0].dhgrp = [group]
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ipsec_tunnels) == 1
     assert plan.ike_crypto_profiles[0].dh_groups == (f"group{group}",)
@@ -525,10 +525,10 @@ def test_legacy_dh_is_preserved_not_exported_or_substituted(group):
 
 def test_distinct_gateways_with_overlapping_selectors_remain_held_candidates():
     source, options = fixture()
-    source.ipsec_phase1.append(source.ipsec_phase1[0].model_copy(update={
+    source.vpn.ipsec_phase1.append(source.vpn.ipsec_phase1[0].model_copy(update={
         "name": "backup", "remote_gw": "198.51.100.3"}))
-    source.interfaces.append(source.interfaces[1].model_copy(update={"name": "backup"}))
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={
+    source.network.interfaces.append(source.network.interfaces[1].model_copy(update={"name": "backup"}))
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={
         "name": "backup-child", "phase1name": "backup"}))
     options = PANMigrationOptions(vdoms=options.vdoms, interfaces={"root": {
         **options.interfaces["root"], "backup": {"target_interface": "tunnel.2"}}})
@@ -545,30 +545,30 @@ def test_distinct_gateways_with_overlapping_selectors_remain_held_candidates():
 
 def test_legacy_3des_preserved_in_held_candidate():
     source, options = fixture()
-    source.ipsec_phase1[0].proposal = ["3des-sha1"]
-    source.ipsec_phase2[0].proposal = ["3des-sha1"]
+    source.vpn.ipsec_phase1[0].proposal = ["3des-sha1"]
+    source.vpn.ipsec_phase2[0].proposal = ["3des-sha1"]
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert plan.ike_crypto_profiles[0].encryption == ("3des",)
     assert plan.ipsec_crypto_profiles[0].encryption == ("3des",)
     rendered = PANSetRenderer().render(plan)
     assert rendered.report["vpn_candidates"][0]["legacy_crypto_review_required"]
     assert not any("crypto-profiles" in c or "ike gateway" in c or "tunnel.1" in c for c in rendered.commands)
-    source.ipsec_phase1[0].proposal = ["3des-sha1", "aes256-sha256"]
+    source.vpn.ipsec_phase1[0].proposal = ["3des-sha1", "aes256-sha256"]
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 def test_disabled_client_keepalive_does_not_block_static_vpn():
     source, options = fixture()
-    source.ipsec_phase1[0].raw_extra["client-keep-alive"] = "disable"
+    source.vpn.ipsec_phase1[0].raw_extra["client-keep-alive"] = "disable"
     assert FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
-    source.ipsec_phase1[0].raw_extra["client-keep-alive"] = "enable"
+    source.vpn.ipsec_phase1[0].raw_extra["client-keep-alive"] = "enable"
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 @pytest.mark.parametrize("proposal, expected", [("aes128gcm", "aes-128-gcm"), ("aes256gcm", "aes-256-gcm")])
 def test_esp_aead_candidate_preserves_gcm_authentication(proposal, expected):
     source, options = fixture()
-    source.ipsec_phase2[0].proposal = [proposal]
+    source.vpn.ipsec_phase2[0].proposal = [proposal]
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert len(plan.ipsec_tunnels) == 1
     profile = plan.ipsec_crypto_profiles[0]
@@ -581,19 +581,19 @@ def test_esp_aead_candidate_preserves_gcm_authentication(proposal, expected):
     assert not any("tunnel.1" in c or "ike gateway" in c for c in rendered.commands)
     bad = replace(plan, ipsec_crypto_profiles=(replace(profile, authentication=("sha256",)),))
     assert not PANSetRenderer().render(bad).report["vpn_candidates"]
-    source.ipsec_phase2[0].proposal.append("aes256-sha256")
+    source.vpn.ipsec_phase2[0].proposal.append("aes256-sha256")
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 def test_named_group_and_range_expand_without_widening_or_enabling_forwarding():
     from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
     source, options = fixture()
-    source.addresses.extend([
+    source.objects.addresses.extend([
         FGAddress(name="local-a", type="ipmask", subnet="192.0.2.0/25"),
         FGAddress(name="local-b", type="ipmask", subnet="192.0.2.128/25"),
     ])
-    source.address_groups.append(FGAddressGroup(name="local-group", members=["local-a", "local-b"]))
-    child = source.ipsec_phase2[0]
+    source.objects.address_groups.append(FGAddressGroup(name="local-group", members=["local-a", "local-b"]))
+    child = source.vpn.ipsec_phase2[0]
     child.src_addr_type = "name"
     child.src_name = "local-group"
     child.dst_addr_type = "range"
@@ -611,14 +611,14 @@ def test_named_group_and_range_expand_without_widening_or_enabling_forwarding():
     rendered = PANSetRenderer().render(plan)
     assert rendered.report["vpn_candidates"][0]["export_held"]
     assert not any("tunnel.1" in c or "ike gateway" in c for c in rendered.commands)
-    source.address_groups[0].members.append("local-group")
+    source.objects.address_groups[0].members.append("local-group")
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 def test_unverified_esp_defaults_do_not_hold_independent_ike_profile():
     from types import SimpleNamespace
     source, options = fixture()
-    source.ipsec_phase2[0].keylifeseconds = None
+    source.vpn.ipsec_phase2[0].keylifeseconds = None
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="7.4.6"))
     plan = FortiGateToPaloAltoPlanner().plan(source, derived, options)
     rendered = PANSetRenderer().render(plan)
@@ -632,7 +632,7 @@ def test_unverified_esp_defaults_do_not_hold_independent_ike_profile():
 def test_unverified_ike_defaults_do_not_hold_independent_esp_profile():
     from types import SimpleNamespace
     source, options = fixture()
-    source.ipsec_phase1[0].keylife = None
+    source.vpn.ipsec_phase1[0].keylife = None
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="7.4.6"))
     plan = FortiGateToPaloAltoPlanner().plan(source, derived, options)
     rendered = PANSetRenderer().render(plan)
@@ -646,7 +646,7 @@ def test_unverified_ike_defaults_do_not_hold_independent_esp_profile():
 @pytest.mark.parametrize("side", ["src", "dst"])
 def test_single_ip_selector_uses_only_explicit_start_ip(side):
     source, options = fixture()
-    child = source.ipsec_phase2[0]
+    child = source.vpn.ipsec_phase2[0]
     setattr(child, f"{side}_addr_type", "ip")
     setattr(child, f"{side}_start_ip", "192.0.2.25")
     plan = FortiGateToPaloAltoPlanner().plan(source, None, options)
@@ -659,13 +659,13 @@ def test_single_ip_selector_uses_only_explicit_start_ip(side):
 
 def test_duplicate_tunnel_interface_records_remain_blocked():
     source, options = fixture()
-    source.interfaces.append(source.interfaces[1].model_copy())
+    source.network.interfaces.append(source.network.interfaces[1].model_copy())
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 def test_distinct_phase2_crypto_remote_domains_generate_held_split_candidates():
     source, options = fixture()
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={
         "name": "other", "proposal": ["aes128-sha256"], "dst_subnet": "198.51.100.0/24",
     }))
     assert vpn_mapping_requirements(source, None) == (("root", "branch", "wan"),)
@@ -675,24 +675,24 @@ def test_distinct_phase2_crypto_remote_domains_generate_held_split_candidates():
     assert len({t.interface for t in plan.ipsec_tunnels}) == 2
     assert len({t.crypto_profile for t in plan.ipsec_tunnels}) == 2
     assert {ref.source_name for t in plan.ipsec_tunnels for ref in t.source_contributors} == {"child", "other"}
-    assert len(source.interfaces) == 2
+    assert len(source.network.interfaces) == 2
     assert all(i.status.value == "MANUAL_REVIEW" for i in plan.interfaces if i.interface_family == "tunnel")
     rendered = PANSetRenderer().render(plan)
     assert len(rendered.report["vpn_candidates"]) == 2
     assert all(c["export_held"] for c in rendered.report["vpn_candidates"])
     assert not any("tunnel." in c or "ike gateway" in c for c in rendered.commands)
     # A numbered source interface cannot be automatically split.
-    source.interfaces[1].ip = "192.0.2.1/30"
+    source.network.interfaces[1].ip = "192.0.2.1/30"
     assert not FortiGateToPaloAltoPlanner().plan(source, None, options).ipsec_tunnels
 
 
 def test_phase2_split_target_allocation_is_deterministic():
     source, options = fixture()
-    source.ipsec_phase2.append(source.ipsec_phase2[0].model_copy(update={
+    source.vpn.ipsec_phase2.append(source.vpn.ipsec_phase2[0].model_copy(update={
         "name": "other", "proposal": ["aes128-sha256"], "dst_subnet": "198.51.100.0/24",
     }))
     first = FortiGateToPaloAltoPlanner().plan(source, None, options)
-    source.ipsec_phase2.reverse()
+    source.vpn.ipsec_phase2.reverse()
     second = FortiGateToPaloAltoPlanner().plan(source, None, options)
     assert [(t.target_name, t.interface, t.crypto_profile) for t in first.ipsec_tunnels] == [
         (t.target_name, t.interface, t.crypto_profile) for t in second.ipsec_tunnels]
@@ -733,10 +733,10 @@ def test_recognized_native_backup_releases_documented_profiles_only(version):
     from types import SimpleNamespace
 
     source, options = fixture()
-    source.ipsec_phase2[0].keylife_type = None
-    source.ipsec_phase2[0].pfs = None
-    source.ipsec_phase2[0].dhgrp = []
-    source.ipsec_phase2[0].keylifeseconds = None
+    source.vpn.ipsec_phase2[0].keylife_type = None
+    source.vpn.ipsec_phase2[0].pfs = None
+    source.vpn.ipsec_phase2[0].dhgrp = []
+    source.vpn.ipsec_phase2[0].keylifeseconds = None
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version=version))
     planner = FortiGateToPaloAltoPlanner()
     provisional = PANSetRenderer().render(planner.plan(source, derived, options))
@@ -760,11 +760,11 @@ def test_recognized_native_backup_releases_documented_profiles_only(version):
     assert candidate["export_held"]
     assert any("ipsec-crypto-profiles" in c for c in rendered.commands)
     assert not any("ike gateway" in c or "tunnel.1" in c for c in rendered.commands)
-    assert source.ipsec_phase2[0].pfs is None
-    assert source.ipsec_phase2[0].keylifeseconds is None
+    assert source.vpn.ipsec_phase2[0].pfs is None
+    assert source.vpn.ipsec_phase2[0].keylifeseconds is None
 
     # Malformed explicit values remain unresolved even in a native backup.
-    source.ipsec_phase2[0].explicit_fields.add("keylifeseconds")
+    source.vpn.ipsec_phase2[0].explicit_fields.add("keylifeseconds")
     assert not planner.plan(source, derived, options).ipsec_tunnels
 
 
@@ -772,7 +772,7 @@ def test_retired_backup_confirmation_cannot_release_provisional_defaults():
     from types import SimpleNamespace
 
     source, options = fixture()
-    source.ipsec_phase2[0].keylife_type = None
+    source.vpn.ipsec_phase2[0].keylife_type = None
     stale = replace(options, conversion_settings={"vpn_source_backup_complete": True})
     assert "vpn_source_backup_complete" not in stale.conversion_settings
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="7.4.6"))
@@ -785,7 +785,7 @@ def test_native_backup_evidence_does_not_allow_unknown_firmware_defaults():
     from types import SimpleNamespace
 
     source, options = fixture()
-    source.ipsec_phase2[0].keylife_type = None
+    source.vpn.ipsec_phase2[0].keylife_type = None
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="unknown"),
                               native_backup_vdoms=("root",))
     assert not FortiGateToPaloAltoPlanner().plan(source, derived, options).ipsec_tunnels
@@ -795,7 +795,7 @@ def test_record_scoped_native_defaults_do_not_require_whole_vdom_recognition():
     from types import SimpleNamespace
 
     source, options = fixture()
-    child = source.ipsec_phase2[0]
+    child = source.vpn.ipsec_phase2[0]
     child.keylife_type = None
     derived = SimpleNamespace(topology=SimpleNamespace(fortios_version="7.4.6"),
                               native_backup_vdoms=(),

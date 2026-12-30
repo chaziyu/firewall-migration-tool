@@ -207,12 +207,10 @@ def test_fortigate_object_scope_and_policy_fields():
     from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
     from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 
-    before = FortiGateConfig(addresses=[FGAddress(name="server", subnet="192.0.2.1/32")],
-                      address_groups=[FGAddressGroup(name="group", members=["a", "b"])],
-                      firewall_policies=[FGFirewallPolicy(policy_id=1, logtraffic="all")])
-    after = FortiGateConfig(addresses=[FGAddress(name="server", subnet="192.0.2.0/24")],
-                     address_groups=[FGAddressGroup(name="group", members=["b", "a"])],
-                     firewall_policies=[FGFirewallPolicy(policy_id=1, logtraffic="disable")])
+    before = FortiGateConfig(objects={"addresses": [FGAddress(name="server", subnet="192.0.2.1/32")], "address_groups": [FGAddressGroup(name="group", members=["a", "b"])]},
+        firewall={"firewall_policies": [FGFirewallPolicy(policy_id=1, logtraffic="all")]})
+    after = FortiGateConfig(objects={"addresses": [FGAddress(name="server", subnet="192.0.2.0/24")], "address_groups": [FGAddressGroup(name="group", members=["b", "a"])]},
+        firewall={"firewall_policies": [FGFirewallPolicy(policy_id=1, logtraffic="disable")]})
     result = diff_fortigate_configs(before, after)
     rows = [row for domain in result["domains"] for row in domain["rows"]]
     assert result["summary"]["modified"] == 2

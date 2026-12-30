@@ -125,8 +125,12 @@ def test_fortigate_duplicate_and_vdom_scope_do_not_cross_link():
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
     config = FortiGateConfig(
-        ips_sensors=[FGIPSSensor(name="same", vdom=vdom) for vdom in ("a", "a", "b", "global")],
-        firewall_policies=[FGFirewallPolicy(policy_id=1, ips_sensor="same", vdom=vdom) for vdom in ("a", "b")],
+        security={
+            "ips_sensors": [FGIPSSensor(name="same", vdom=vdom) for vdom in ("a", "a", "b", "global")],
+        },
+        firewall={
+            "firewall_policies": [FGFirewallPolicy(policy_id=1, ips_sensor="same", vdom=vdom) for vdom in ("a", "b")],
+        },
     )
     rows = profile_projection("fortigate", config, build_derived_views(config))
     assert rows["policies"][0]["profile_dependencies"][0]["status"] == "Ambiguous"

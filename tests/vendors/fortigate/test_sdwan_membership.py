@@ -1,7 +1,7 @@
 ﻿"""Regression coverage for omitted FortiOS SD-WAN zones."""
 
 from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANMember, FGSDWANZone
-from fwmigrate.vendors.fortigate.relationships.sdwan import resolve_sdwan_member_zone
+from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdwan_member_zone
 
 
 def test_default_membership_preserves_raw_source():
@@ -31,7 +31,7 @@ def test_explicit_and_invalid_zone_membership():
 
 def test_sdwan_shared_semantics_preserve_order_and_multiple_targets():
     from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANHealthCheck, FGSDWANHealthCheckSLA, FGSDWANService
-    from fwmigrate.vendors.fortigate.relationships.sdwan import (
+    from fwmigrate.vendors.fortigate.report_values import (
         sdwan_health_values, sdwan_rule_values,
     )
 
@@ -57,7 +57,7 @@ def test_sdwan_topology_restricts_to_network_connectivity():
     from fwmigrate.vendors.fortigate.derived import build_derived_views
     from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANHealthCheck, FGSDWANService
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-    from fwmigrate.vendors.fortigate.relationships.sdwan import sdwan_topology_rows
+    from fwmigrate.vendors.fortigate.report_values import sdwan_topology_rows
 
     sdwan = FGSDWANSettings(
         zones=[FGSDWANZone(name="internet"), FGSDWANZone(name="empty")],
@@ -65,7 +65,7 @@ def test_sdwan_topology_restricts_to_network_connectivity():
         services=[FGSDWANService(id=3, priority_members=[1, 99])],
         health_checks=[FGSDWANHealthCheck(name="probe", members=[1])],
     )
-    config = FortiGateConfig(sdwan_settings=[sdwan])
+    config = FortiGateConfig(network={"sdwan_settings": [sdwan]})
     rows = sdwan_topology_rows(config, build_derived_views(config), sdwan,
                                fortigate_owner_id("sdwan", sdwan, 0))
     zone = next(row for row in rows if row["name"] == "internet")
@@ -86,43 +86,47 @@ def test_sdwan_topology_nested_vlan_pppoe_ipsec_aggregate_and_multivdom():
     from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
-    from fwmigrate.vendors.fortigate.relationships.sdwan import sdwan_topology_rows
+    from fwmigrate.vendors.fortigate.report_values import sdwan_topology_rows
 
     config = FortiGateConfig(
-        interfaces=[
-            FGInterface(name="wan1", vdom="root", type="physical", ip="10.0.0.1 255.255.255.0"),
-            FGInterface(name="wan1", vdom="other", type="physical", ip="10.99.99.1 255.255.255.0"),
-            FGInterface(name="wan2", vdom="root", type="physical", ip="192.0.2.2 255.255.255.0"),
-            FGInterface(name="PPPoE_V500", vdom="root", type="vlan", mode="pppoe", interface="wan1", vlanid=500),
-            FGInterface(name="HamWAN1-ALI", vdom="root", type="tunnel", interface="PPPoE_V500"),
-            FGInterface(name="HamWAN2-ALI", vdom="root", type="tunnel", interface="wan2"),
-            FGInterface(name="port1", vdom="root", type="physical"),
-            FGInterface(name="port2", vdom="root", type="physical"),
-            FGInterface(name="agg1", vdom="root", type="aggregate", members=["port1", "port2"]),
-        ],
-        ipsec_phase1=[
-            FGIPsecPhase1(name="HamWAN1-ALI", vdom="root", interface="PPPoE_V500"),
-            FGIPsecPhase1(name="HamWAN2-ALI", vdom="root", interface="wan2"),
-        ],
-        sdwan_settings=[
-            FGSDWANSettings(
-                vdom="root",
-                zones=[
-                    FGSDWANZone(name="virtual-wan-link"),
-                    FGSDWANZone(name="SD-WAN"),
-                    FGSDWANZone(name="SASE"),
-                ],
-                members=[
-                    FGSDWANMember(seq_num=1, interface="wan2", gateway="192.0.2.1"),
-                    FGSDWANMember(seq_num=2, interface="PPPoE_V500", gateway="198.51.100.1"),
-                    FGSDWANMember(seq_num=3, interface="HamWAN2-ALI", zone="SD-WAN"),
-                    FGSDWANMember(seq_num=4, interface="HamWAN1-ALI", zone="SD-WAN"),
-                    FGSDWANMember(seq_num=5, interface="agg1", zone="SD-WAN"),
-                ],
-            )
-        ],
+        network={
+            "interfaces": [
+                FGInterface(name="wan1", vdom="root", type="physical", ip="10.0.0.1 255.255.255.0"),
+                FGInterface(name="wan1", vdom="other", type="physical", ip="10.99.99.1 255.255.255.0"),
+                FGInterface(name="wan2", vdom="root", type="physical", ip="192.0.2.2 255.255.255.0"),
+                FGInterface(name="PPPoE_V500", vdom="root", type="vlan", mode="pppoe", interface="wan1", vlanid=500),
+                FGInterface(name="HamWAN1-ALI", vdom="root", type="tunnel", interface="PPPoE_V500"),
+                FGInterface(name="HamWAN2-ALI", vdom="root", type="tunnel", interface="wan2"),
+                FGInterface(name="port1", vdom="root", type="physical"),
+                FGInterface(name="port2", vdom="root", type="physical"),
+                FGInterface(name="agg1", vdom="root", type="aggregate", members=["port1", "port2"]),
+            ],
+            "sdwan_settings": [
+                FGSDWANSettings(
+                    vdom="root",
+                    zones=[
+                        FGSDWANZone(name="virtual-wan-link"),
+                        FGSDWANZone(name="SD-WAN"),
+                        FGSDWANZone(name="SASE"),
+                    ],
+                    members=[
+                        FGSDWANMember(seq_num=1, interface="wan2", gateway="192.0.2.1"),
+                        FGSDWANMember(seq_num=2, interface="PPPoE_V500", gateway="198.51.100.1"),
+                        FGSDWANMember(seq_num=3, interface="HamWAN2-ALI", zone="SD-WAN"),
+                        FGSDWANMember(seq_num=4, interface="HamWAN1-ALI", zone="SD-WAN"),
+                        FGSDWANMember(seq_num=5, interface="agg1", zone="SD-WAN"),
+                    ],
+                )
+            ],
+        },
+        vpn={
+            "ipsec_phase1": [
+                FGIPsecPhase1(name="HamWAN1-ALI", vdom="root", interface="PPPoE_V500"),
+                FGIPsecPhase1(name="HamWAN2-ALI", vdom="root", interface="wan2"),
+            ],
+        },
     )
-    sdwan = config.sdwan_settings[0]
+    sdwan = config.network.sdwan_settings[0]
     rows = sdwan_topology_rows(config, build_derived_views(config), sdwan,
                                fortigate_owner_id("sdwan", sdwan, 0))
     by_id = {row["id"]: row for row in rows}

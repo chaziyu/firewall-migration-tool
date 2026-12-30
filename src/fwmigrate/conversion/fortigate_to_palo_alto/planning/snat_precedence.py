@@ -4,6 +4,7 @@ Only explicit static address objects and groups are eligible. Other match
 dimensions are intentionally ignored: disjoint source domains suffice, but
 overlapping source domains do not establish overlapping full policies.
 """
+from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from ipaddress import IPv4Address, IPv4Network
 
 from ...interval_partition import compare_ordered
@@ -16,7 +17,7 @@ class SourceAddressProof:
         self.proofs = {}
         self.remaining_proofs = 256
         for family in ("addresses", "address_groups", "vips", "vip_groups", "wildcard_fqdns"):
-            for item in getattr(source, family, ()) or ():
+            for item in collection_at(source, (COLLECTION_DOMAINS[family], family)) or ():
                 if getattr(item, "address_family", "ipv4") != "ipv4":
                     continue
                 self.objects.setdefault((item.vdom or "root", item.name), []).append((family, item))

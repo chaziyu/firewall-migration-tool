@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 import tempfile
 
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import (
+from fwmigrate.collection.cisco_ftd.fmc.backup.archive import (
     BackupLimits, RetainedArtifacts, checked_members, device_archive, eligible_cli_member, index_backup, recommended_cli,
 )
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import deployment_records, selected_deployment_database
+from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import deployment_records, selected_deployment_database
 from fwmigrate.vendors.cisco_ftd.derived.reconciliation import reconcile_fqdn_evidence
 from fwmigrate.vendors.cisco_ftd.fmc.backup.lina_objects import add_lina_objects
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment

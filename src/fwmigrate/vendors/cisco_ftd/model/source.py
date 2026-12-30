@@ -3,30 +3,39 @@
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
-from .address import CiscoFTDNetworkAddress, CiscoFTDNetworkAddressOverride, CiscoFTDNetworkGroup
-from .identity import CiscoFTDDHCPRelaySettings, CiscoFTDDHCPServer, CiscoFTDFMCUser, CiscoFTDFMCUserRole, CiscoFTDGroupPolicy, CiscoFTDLocalRealmUser, CiscoFTDRealm, CiscoFTDRealmUser, CiscoFTDRealmUserGroup
-from .inspection import CiscoFTDDNSPolicy, CiscoFTDDecryptionPolicy, CiscoFTDIntrusionPolicy, CiscoFTDIntrusionRuleBehavior, CiscoFTDIntrusionRuleGroup, CiscoFTDIntrusionRuleOverride
-from .interface import CiscoFTDDeviceInterface, CiscoFTDInterface, CiscoFTDInterfaceGroup, CiscoFTDInterfaceSource, CiscoFTDManagementSetting, CiscoFTDSecurityZone, CiscoFTDStaticRoute
-from .nat import CiscoFTDNATPolicy
-from .policy import CiscoFTDAccessControlDefaultAction, CiscoFTDAccessControlLoggingSetting, CiscoFTDAccessControlPolicy, CiscoFTDAccessPolicyInheritanceSettings, CiscoFTDFilePolicy, CiscoFTDIdentityPolicy, CiscoFTDInspectorConfig, CiscoFTDInspectorOverrideConfig, CiscoFTDNetworkAnalysisPolicy, CiscoFTDPolicyAssignment, CiscoFTDPrefilterDefaultAction, CiscoFTDPrefilterPolicy, CiscoFTDPrefilterRule, CiscoFTDSecurityIntelligencePolicy, CiscoFTDTimeRange, CiscoFTDURLCategory, CiscoFTDVLANObject, CiscoFTDVariableSet
-from .routing import CiscoFTDApplication, CiscoFTDECMPZone, CiscoFTDPolicyBasedRoute, CiscoFTDRoute, CiscoFTDSLAMonitor, CiscoFTDVirtualRouter
-from .service import CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject
-from .snapshot import CiscoFTDSnapshotInventory
-from .vpn import CiscoFTDAddressPool, CiscoFTDCertificate, CiscoFTDCertificateEnrollment, CiscoFTDCertificateMap, CiscoFTDIKEPolicy, CiscoFTDIPsecProposal, CiscoFTDLDAPAttributeMap, CiscoFTDNativeResource, CiscoFTDRAVPNAddressAssignmentSettings, CiscoFTDRAVPNConnectionProfile, CiscoFTDRAVPNIPsecCryptoMap, CiscoFTDRAVPNIPsecSettings, CiscoFTDRAVPNLoadBalanceSettings, CiscoFTDRAVPNPolicy, CiscoFTDS2SAdvancedSettings, CiscoFTDS2SIKESettings, CiscoFTDS2SIPsecSettings, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology, CiscoFTDSecureClientSettings
-
-
-class CiscoFTDCollectionPart(BaseModel):
-    name: str
-    status: str
-    complete: bool
-    count: Optional[int] = None
-    failure_reason: Optional[str] = None
-
-
-class CiscoFTDCollectionMetadata(BaseModel):
-    status: str = "UNKNOWN"
-    provided: bool = False
-    parts: List[CiscoFTDCollectionPart] = Field(default_factory=list)
+from .objects.address import CiscoFTDNetworkAddress, CiscoFTDNetworkAddressOverride, CiscoFTDNetworkGroup
+from .network.dhcp import CiscoFTDDHCPRelaySettings, CiscoFTDDHCPServer
+from .system.identity import CiscoFTDFMCUser, CiscoFTDFMCUserRole, CiscoFTDLocalRealmUser, CiscoFTDRealm, CiscoFTDRealmUser, CiscoFTDRealmUserGroup
+from .vpn.remote_access import CiscoFTDAddressPool, CiscoFTDGroupPolicy, CiscoFTDLDAPAttributeMap, CiscoFTDRAVPNAddressAssignmentSettings, CiscoFTDRAVPNConnectionProfile, CiscoFTDRAVPNIPsecCryptoMap, CiscoFTDRAVPNIPsecSettings, CiscoFTDRAVPNLoadBalanceSettings, CiscoFTDRAVPNPolicy, CiscoFTDSecureClientSettings
+from .vpn.site_to_site import CiscoFTDS2SAdvancedSettings, CiscoFTDS2SIKESettings, CiscoFTDS2SIPsecSettings, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology
+from .vpn.crypto import CiscoFTDIKEPolicy, CiscoFTDIPsecProposal
+from .vpn.pki import CiscoFTDCertificate, CiscoFTDCertificateEnrollment, CiscoFTDCertificateMap
+from .policies.inspection import CiscoFTDDNSPolicy, CiscoFTDDecryptionPolicy, CiscoFTDIntrusionPolicy, CiscoFTDIntrusionRuleBehavior, CiscoFTDIntrusionRuleGroup, CiscoFTDIntrusionRuleOverride
+from .network.interface import CiscoFTDDeviceInterface, CiscoFTDInterface, CiscoFTDInterfaceGroup, CiscoFTDInterfaceSource, CiscoFTDSecurityZone, CiscoFTDStaticRoute
+from .system.management import CiscoFTDManagementSetting
+from .policies.nat import CiscoFTDNATPolicy
+from .policies.access_control import CiscoFTDAccessControlDefaultAction, CiscoFTDAccessControlLoggingSetting, CiscoFTDAccessControlPolicy, CiscoFTDAccessPolicyInheritanceSettings, CiscoFTDFilePolicy, CiscoFTDIdentityPolicy, CiscoFTDInspectorConfig, CiscoFTDInspectorOverrideConfig, CiscoFTDNetworkAnalysisPolicy, CiscoFTDPolicyAssignment, CiscoFTDPrefilterDefaultAction, CiscoFTDPrefilterPolicy, CiscoFTDPrefilterRule, CiscoFTDSecurityIntelligencePolicy, CiscoFTDVariableSet
+from .objects.selectors import CiscoFTDTimeRange, CiscoFTDURLCategory, CiscoFTDVLANObject
+from .network.routing import CiscoFTDECMPZone, CiscoFTDPolicyBasedRoute, CiscoFTDRoute, CiscoFTDSLAMonitor, CiscoFTDVirtualRouter
+from .objects.application import CiscoFTDApplication
+from .objects.service import CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject
+from .evidence.snapshot import CiscoFTDSnapshotInventory
+from .evidence.native import CiscoFTDNativeResource
+from .evidence.collection import CiscoFTDCollectionMetadata
+from .evidence.device import CiscoFTDArchivedDeviceEvidence, CiscoFTDDeviceIdentityEvidence
+from .evidence.links import (
+    CiscoFTDManagerLinkEvidence,
+    CiscoFTDPolicyMapReferenceCandidate,
+    CiscoFTDRevisionLinkEvidence,
+)
+from .evidence.coverage import (
+    CiscoFTDDeploymentAccounting,
+    CiscoFTDFieldAccounting,
+    CiscoFTDFieldShapes,
+    CiscoFTDRecordAccounting,
+    CiscoFTDSourceCoverage,
+    CiscoFTDSourceCoverageArea,
+)
 
 
 class CiscoFTDConfig(BaseModel):
@@ -118,3 +127,185 @@ class CiscoFTDConfig(BaseModel):
     ra_vpn_connection_profiles: List[CiscoFTDRAVPNConnectionProfile] = Field(default_factory=list)
     native_resources: List[CiscoFTDNativeResource] = Field(default_factory=list)
     unsupported_evidence: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @property
+    def archived_device_evidence(self) -> CiscoFTDArchivedDeviceEvidence | None:
+        value = self.source_metadata.get("archived_device_evidence")
+        if not isinstance(value, (dict, CiscoFTDArchivedDeviceEvidence)):
+            return None
+        return CiscoFTDArchivedDeviceEvidence.model_validate(value)
+
+    def set_archived_device_evidence(
+        self, value: CiscoFTDArchivedDeviceEvidence | dict[str, Any],
+    ) -> CiscoFTDArchivedDeviceEvidence:
+        evidence = (
+            value if isinstance(value, CiscoFTDArchivedDeviceEvidence)
+            else CiscoFTDArchivedDeviceEvidence.model_validate(value)
+        )
+        self.source_metadata["archived_device_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence
+
+    @property
+    def device_identity_evidence(self) -> CiscoFTDDeviceIdentityEvidence | None:
+        value = self.source_metadata.get("device_identity_evidence")
+        if not isinstance(value, (dict, CiscoFTDDeviceIdentityEvidence)):
+            return None
+        return CiscoFTDDeviceIdentityEvidence.model_validate(value)
+
+    def set_device_identity_evidence(
+        self, value: CiscoFTDDeviceIdentityEvidence | dict[str, Any],
+    ) -> CiscoFTDDeviceIdentityEvidence:
+        evidence = (
+            value if isinstance(value, CiscoFTDDeviceIdentityEvidence)
+            else CiscoFTDDeviceIdentityEvidence.model_validate(value)
+        )
+        self.source_metadata["device_identity_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence
+
+    @property
+    def revision_link_evidence(self) -> CiscoFTDRevisionLinkEvidence | None:
+        value = self.source_metadata.get("revision_link_evidence")
+        if not isinstance(value, (dict, CiscoFTDRevisionLinkEvidence)):
+            return None
+        return CiscoFTDRevisionLinkEvidence.model_validate(value)
+
+    def set_revision_link_evidence(
+        self, value: CiscoFTDRevisionLinkEvidence | dict[str, Any],
+    ) -> CiscoFTDRevisionLinkEvidence:
+        evidence = value if isinstance(value, CiscoFTDRevisionLinkEvidence) else (
+            CiscoFTDRevisionLinkEvidence.model_validate(value)
+        )
+        self.source_metadata["revision_link_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence
+
+    @property
+    def manager_link_evidence(self) -> CiscoFTDManagerLinkEvidence | None:
+        value = self.source_metadata.get("manager_link_evidence")
+        if not isinstance(value, (dict, CiscoFTDManagerLinkEvidence)):
+            return None
+        return CiscoFTDManagerLinkEvidence.model_validate(value)
+
+    def set_manager_link_evidence(
+        self, value: CiscoFTDManagerLinkEvidence | dict[str, Any],
+    ) -> CiscoFTDManagerLinkEvidence:
+        evidence = value if isinstance(value, CiscoFTDManagerLinkEvidence) else (
+            CiscoFTDManagerLinkEvidence.model_validate(value)
+        )
+        self.source_metadata["manager_link_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence
+
+    @property
+    def policy_map_reference_candidates(self) -> list[CiscoFTDPolicyMapReferenceCandidate]:
+        values = self.source_metadata.get("policy_map_reference_candidates", ())
+        if not isinstance(values, list):
+            return []
+        return [CiscoFTDPolicyMapReferenceCandidate.model_validate(value) for value in values]
+
+    def set_policy_map_reference_candidates(
+        self, values: list[CiscoFTDPolicyMapReferenceCandidate | dict[str, Any]],
+    ) -> list[CiscoFTDPolicyMapReferenceCandidate]:
+        candidates = [
+            value if isinstance(value, CiscoFTDPolicyMapReferenceCandidate)
+            else CiscoFTDPolicyMapReferenceCandidate.model_validate(value)
+            for value in values
+        ]
+        self.source_metadata["policy_map_reference_candidates"] = [
+            candidate.model_dump(mode="python", exclude_unset=True) for candidate in candidates
+        ]
+        return candidates
+
+    @property
+    def source_coverage(self) -> CiscoFTDSourceCoverage:
+        value = self.source_metadata.get("coverage")
+        if isinstance(value, CiscoFTDSourceCoverage):
+            return value
+        return CiscoFTDSourceCoverage.model_validate(value if isinstance(value, dict) else {})
+
+    def set_source_coverage(self, value: CiscoFTDSourceCoverage | dict[str, Any]) -> CiscoFTDSourceCoverage:
+        coverage = value if isinstance(value, CiscoFTDSourceCoverage) else CiscoFTDSourceCoverage.model_validate(value)
+        self.source_metadata["coverage"] = coverage.model_dump(mode="python", exclude_unset=True)
+        return coverage
+
+    def set_coverage_area(
+        self, area: str, value: CiscoFTDSourceCoverageArea | dict[str, Any],
+    ) -> CiscoFTDSourceCoverageArea:
+        coverage = self.source_coverage
+        current = coverage.root.get(area)
+        details = value.model_dump(mode="python", exclude_unset=True) if isinstance(
+            value, CiscoFTDSourceCoverageArea,
+        ) else value
+        merged = {
+            **(current.model_dump(mode="python", exclude_unset=True)
+               if isinstance(current, CiscoFTDSourceCoverageArea) else {}),
+            **details,
+        }
+        areas = dict(coverage.root)
+        areas[area] = CiscoFTDSourceCoverageArea.model_validate(merged)
+        self.set_source_coverage(areas)
+        return areas[area]
+
+    @property
+    def field_accounting(self) -> list[CiscoFTDFieldAccounting]:
+        value = self.source_metadata.get("field_accounting", ())
+        if not isinstance(value, list):
+            return []
+        return [row if isinstance(row, CiscoFTDFieldAccounting) else CiscoFTDFieldAccounting.model_validate(row)
+                for row in value]
+
+    def set_field_accounting(
+        self, values: list[CiscoFTDFieldAccounting | dict[str, Any]],
+    ) -> list[CiscoFTDFieldAccounting]:
+        rows = [row if isinstance(row, CiscoFTDFieldAccounting) else CiscoFTDFieldAccounting.model_validate(row)
+                for row in values]
+        self.source_metadata["field_accounting"] = [
+            row.model_dump(mode="python", exclude_unset=True) for row in rows
+        ]
+        return rows
+
+    @property
+    def field_shapes(self) -> CiscoFTDFieldShapes:
+        value = self.source_metadata.get("field_shapes", {})
+        if isinstance(value, CiscoFTDFieldShapes):
+            return value
+        return CiscoFTDFieldShapes.model_validate(value if isinstance(value, dict) else {})
+
+    def set_field_shapes(self, value: CiscoFTDFieldShapes | dict[str, Any]) -> CiscoFTDFieldShapes:
+        shapes = value if isinstance(value, CiscoFTDFieldShapes) else CiscoFTDFieldShapes.model_validate(value)
+        self.source_metadata["field_shapes"] = shapes.model_dump(mode="python")
+        return shapes
+
+    @property
+    def record_accounting(self) -> CiscoFTDRecordAccounting:
+        value = self.source_metadata.get("record_accounting", {})
+        if isinstance(value, CiscoFTDRecordAccounting):
+            return value
+        return CiscoFTDRecordAccounting.model_validate(value if isinstance(value, dict) else {})
+
+    def set_record_accounting(self, value: CiscoFTDRecordAccounting | dict[str, Any]) -> CiscoFTDRecordAccounting:
+        accounting = value if isinstance(value, CiscoFTDRecordAccounting) else CiscoFTDRecordAccounting.model_validate(value)
+        self.source_metadata["record_accounting"] = accounting.model_dump(mode="python", exclude_unset=True)
+        return accounting
+
+    @property
+    def deployment_accounting(self) -> CiscoFTDDeploymentAccounting:
+        value = self.source_metadata.get("deployment_accounting", {})
+        if isinstance(value, CiscoFTDDeploymentAccounting):
+            return value
+        return CiscoFTDDeploymentAccounting.model_validate(value if isinstance(value, dict) else {})
+
+    def set_deployment_accounting(
+        self, value: CiscoFTDDeploymentAccounting | dict[str, Any],
+    ) -> CiscoFTDDeploymentAccounting:
+        accounting = value if isinstance(value, CiscoFTDDeploymentAccounting) else (
+            CiscoFTDDeploymentAccounting.model_validate(value)
+        )
+        self.source_metadata["deployment_accounting"] = accounting.model_dump(mode="python", exclude_unset=True)
+        return accounting

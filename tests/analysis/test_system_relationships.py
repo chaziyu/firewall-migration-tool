@@ -23,28 +23,34 @@ def test_heartbeat_pairs_preserve_priorities_and_missing_values():
 
 def test_fortigate_ha_does_not_link_ambiguous_interface_names():
     config = FortiGateConfig(
-        interfaces=[FGInterface(name="port1", vdom="a"), FGInterface(name="port1", vdom="b"), FGInterface(name="port2", vdom="b")],
-        ha_settings=[FGHASettings(hbdev="port1 100 port2 50", monitor=["missing"])],
+        network={
+            "interfaces": [FGInterface(name="port1", vdom="a"), FGInterface(name="port1", vdom="b"), FGInterface(name="port2", vdom="b")],
+        },
+        system={"ha_settings": [FGHASettings(hbdev="port1 100 port2 50", monitor=["missing"])]},
     )
-    identity = fortigate_owner_id("ha_config", config.ha_settings[0], 0)
+    identity = fortigate_owner_id("ha_config", config.system.ha_settings[0], 0)
     edges = fortigate_system_relationships(config, build_reference_index(config), "ha_config", identity)
     assert [e["status"] for e in edges] == ["ambiguous", "resolved", "unresolved"]
     assert edges[0]["target"] is None
-    assert edges[1]["target"]["id"] == fortigate_owner_id("interfaces", config.interfaces[2], 2)
+    assert edges[1]["target"]["id"] == fortigate_owner_id("interfaces", config.network.interfaces[2], 2)
 
 
 def test_local_in_and_administrator_scope_associations_are_not_access_grants():
     config = FortiGateConfig(
-        interfaces=[FGInterface(name="wan1", vdom="a"), FGInterface(name="wan1", vdom="b")],
-        local_in_policies=[
-            FGLocalInPolicy(policy_id=1, vdom="a", intf=["wan1"]),
-            FGLocalInPolicy(policy_id=2, vdom="b", intf=["wan1"]),
-            FGLocalInPolicy(policy_id=3, vdom="a", intf=["any"]),
-        ],
-        administrators=[FGAdministrator(name="admin-a", vdoms=["a"], trusthosts=["192.0.2.0 255.255.255.0"]),
-                        FGAdministrator(name="admin-b", vdoms=["b"])],
+        network={"interfaces": [FGInterface(name="wan1", vdom="a"), FGInterface(name="wan1", vdom="b")]},
+        firewall={
+            "local_in_policies": [
+                FGLocalInPolicy(policy_id=1, vdom="a", intf=["wan1"]),
+                FGLocalInPolicy(policy_id=2, vdom="b", intf=["wan1"]),
+                FGLocalInPolicy(policy_id=3, vdom="a", intf=["any"]),
+            ],
+        },
+        system={
+            "administrators": [FGAdministrator(name="admin-a", vdoms=["a"], trusthosts=["192.0.2.0 255.255.255.0"]),
+                            FGAdministrator(name="admin-b", vdoms=["b"])],
+        },
     )
-    identity = fortigate_owner_id("interfaces", config.interfaces[0], 0)
+    identity = fortigate_owner_id("interfaces", config.network.interfaces[0], 0)
     edges = fortigate_system_relationships(config, build_reference_index(config), "interfaces", identity)
     assert [e["name"] for e in edges] == ["1", "3", "admin-a"]
     assert edges[0]["status"] == "resolved"

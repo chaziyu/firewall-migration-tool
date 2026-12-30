@@ -13,6 +13,7 @@ from fwmigrate.vendors.cisco_asa.parser import CiscoASAParser
 from ...model import (
     CiscoFTDAutoNATRule, CiscoFTDManualNATRule, CiscoFTDNATPolicy, CiscoFTDReference,
 )
+from .provenance import lina_source_provenance
 
 PLANE = "fmc-backup-lina"
 _NAME = r"[A-Za-z0-9_.:/@+-]{1,256}"
@@ -49,7 +50,7 @@ def _ref(name):
     return CiscoFTDReference(name=name, source_type="lina-operand") if name else None
 
 
-def _common(rule, context, member):
+def _common(config, rule, context, member):
     values = {
         "name": rule.name,
         "source_plane": PLANE,
@@ -66,6 +67,13 @@ def _common(rule, context, member):
             "source_line_number": rule.source_order,
             "lina_section_order": rule.section_order,
             "lina_parser_status": rule.extraction_status,
+            **lina_source_provenance(
+                config,
+                member=member,
+                source_path="lina/nat",
+                resource_kind="nat-rule",
+                line_start=rule.source_order,
+            ),
         },
         "raw_extra": {"lina_namespace": True, "effective_order_verified": False},
     }
@@ -82,12 +90,12 @@ def _direction(item):
     return tuple(k for k in ("source", "destination") if attrs.get(k + "_port"))
 
 
-def _project(rule, context, member, services):
+def _project(config, rule, context, member, services):
     if (rule.extraction_status in {"PARSE_ERROR", "SOURCE_ONLY"}
             or not rule.real_source or not rule.mapped_source or rule.raw_options
             or set(rule.options) - _OPTIONS):
         return None
-    common = _common(rule, context, member)
+    common = _common(config, rule, context, member)
     extra = common["raw_extra"]
     extra.update(source_order=rule.source_order, section_order=rule.source_order_within_section)
     for key in ("unidirectional", "net_to_net", "pat_pool", "pat_pool_options", "mapped_source_address_family"):
@@ -176,7 +184,7 @@ def add_lina_nat(config, text, member):
         manual_rules_before_auto=[], auto_rules=[], manual_rules_after_auto=[],
     )
     for rule in parser.config.nat_rules:
-        projected = _project(rule, context, member, services)
+        projected = _project(config, rule, context, member, services)
         if projected is None:
             reject(rule.source_order, "Unverified NAT service operands" if rule.service_operand_1 else "Unsupported NAT options or translation")
             continue
@@ -190,10 +198,10 @@ def add_lina_nat(config, text, member):
     if counts["mapped"]:
         config.nat_policies.append(policy)
     if counts["candidates"]:
-        config.source_metadata["coverage"]["nat"] = {
+        config.set_coverage_area("nat", {
             "status": "PARTIAL",
             "reason": "Archived LINA NAT syntax; effective order, operands and FMC assignment unverified",
-        }
+        })
     config.source_metadata["lina_nat_evidence"] = dict(counts)
     if counts["unmapped"] or counts["limit_reached"]:
         config.unsupported_evidence.append({

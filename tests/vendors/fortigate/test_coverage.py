@@ -23,10 +23,8 @@ from fwmigrate.vendors.fortigate.model.common.source_identity import FGSourceIde
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
-from fwmigrate.vendors.fortigate.relationships.references import (
-    resolve_internet_service_name,
-    resolve_sdwan_service_sla,
-)
+from fwmigrate.vendors.fortigate.relationships.references.internet_service import resolve_internet_service_name
+from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdwan_service_sla
 
 
 class CoverageAccountingTest(unittest.TestCase):
@@ -103,7 +101,7 @@ end
             self.assertEqual(count, row[headers.index("Source Records")])
             self.assertEqual(count, row[headers.index("Typed Objects")])
             self.assertEqual(0, row[headers.index("Model Gaps")])
-        self.assertEqual(3, len(extracted.config.static_routes))
+        self.assertEqual(3, len(extracted.config.routing.static_routes))
         validation = validate_config(extracted.config, derived=build_derived_views(extracted.config))
         validation_text = str(validation).lower()
         self.assertNotIn("duplicate route", validation_text)
@@ -266,7 +264,7 @@ end
 '''
         extracted = extract_fortigate_config(parse_fortigate_config(source))
         config = extracted.config
-        root, branch = config.sdwan_settings
+        root, branch = config.network.sdwan_settings
         self.assertEqual("probe-a", root.health_checks[0].sla[1].health_check)
         self.assertEqual(["Resolved", "Missing health check"], [
             resolve_sdwan_service_sla(root, item)[0] for item in root.services[0].sla
@@ -274,17 +272,17 @@ end
         self.assertEqual(140, resolve_sdwan_service_sla(root, root.services[0].sla[0])[1].latency_threshold)
         self.assertEqual("Resolved", resolve_sdwan_service_sla(branch, branch.services[0].sla[0])[0])
         self.assertEqual(["probe-a"], root.services[1].health_check)
-        self.assertIsNone(config.dos_policies[0].anomalies[0].threshold)
-        self.assertEqual("malformed", config.dos_policies[0].anomalies[0].raw_extra["unparsed_threshold"])
-        self.assertEqual(["block", "pass"], [policy.anomalies[0].action for policy in config.dos_policies[:2]])
-        self.assertEqual([40, 10], [item.policy_id for item in config.shaping_policies])
-        self.assertEqual([1, 2], [item.order for item in config.shaping_policies])
-        self.assertEqual(1001, config.internet_service_names[0].internet_service_id)
-        self.assertIsNone(config.internet_service_names[1].internet_service_id)
-        self.assertIsNone(config.dos_policies[1].status)
-        self.assertEqual([], config.dos_policies[2].anomalies)
+        self.assertIsNone(config.firewall.dos_policies[0].anomalies[0].threshold)
+        self.assertEqual("malformed", config.firewall.dos_policies[0].anomalies[0].raw_extra["unparsed_threshold"])
+        self.assertEqual(["block", "pass"], [policy.anomalies[0].action for policy in config.firewall.dos_policies[:2]])
+        self.assertEqual([40, 10], [item.policy_id for item in config.network.shaping_policies])
+        self.assertEqual([1, 2], [item.order for item in config.network.shaping_policies])
+        self.assertEqual(1001, config.objects.internet_service_names[0].internet_service_id)
+        self.assertIsNone(config.objects.internet_service_names[1].internet_service_id)
+        self.assertIsNone(config.firewall.dos_policies[1].status)
+        self.assertEqual([], config.firewall.dos_policies[2].anomalies)
         self.assertEqual("probe-a", root.services[0].sla[0].health_check)
-        self.assertEqual(["enable", "disable"], [config.firewall_policies[0].internet_service, config.firewall_policies[1].internet_service])
+        self.assertEqual(["enable", "disable"], [config.firewall.firewall_policies[0].internet_service, config.firewall.firewall_policies[1].internet_service])
         references = build_derived_views(config).references
         self.assertEqual(1001, resolve_internet_service_name(references, vdom="root", name="Cloud-A")[1].internet_service_id)
         self.assertEqual(2002, resolve_internet_service_name(references, vdom="branch", name="Cloud-A")[1].internet_service_id)
@@ -438,7 +436,7 @@ end
         interface = coverage["system interface"]
         self.assertEqual("REGISTERED", interface[coverage_headers.index("Primitive Registration")])
         self.assertEqual("Extracted + Extra", interface[coverage_headers.index("Model Coverage")])
-        self.assertEqual(len(extracted.config.interfaces), interface[coverage_headers.index("Typed Objects")])
+        self.assertEqual(len(extracted.config.network.interfaces), interface[coverage_headers.index("Typed Objects")])
         self.assertEqual(1, interface[coverage_headers.index("Raw Extra Objects")])
         self.assertGreaterEqual(interface[coverage_headers.index("Raw Extra Entries")], 2)
         self.assertEqual(0, interface[coverage_headers.index("Source-only Records")])
@@ -518,7 +516,7 @@ end
         row = next(item for item in rows if item[headers.index("Source Section")] == "system interface")
         self.assertEqual("REGISTERED", row[headers.index("Primitive Registration")])
         self.assertEqual("Extracted", row[headers.index("Model Coverage")])
-        self.assertEqual(len(extracted.config.interfaces), row[headers.index("Typed Objects")])
+        self.assertEqual(len(extracted.config.network.interfaces), row[headers.index("Typed Objects")])
         self.assertEqual(0, row[headers.index("Raw Extra Objects")])
         self.assertEqual(0, row[headers.index("Raw Extra Entries")])
         self.assertEqual(0, row[headers.index("Source-only Records")])
@@ -644,7 +642,7 @@ end
     inventory = build_typed_source_inventory(config)
     typed = inventory["system interface"][0]
 
-    assert typed.model is config.interfaces[0]
+    assert typed.model is config.network.interfaces[0]
     assert extraction_status(True, typed) == "TYPED_WITH_RAW_EXTRA"
     assert extraction_status(True, SimpleNamespace(model=SimpleNamespace(raw_extra={}))) == "TYPED"
     assert extraction_status(True, None) == "MODEL_GAP"

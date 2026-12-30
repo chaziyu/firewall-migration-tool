@@ -94,7 +94,7 @@ class SourcePreviewService:
             analysis = entry.analysis
             config = analysis.extracted.config if vendor == "fortigate" else analysis.config
             if certificates:
-                return certificate_metadata(vendor, config.certificates)
+                return certificate_metadata(vendor, config.certificates.certificates if vendor == "fortigate" else config.certificates)
             version = analysis.extracted.source_metadata.fortios_version if vendor == "fortigate" else None
             return identity_projection(vendor, config, analysis.derived, version)
 
@@ -213,6 +213,7 @@ class SourcePreviewService:
                         count = (
                             summary["objects"].get("address_groups")
                             if "address_groups" in summary.get("objects", {})
+                            else len(entry.analysis.extracted.config.objects.address_groups) if vendor == "fortigate"
                             else len(entry.analysis.extracted.config.address_groups)
                         )
                         if count:
