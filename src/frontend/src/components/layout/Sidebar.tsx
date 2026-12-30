@@ -1,14 +1,25 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { getDesktopApi } from '../../platform/desktop/bridge'
 import { Button } from '../common/Button'
 import { BrandMark } from './BrandMark'
 import { ThemeColorPicker } from './ThemeColorPicker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
-
-const UpdateChecker = lazy(() => import('./UpdateChecker').then((m) => ({ default: m.UpdateChecker })))
-
 import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
 export type { WorkspaceMode } from './workspaceModes'
+
+const UpdateChecker = lazy(() => import('../../platform/desktop/updater/UpdateChecker').then((m) => ({ default: m.UpdateChecker })))
+
+function DesktopUpdateFooter({ collapsed }: { collapsed: boolean }) {
+  const [available, setAvailable] = useState(() => Boolean(getDesktopApi()?.update_check))
+  useEffect(() => {
+    const ready = () => setAvailable(Boolean(getDesktopApi()?.update_check))
+    window.addEventListener('pywebviewready', ready)
+    ready()
+    return () => window.removeEventListener('pywebviewready', ready)
+  }, [])
+  return available ? <Suspense fallback={null}><UpdateChecker collapsed={collapsed} /></Suspense> : null
+}
 
 export type SidebarReportSection = {
   label: string
@@ -262,9 +273,7 @@ function renderSidebarBody({
             <div className="fw-sidebar-version"><span>Web · {String(import.meta.env.VITE_BROWSER_BUILD || 'local').slice(0, 8)}</span></div>
           </div>
         ) : (
-          <Suspense fallback={null}>
-            <UpdateChecker collapsed={collapsed} />
-          </Suspense>
+          !isDrawer && <DesktopUpdateFooter collapsed={collapsed} />
         )}
       </div>
     </>

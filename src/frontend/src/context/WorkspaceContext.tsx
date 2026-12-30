@@ -8,7 +8,7 @@ import {
 } from 'react'
 import { apiFetch } from '../api/client'
 import runtimeDefaults from '../platform/runtimeDefaults.json'
-import { markStartupMilestone } from '../utils/startupTelemetry.js'
+import { markStartupMilestone } from '../platform/desktop/startupTelemetry.ts'
 import { notifyDesktopBackendReady, subscribeToDesktopReset } from '../platform/desktop/lifecycle'
 import {
   getCapabilityRetryDelay,
