@@ -49,7 +49,7 @@ jobs:
       - name: Shared runtime and FMC web regression
         if: (success() || failure()) && steps.setup.outcome == 'success'
         run: |
-          python -m pytest tests/tooling/test_runtime_smoke.py tests/web/test_fmc_backup_routes.py -q --junitxml=phase-a-evidence/application-tests.xml
+          python -m pytest tests/tooling/test_runtime_smoke.py tests/web/test_workflows.py::test_fmc_backup_select_preview_export_and_session_isolation -q --junitxml=phase-a-evidence/application-tests.xml
       - name: FortiGate and reporting regression
         if: (success() || failure()) && steps.setup.outcome == 'success'
         run: |
