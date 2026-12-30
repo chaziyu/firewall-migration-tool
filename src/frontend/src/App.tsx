@@ -8,7 +8,7 @@ import { useWorkspace } from './context/useWorkspace'
 import { SourceConfiguration } from './features/source/SourceConfiguration'
 import { useEffect } from 'react'
 import { getDesktopApi } from './platform/desktop/bridge'
-import { markStartupMilestone } from './utils/startupTelemetry.js'
+import { markStartupMilestone } from './platform/desktop/startupTelemetry.ts'
 
 const landingPage = {
   title: 'Firewall Migration Tool',

@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
-import { closeDialogWithTransition } from '../../utils/dialogTransitions'
 import { WhereUsedSearchContent } from './WhereUsedPanel'
 import { openQuickSearchTarget } from './quickSearchNavigation'
 
@@ -31,18 +30,15 @@ export function QuickSearchModal({
     if (open && !openRef.current) {
       returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
       openRef.current = true
-      dialog.removeAttribute('data-closing')
       if (!dialog.open) dialog.showModal()
       inputRef.current?.focus()
     }
     if (!open && openRef.current) {
       openRef.current = false
-      void closeDialogWithTransition(dialog).then(() => {
-        if (openRef.current) return
-        const trigger = returnFocusRef.current
-        returnFocusRef.current = null
-        if (trigger?.isConnected) trigger.focus()
-      })
+      if (dialog.open) dialog.close()
+      const trigger = returnFocusRef.current
+      returnFocusRef.current = null
+      if (trigger?.isConnected) trigger.focus()
     }
   }, [open])
 

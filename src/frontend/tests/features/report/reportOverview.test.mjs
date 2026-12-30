@@ -338,7 +338,7 @@ test('reportPresentation parity: PA HA group.mode, device_setup advanced_routing
   assert.equal(grouped.find((g) => g.label === 'Users & Auth').subsections.length, 1)
 })
 
-test('System & Logs singletons render KeyValueGrid with FortiOS decoding while multi-row sections stay tables, and many tabs wrap directly without More dropdown', async () => {
+test('System & Logs singletons render PropertyTable with FortiOS decoding while multi-row sections stay tables, and many tabs wrap directly without More dropdown', async () => {
   const { SourceReport } = await vite.load('/src/features/report/SourceReport.tsx')
   const sysHtml = renderToStaticMarkup(createElement(SourceReport, {
     data: {
@@ -508,7 +508,7 @@ test('singletonPropertyGroups and SingletonPropertyGrid group system_settings by
   assert.ok(!snmpField.value.includes('Entry:'))
 
   const html = renderToStaticMarkup(createElement(SingletonPropertyGrid, { row, subsection: 'system_settings', vendor: 'panos' }))
-  assert.ok(html.includes('fw-property-row-wide'))
+  assert.match(html, /class="[^"]*_wide_[^"]*"/)
   assert.match(html, /<dt>HTTP<\/dt><dd[^>]*>(?:<div[^>]*>)?Disabled(?:<\/div>)?<\/dd>/)
   assert.match(html, /<dt>HTTPS<\/dt><dd[^>]*>(?:<div[^>]*>)?Enabled(?:<\/div>)?<\/dd>/)
   assert.ok(html.includes('fw-singleton-datatable-wrap'))
@@ -593,33 +593,33 @@ test('singleton property tables keep paired fields and span incomplete or wide r
     row: { first: 'one', second: 'two', third: 'three', banner: 'long line\\n'.repeat(20), final: 'last' },
     subsection: 'example',
   }))
-  assert.match(html, /<dl class="fw-property-table" data-property-columns="auto">/)
-  assert.match(html, /class="fw-property-row"><dt>First<\/dt>/)
-  assert.match(html, /class="fw-property-row"><dt>Second<\/dt>/)
-  assert.match(html, /class="fw-property-row fw-property-row-full"><dt>Third<\/dt>/)
-  assert.match(html, /class="fw-property-row fw-property-row-full fw-property-row-wide"><dt>Banner<\/dt>/)
-  assert.match(html, /class="fw-property-row fw-property-row-full"><dt>Final<\/dt>/)
+  assert.match(html, /<dl class="[^"]*" data-property-table="" data-property-columns="auto">/)
+  assert.match(html, /<dt>First<\/dt>/)
+  assert.match(html, /<dt>Second<\/dt>/)
+  assert.match(html, /class="[^"]*_full_[^"]*"><dt>Third<\/dt>/)
+  assert.match(html, /class="[^"]*_full_[^"]*_wide_[^"]*"><dt>Banner<\/dt>/)
+  assert.match(html, /class="[^"]*_full_[^"]*"><dt>Final<\/dt>/)
   assert.doesNotMatch(html, /data-workspace-viewport|data-virtualized/)
 })
 
 test('singleton property table shares inventory table border and surface tokens', () => {
-  const propertyCss = readFileSync(new URL('../../../src/components/common/PropertyTable.css', import.meta.url), 'utf8')
+  const propertyCss = readFileSync(new URL('../../../src/components/common/PropertyTable.module.css', import.meta.url), 'utf8')
   const tableCss = readFileSync(new URL('../../../src/components/common/DataTable.module.css', import.meta.url), 'utf8')
-  const rule = propertyCss.match(/\.fw-property-table\s*\{([^}]*)\}/)?.[1] ?? ''
-  assert.match(rule, /border:\s*1px solid var\(--table-outer-border\)/)
+  const rule = propertyCss.match(/\.table\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(rule, /border:\s*(?:1px|var\(--border-width\)) solid var\(--table-outer-border\)/)
   assert.match(rule, /background:\s*var\(--surface\)/)
   assert.match(rule, /gap:\s*0;/)
-  const rowRule = propertyCss.match(/\.fw-property-row\s*\{([^}]*)\}/)?.[1] ?? ''
+  const rowRule = propertyCss.match(/\.row\s*\{([^}]*)\}/)?.[1] ?? ''
   assert.match(rowRule, /gap:\s*0;/)
-  assert.match(rowRule, /border-block-start:\s*1px solid var\(--table-border\)/)
-  assert.match(propertyCss, /\.fw-property-row:first-child\s*\{[^}]*border-block-start:\s*0;/)
-  assert.match(propertyCss, /\.fw-property-row > dd\s*\{[^}]*border-inline-start:\s*1px solid var\(--table-border\)/)
-  assert.match(propertyCss, /:nth-child\(even of \.fw-property-row:not\(\.fw-property-row-full\)\)\s*\{[^}]*border-inline-start:\s*1px solid var\(--table-border\)/)
-  assert.match(propertyCss, /\.fw-property-row:first-child:not\(\.fw-property-row-full\) \+ \.fw-property-row\s*\{[^}]*border-block-start:\s*0;/)
-  assert.match(propertyCss, /\.fw-property-row-wide > dd\s*\{[^}]*border-inline-start:\s*0;[^}]*border-block-start:\s*1px solid var\(--table-border\)/)
-  assert.match(tableCss, /border:\s*1px solid var\(--table-outer-border\)/)
-  assert.match(tableCss, /border-right:\s*1px solid var\(--table-border\)/)
-  assert.match(propertyCss, /\.fw-property-row > dt\s*\{[^}]*background:\s*var\(--surface-muted\)/)
+  assert.match(rowRule, /border-block-start:\s*(?:1px|var\(--border-width\)) solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.row:first-child\s*\{[^}]*border-block-start:\s*0;/)
+  assert.match(propertyCss, /\.row > dd\s*\{[^}]*border-inline-start:\s*var\(--border-width\) solid var\(--table-border\)/)
+  assert.match(propertyCss, /:nth-child\(even of \.row:not\(\.full\)\)\s*\{[^}]*border-inline-start:\s*var\(--border-width\) solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.row:first-child:not\(\.full\) \+ \.row\s*\{[^}]*border-block-start:\s*0;/)
+  assert.match(propertyCss, /\.row\.full\.wide > dd\s*\{[^}]*border-inline-start:\s*0;[^}]*border-block-start:\s*var\(--border-width\) solid var\(--table-border\)/)
+  assert.match(tableCss, /border:\s*(?:1px|var\(--border-width\)) solid var\(--table-outer-border\)/)
+  assert.match(tableCss, /border-right:\s*(?:1px|var\(--border-width\)) solid var\(--table-border\)/)
+  assert.match(propertyCss, /\.row > dt\s*\{[^}]*background:\s*var\(--surface-muted\)/)
 })
 
 test('Overview property formatting preserves raw source evidence and qualifies connectivity', () => {

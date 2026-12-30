@@ -1,5 +1,5 @@
-import { getDesktopApi } from './bridge'
-import type { DesktopUpdateCheckResult, DesktopUpdateResult } from './contracts'
+import { getDesktopApi } from '../bridge'
+import type { DesktopUpdateCheckResult, DesktopUpdateResult } from '../contracts'
 
 export async function checkDesktopUpdate(): Promise<DesktopUpdateCheckResult | null> {
   const api = getDesktopApi()

@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { postJson } from '../../api/client'
 import { Button } from '../../components/common/Button'
 import { ErrorBanner } from '../../components/common/ErrorBanner'
+import { FormGrid } from '../../components/common/FormGrid'
 import { useToolChatSnapshot } from '../chat/workspaceChatContext'
 import type { CollectionField, SourcePreviewData, SourceVendorOption } from './types'
 
@@ -149,13 +150,13 @@ export function LiveCollection({ vendor, onCollected }: {
         </div>
       </div>
     </fieldset>}
-    <div className="collection-grid">{visibleFields.map((field: CollectionField) => <label className="field" key={field.name}>
+    <FormGrid className="collection-grid">{visibleFields.map((field: CollectionField) => <label className="ui-form-field" key={field.name}>
       {field.label}{field.required ? ' *' : ''}
       {field.type === 'checkbox' ? <input type="checkbox" name={field.name} checked={Boolean(values[field.name] ?? field.default)} onChange={(event) => setValues({ ...values, [field.name]: event.target.checked })} />
         : field.options ? <select name={field.name} required={field.required} value={String(values[field.name] ?? field.default ?? '')} onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}>
           <option value="">Select…</option>{field.options.map((option) => <option key={option}>{option}</option>)}
         </select> : <input name={field.name} type={field.type === 'password' ? 'password' : field.type === 'number' ? 'number' : 'text'} required={field.required} autoComplete={field.type === 'password' ? 'new-password' : 'off'} value={String(values[field.name] ?? field.default ?? '')} onChange={(event) => setValues({ ...values, [field.name]: event.target.value })} />}
-    </label>)}</div>
+    </label>)}</FormGrid>
     {isFdm && <div className="collection-discovery-panel">
       <fieldset className="collection-scope-fieldset">
         <legend>Configuration state</legend>
@@ -175,7 +176,7 @@ export function LiveCollection({ vendor, onCollected }: {
       </p>
     </div>}
     {isFmc && discovery && <div className="collection-discovery-panel">
-      {discovery.domains && discovery.domains.length > 1 && <div className="field">
+      {discovery.domains && discovery.domains.length > 1 && <div className="ui-form-field">
         <label htmlFor={domainSelectId}>FMC Domain</label>
         <select id={domainSelectId} name="discovered_domain" value={String(values.domain ?? discovery.selected_domain?.name ?? '')} onChange={(event) => setValues({ ...values, domain: event.target.value })}>
           <option value="">Select domain…</option>
@@ -195,7 +196,7 @@ export function LiveCollection({ vendor, onCollected }: {
           </div>
         </div>
       </fieldset>
-      {scope === 'device' && <div className="field">
+      {scope === 'device' && <div className="ui-form-field">
         <label htmlFor={deviceSelectId}>Managed FTD device</label>
         <select id={deviceSelectId} name="fmc_device_id" value={selectedDeviceId} onChange={(event) => setSelectedDeviceId(event.target.value)}>
           <option value="">Select managed FTD device…</option>
@@ -208,11 +209,11 @@ export function LiveCollection({ vendor, onCollected }: {
       </div>}
     </div>}
     <div className="action-row">
-      <Button variant="secondary" disabled={busy} onClick={() => void request('/api/collection/test')}>Test Connection</Button>
-      {isFmc && <Button variant="secondary" disabled={busy} onClick={() => void request('/api/collection/discover')}>Connect &amp; Discover</Button>}
-      <Button disabled={busy || (isFmc && scope === 'device' && !selectedDeviceId)} onClick={() => void request('/api/collection/collect')}>Collect &amp; Download Snapshot</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => void request('/api/collection/test')}>Test Connection</Button>
+      {isFmc && <Button type="button" variant="secondary" disabled={busy} onClick={() => void request('/api/collection/discover')}>Connect &amp; Discover</Button>}
+      <Button type="button" variant="primary" disabled={busy || (isFmc && scope === 'device' && !selectedDeviceId)} onClick={() => void request('/api/collection/collect')}>Collect &amp; Download Snapshot</Button>
     </div>
-    {snapshot !== null && <Button variant="secondary" disabled={busy} onClick={downloadSnapshot}>Download reusable snapshot</Button>}
+    {snapshot !== null && <Button type="button" variant="secondary" disabled={busy} onClick={downloadSnapshot}>Download reusable snapshot</Button>}
     {status && <p role="status">{status}</p>}{error && <ErrorBanner message={error} />}
   </div>
 }

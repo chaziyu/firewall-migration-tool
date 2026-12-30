@@ -1,3 +1,138 @@
+/* Shell geometry, CSS-first workspace boundary, and reset dialog layout */
+
+:global(.app-layout) {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  overflow-x: clip;
+}
+
+:global(.app-content) {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+:global(.app-content > .ui-workspace-notice) {
+  margin-inline: var(--page-gutter);
+  margin-block-end: var(--space-2);
+}
+
+:global(.feature-content) {
+  width: 100%;
+  max-width: var(--content-width);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0 var(--page-gutter) var(--space-8);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--panel-gap);
+}
+
+/* CSS-first workspace boundary: when a page exposes a visible primary viewport,
+   only its ancestor chain shrinks; headers, tabs, filters and footers keep natural size. */
+:global(.app-layout:has(> .app-content [data-workspace-viewport]:not([hidden], [hidden] *, dialog *))) {
+  box-sizing: border-box;
+  block-size: 100dvh;
+  min-block-size: 0;
+  overflow: clip;
+}
+
+:global(.app-content:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *))) {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+:global(.app-content *:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *)):not([data-workspace-viewport], [data-workspace-viewport] *, dialog, [hidden])) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+  align-items: stretch;
+}
+
+:global(.app-content .feature-content:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *))) {
+  padding-block-end: var(--space-3);
+  gap: var(--space-2);
+}
+
+:global(.app-content:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *)) > :not(:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *)), [data-workspace-viewport], dialog, [hidden])),
+:global(.app-content *:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *)):not([data-workspace-viewport], [data-workspace-viewport] *, dialog, [hidden]) > :not(:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *)), [data-workspace-viewport], dialog, [hidden])) {
+  flex: 0 0 auto;
+}
+
+:global(.app-content [data-workspace-viewport]:not([hidden], [hidden] *, dialog *)) {
+  flex: 1 1 0;
+  min-block-size: 0;
+  min-inline-size: 0;
+  max-block-size: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+:global(.app-content [data-workspace-viewport="split"]:not([hidden], [hidden] *, dialog *)) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+@media (max-width: 900px), (max-width: 1280px) and (pointer: coarse), (max-height: 480px) {
+  :global(.app-layout:has(> .app-content [data-workspace-viewport]:not([hidden], [hidden] *, dialog *))) {
+    block-size: auto;
+    overflow: visible;
+  }
+
+  :global(.app-content:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *))) {
+    block-size: auto;
+    overflow: visible;
+    overflow-x: clip;
+  }
+
+  :global(.app-content *:has([data-workspace-viewport]:not([hidden], [hidden] *, dialog *)):not([data-workspace-viewport], [data-workspace-viewport] *, dialog, [hidden])) {
+    flex: 0 0 auto;
+  }
+
+  :global(.app-content [data-workspace-viewport]:not([hidden], [hidden] *, dialog *)) {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 900px), (max-width: 1280px) and (pointer: coarse) {
+  :global(body),
+  :global(#root) {
+    height: auto;
+    min-height: 100%;
+  }
+
+  :global(.app-layout) {
+    display: block;
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  :global(.app-content) {
+    overflow-y: visible;
+  }
+
+  :global(.feature-content) {
+    padding: 0 var(--page-gutter) var(--space-8);
+  }
+}
+
+@media (max-width: 600px) {
+  :global(.app-layout) {
+    --page-gutter: 12px;
+  }
+}
+
 .resetDialog {
   box-sizing: border-box;
   inline-size: min(22rem, calc(100% - 2 * var(--space-4)));

@@ -1,10 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import './components/layout/AppShell.css'
 import App from './App.tsx'
 import { initDesktopRuntime } from './platform/desktop/guards'
-import { markStartupMilestone } from './utils/startupTelemetry.js'
+import { initializeStartupTelemetry } from './platform/desktop/startupTelemetry.ts'
 import { initializePreferences } from './storage/preferencesStore'
 
 // The loopback launcher supplies a fresh capability via a URL fragment, never
@@ -21,7 +20,7 @@ if (localAiMatch) {
 }
 
 initDesktopRuntime()
-markStartupMilestone('frontend_runtime_initialized')
+initializeStartupTelemetry()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

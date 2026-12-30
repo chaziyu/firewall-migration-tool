@@ -101,12 +101,9 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './DataTable.module.css': new Proxy({}, { get: (_t, prop) => String(prop) }),
     './useVirtualRows': { useVirtualRows },
   }).DataTable
-  const KeyValueGrid = loadCjs('../src/components/common/KeyValueGrid.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-  }).KeyValueGrid
   const PropertyTable = loadCjs('../src/components/common/PropertyTable.tsx', {
     'react/jsx-runtime': jsxRuntime,
+    './PropertyTable.module.css': new Proxy({}, { get: (_t, prop) => String(prop) }),
   }).PropertyTable
   const policyColumns = loadCjs('../src/features/report/schemas/policyColumns.ts', {
     '../reportFormatting.ts': reportShared,
@@ -118,7 +115,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     react: hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/DataTable': { DataTable },
-    '../../components/common/KeyValueGrid': { KeyValueGrid },
     '../../components/common/PropertyTable': { PropertyTable },
     './presentation/columns': presentation,
     './presentation/singleton': presentation,
@@ -188,7 +184,6 @@ export function createSourceReportMocks(hooks, overrides = {}) {
   const identity = loadCjs('../src/features/report/identity/categories.ts', {})
   const fmcSettings = loadCjs('../src/features/report/fmcSettingsPresentation.ts', {})
   const baseMocks = {
-    '../../../components/common/KeyValueGrid': { KeyValueGrid },
     '../../../components/common/PropertyTable': { PropertyTable },
     '../../../components/common/ScrollableStrip': { ScrollableStrip: 'div' },
     '../../../components/templates/TabBar': { TabBar },
@@ -327,6 +322,7 @@ export function createSourceReportMocks(hooks, overrides = {}) {
     './components/SectionNavigation': SectionNavigationMod,
     './components/ReportFilters': ReportFiltersMod,
     './components/SectionContent': SectionContentMod,
+    '../source/exportNames': loadCjs('../src/features/source/exportNames.ts', {}),
   }
 }
 
@@ -349,3 +345,16 @@ export function loadSourceReport(hooks, { overrides = {}, extraExports = [] } = 
 }
 
 export { createSharedVite } from './viteTestServer.mjs'
+
+export function contrastRatio(foreground, background) {
+  const luminance = (hex) => {
+    const channels = [1, 3, 5].map((offset) => {
+      const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  }
+  const a = luminance(foreground)
+  const b = luminance(background)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}

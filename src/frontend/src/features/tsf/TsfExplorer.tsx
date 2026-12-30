@@ -263,7 +263,7 @@ function TsfExplorerSession({
         <div className="tsf-tree-inner">{deferredTreeQuery ? <>
           <p className="tsf-tree-empty">{filterError || (filePaths ? `${matchingPaths.length} matching files` : 'Loading archive paths…')}</p>
           {matchingPaths.slice(0, filterLimit).map(path => <button type="button" key={path} className={`tsf-tree-node tsf-tree-match${selectedPath === path ? ' selected' : ''}`} title={path} onClick={() => revealFile(path)}><TreeIcon kind="file" /><span className="tsf-tree-match-copy"><span className="tsf-tree-label">{path.split('/').pop()}</span><small>{path.split('/').slice(0, -1).join('/') || '/'}</small></span></button>)}
-          {matchingPaths.length > filterLimit && <Button type="button" className="text-button" onClick={() => setFilterLimit(n => n + 100)}>Show more</Button>}
+          {matchingPaths.length > filterLimit && <Button type="button" variant="text" onClick={() => setFilterLimit(n => n + 100)}>Show more</Button>}
         </> : renderTreeBranch('', 0)}</div>
       </div>
     </div>

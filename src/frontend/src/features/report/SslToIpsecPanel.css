@@ -62,5 +62,4 @@
 
 .fw-ssl-ipsec-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fw-ssl-ipsec-field small { color: var(--text-label); font-size: var(--font-size-small); line-height: 1.35; }
-.fw-ssl-ipsec-form .fw-property-value { width: 100%; }
 .fw-ssl-ipsec-form input, .fw-ssl-ipsec-form select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; background: var(--surface); color: var(--text-heading); border: 1px solid var(--table-border); border-radius: var(--radius-sm); padding: 6px 8px; }

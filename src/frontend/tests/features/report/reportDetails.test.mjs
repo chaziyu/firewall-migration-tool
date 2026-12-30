@@ -11,11 +11,16 @@ function loadDetails() {
   const useInspectorDialog = loadCjs('../src/components/common/useInspectorDialog.ts', {
     react: harness.hooks,
   }).useInspectorDialog
+  const PropertyTable = loadCjs('../src/components/common/PropertyTable.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    './PropertyTable.module.css': objectStyles,
+  }).PropertyTable
   const module = loadCjs('../src/features/report/ReportDetails.tsx', {
     react: harness.hooks,
     'react/jsx-runtime': jsxRuntime,
     '../../components/common/useInspectorDialog': { useInspectorDialog },
     '../../components/common/InspectorDrawer.module.css': objectStyles,
+    '../../components/common/PropertyTable': { PropertyTable },
     '../../components/templates/TabBar': { TabBar: 'TabBar' },
     '../../components/common/Button': { Button: 'Button' },
     './presentation/columns': presentation,
@@ -46,7 +51,9 @@ const text = (tree) => {
 const renderValues = (tree, ReportValue) => {
   if (Array.isArray(tree)) return tree.map((child) => renderValues(child, ReportValue))
   if (!tree || typeof tree !== 'object') return tree
-  if (tree.type === ReportValue) return renderValues(ReportValue(tree.props), ReportValue)
+  if (tree.type === ReportValue || (typeof tree.type === 'function' && tree.type.__reportExpandable)) {
+    return renderValues(tree.type(tree.props), ReportValue)
+  }
   return { ...tree, props: { ...tree.props, children: renderValues(tree.props?.children, ReportValue) } }
 }
 const withWindow = (callback) => {

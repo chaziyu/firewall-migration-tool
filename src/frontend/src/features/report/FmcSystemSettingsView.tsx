@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useMemo, useState } from 'react'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
 import { FilterToolbar } from '../../components/templates/FilterToolbar'
@@ -129,7 +130,7 @@ function ScalarTable({ items, title = 'Settings', duration = false, print = fals
     const details = selectedItem && <SelectedEvidencePanel item={selectedItem} onClose={() => setSelectedKey(null)} />
     if (disclosure) return <details className="ui-collapsible fmc-settings-metadata">
       <summary className="ui-collapsible-summary">
-        <span className="fmc-settings-metadata-heading"><span className="fmc-settings-metadata-caret" aria-hidden="true">▸</span>{title}</span>
+        <span>{title}</span>
         <span className="ui-collapsible-meta">{fields.length} {fields.length === 1 ? 'field' : 'fields'}</span>
       </summary>
       <div className="ui-collapsible-body">
@@ -281,7 +282,7 @@ function PrintSettings({ items, identity }: { items: SettingsItem[]; identity: s
   </div>
 }
 
-export function FmcSystemSettingsView({ rows, archiveName, tab = 'Settings' }: { rows: ReportRow[]; archiveName?: string; tab?: SettingsTab }) {
+export function FmcSystemSettingsView({ rows, archiveName, tab = 'Settings', actionsHost = null }: { rows: ReportRow[]; archiveName?: string; tab?: SettingsTab; actionsHost?: HTMLElement | null }) {
   const items = useMemo(() => settingsItems(rows), [rows])
   const selected = items.filter(item => settingsTab(item.row.category) === tab)
   const context = items.flatMap(item => Array.isArray(item.row.source_refs) ? item.row.source_refs : [])
@@ -290,24 +291,29 @@ export function FmcSystemSettingsView({ rows, archiveName, tab = 'Settings' }: {
   const revision = context?.match(/revision:([^/]+)/)?.[1]
   const name = archiveName?.split(/[\\/]/).pop() || 'Selected archive'
   const identity = [name, revision && name.toLowerCase() !== `revision ${revision}`.toLowerCase() ? `Revision ${revision}` : null].filter(Boolean).join(' · ')
+  const csvButton = (
+    <button type="button" className="secondary-button button-compact fw-csv-btn" disabled={!selected.length}
+      title="Export this settings tab to CSV" onClick={() => {
+        const exported = selected.map(item => ({
+          setting: item.label,
+          category: item.row.category,
+          value: safeValue(item.row.value, String((item.row.presentation as ReportRow | undefined)?.key ?? '')),
+          fields: safeValue(item.fields),
+          qualifier: item.row.qualifier,
+          status: item.row.status,
+          source: sourceLabel(item),
+        }))
+        downloadCsvRows(['setting', 'category', 'value', 'fields', 'qualifier', 'status', 'source'], exported,
+          reportExportName(archiveName, 'cisco_ftd', tab, 'csv'))
+      }}>CSV</button>
+  )
   return <div className="fmc-settings">
     <div className="fmc-settings-screen">
-      <div className="report-toolbar">
-        <button type="button" className="secondary-button button-compact fw-csv-btn" disabled={!selected.length}
-          title="Export this settings tab to CSV" onClick={() => {
-            const exported = selected.map(item => ({
-              setting: item.label,
-              category: item.row.category,
-              value: safeValue(item.row.value, String((item.row.presentation as ReportRow | undefined)?.key ?? '')),
-              fields: safeValue(item.fields),
-              qualifier: item.row.qualifier,
-              status: item.row.status,
-              source: sourceLabel(item),
-            }))
-            downloadCsvRows(['setting', 'category', 'value', 'fields', 'qualifier', 'status', 'source'], exported,
-              reportExportName(archiveName, 'cisco_ftd', tab, 'csv'))
-          }}>CSV</button>
-      </div>
+      {actionsHost ? createPortal(csvButton, actionsHost) : (
+        <div className="report-action-bar">
+          {csvButton}
+        </div>
+      )}
       <SettingsContent items={items} tab={tab} />
     </div>
     <PrintSettings items={items} identity={identity} />

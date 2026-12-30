@@ -1,67 +1,42 @@
 :root {
-  color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+
+  /* Font stacks */
   --font-ui: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: var(--font-ui);
   --font-mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, Consolas, monospace;
 
-  /* Neutral cool slate palette (light defaults). */
-  --palette-cream: #f8fafc;
-  --palette-soft-sage: #b6c2d2;
-  --palette-sage: #7e8ea3;
-  --palette-olive: #64748b;
+  /* Typography scale */
+  --font-size-xs: 0.75rem;      /* 12px */
+  --font-size-small: 0.8125rem; /* 13px */
+  --font-size-body: 0.875rem;   /* 14px */
+  --font-size-section: 1rem;    /* 16px */
+  --font-size-title: 1.25rem;   /* 20px */
+  --font-size-heading: 1.5rem;  /* 24px */
 
-  --canvas: #f8fafc;
-  --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --surface-hover: #e2e8f0;
-  --sidebar: #ffffff;
-  --sidebar-line: var(--line);
-  --sidebar-text: var(--text-muted);
-  --sidebar-active: var(--color-primary-subtle);
-  --sidebar-hover: var(--surface-muted);
-  --text-heading: #0f172a;
-  --text-main: #1e293b;
-  --text-muted: #64748b;
-  --text-label: #475569;
-  --property-divider: #d5dbe2;
-  --text-dim: #94a3b8;
-  --line: #9aa8bc;
-  --line-divider: #aebbd0;
-  --line-strong: #64748b;
-  --table-border: #98a4b5;
-  --table-header-border: #7c899c;
-  --table-outer-border: #94a0b1;
-  --color-primary: #2563eb;
-  --color-primary-hover: #1d4ed8;
-  --color-on-primary: #ffffff;
-  --button-primary-fill: var(--color-primary);
-  --button-primary-hover: var(--color-primary-hover);
-  --button-primary-text: var(--color-on-primary);
-  --editor-surface: var(--surface);
-  --color-primary-subtle: #eff6ff;
-  --color-accent: #475569;
-  --warning: #d97706;
-  --danger: #dc2626;
-  --success: #16a34a;
-  --bg-input: #ffffff;
-  --focus-ring: var(--color-primary);
-  --shadow-panel: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
-  --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14);
-  --backdrop: rgba(15, 23, 42, 0.45);
+  /* Font weights */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
 
-  --terminal-bg: #0f172a;
-  --terminal-header: #1e293b;
-  --terminal-line: #334155;
-  --terminal-text: #f1f5f9;
-  --terminal-muted: #94a3b8;
-  --terminal-success: #4ade80;
-  --terminal-warning: #fbbf24;
-  --terminal-error: #f87171;
+  /* Unitless line heights */
+  --line-height-xs: 1.5;            /* 18px at 12px */
+  --line-height-small: 1.5384615;   /* 20px at 13px */
+  --line-height-body: 1.5;          /* 21px at 14px */
+  --line-height-section: 1.5;       /* 24px at 16px */
+  --line-height-title: 1.4;         /* 28px at 20px */
+  --line-height-heading: 1.3333333; /* 32px at 24px */
 
+  /* Semantic typography aliases */
+  --workspace-title-size: var(--font-size-title);
+  --workspace-title-weight: var(--font-weight-semibold);
+  --section-heading-size: var(--font-size-section);
+
+  /* Spacing scale (4px base) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -69,33 +44,45 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --control-height: 36px;
-  --control-height-compact: 30px;
-  --font-size-small: 13px;
-  --font-size-body: 14px;
-  --font-size-title: clamp(18px, 1.8vw, 22px);
-  --content-width: 100%;
-  --page-gutter: 16px;
-  --panel-padding: clamp(14px, 1.5vw, 18px);
-  --panel-gap: 16px;
-  --workspace-header-height: 48px;
-  --workspace-title-size: 20px;
-  --workspace-title-weight: 700;
-  --property-padding-block: 10px;
-  --property-padding-inline: var(--space-4);
-  --sidebar-collapsed-width: 52px;
-  --subsection-height: 30px;
-  --category-height: 26px;
-  --workspace-file-height: 28px;
-  --navigation-level-gap: var(--space-2);
-  --table-row-height: 30px;
-  --table-header-height: 32px;
-  --section-heading-size: 15px;
+  --space-10: 40px;
+  --space-12: 48px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  /* Semantic spacing and layout aliases */
+  --content-width: 100%;
+  --page-gutter: var(--space-4);
+  --panel-padding: var(--space-4);
+  --panel-gap: var(--space-4);
+  --property-padding-block: var(--space-2);
+  --property-padding-inline: var(--space-3);
+  --navigation-level-gap: var(--space-2);
+
+  /* Controls and navigation */
+  --control-height-compact: 32px;
+  --control-height: 36px;
+  --control-height-comfortable: 40px;
+  --touch-target-size: 48px;
+  --workspace-header-height: 48px;
+  --subsection-height: 32px;
+  --category-height: 28px;
+  --workspace-file-height: 28px;
   --sidebar-width: 248px;
+  --sidebar-collapsed-width: 52px;
+  --icon-size: 18px;
+  --icon-size-large: 24px;
+
+  /* Tables */
+  --table-row-height: 32px;
+  --table-header-height: 36px;
+
+  /* Shape and borders */
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --border-width: 1px;
+  --focus-ring-width: 2px;
+
+  /* Motion */
   --duration-fast: 100ms;
   --duration-base: 160ms;
   --duration-panel: 200ms;
@@ -103,29 +90,4 @@
   --motion-drawer-distance: 16px;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-
-  /* Firewall Config Reader semantic badges & row highlight tokens (light) */
-  --fw-allow: #16a34a;
-  --fw-allow-soft: rgba(22, 163, 74, 0.1);
-  --fw-warn: #d97706;
-  --fw-warn-soft: rgba(217, 119, 6, 0.1);
-  --fw-deny: #dc2626;
-  --fw-deny-soft: rgba(220, 38, 38, 0.1);
-  --fw-info: #2563eb;
-  --fw-info-soft: rgba(37, 99, 235, 0.1);
-  --fw-purple: #7c3aed;
-  --fw-purple-soft: rgba(124, 58, 237, 0.1);
-
-  --fw-row-danger-bg: #fef2f2;
-  --fw-row-danger-text: #991b1b;
-  --fw-row-warn-bg: #fffbeb;
-  --fw-row-warn-text: #92400e;
-  --fw-row-success-bg: #f0fdf4;
-  --fw-row-success-text: #166534;
-  --fw-row-info-bg: #eff6ff;
-  --fw-row-info-text: #1e40af;
-  --fw-row-purple-bg: #faf5ff;
-  --fw-row-purple-text: #6b21a8;
-  --fw-row-muted-bg: #f1f5f9;
-  --fw-row-muted-text: #334155;
 }

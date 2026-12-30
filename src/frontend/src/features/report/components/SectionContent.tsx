@@ -54,6 +54,8 @@ interface SectionContentProps {
   activeSubtype: string
   onSelectSubtype: (id: string) => void
   isSingletonGrid: boolean
+  hideSingletonActions?: boolean
+  secondaryActionsHost?: HTMLElement | null
   unifiedInterfaces: boolean
   search: string
   onSearchChange: (value: string) => void
@@ -109,6 +111,8 @@ export function SectionContent({
   activeSubtype,
   onSelectSubtype,
   isSingletonGrid,
+  hideSingletonActions = false,
+  secondaryActionsHost = null,
   unifiedInterfaces,
   search,
   onSearchChange,
@@ -159,7 +163,7 @@ export function SectionContent({
           onOpenRouteLookup={onOpenRouteLookup} sourceEvidence={data.source_evidence} onNavigateObject={onNavigateObject} />
       ) : awaitingSection ? (
         <>
-        {onOpenRouteLookup && <div className="report-toolbar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
+        {onOpenRouteLookup && <div className="report-action-bar"><button type="button" className="secondary-button button-compact" onClick={onOpenRouteLookup}>Route Lookup</button></div>}
         {typeof activeSectionError === 'string' ? (
           <>
             <ErrorBanner message={activeSectionError} />
@@ -200,6 +204,7 @@ export function SectionContent({
           activeSubtype={activeSubtype}
           onSelectSubtype={onSelectSubtype}
           isSingletonGrid={isSingletonGrid}
+          hideSingletonActions={hideSingletonActions}
           unifiedInterfaces={unifiedInterfaces}
           search={search}
           onSearchChange={onSearchChange}
@@ -218,11 +223,11 @@ export function SectionContent({
         />}
         {activeObjectSection === 'fmc_system_configuration' ? (
           <FmcSystemSettingsView key={data.source_digest ?? data.evidence_id ?? 'archive'} rows={subsectionRows}
-            archiveName={data.source_evidence?.source_name} tab={fmcSettingsTab} />
+            archiveName={data.source_evidence?.source_name} tab={fmcSettingsTab} actionsHost={secondaryActionsHost} />
         ) : activeObjectSection === 'vpn_inspector' ? (
           <VpnInspectorView rows={filteredRows} vendor={data.vendor} />
         ) : isSingletonGrid ? (
-          <>
+          <div className="fw-singleton-grid-wrap">
             {filteredRows.map((row, index) => (
               <div key={String(row.object_id ?? '') + ':' + index} className="fw-singleton-grid-wrap">
                 {filteredRows.length > 1 && <h3 className="fw-singleton-title">{String(row.scope ?? row.vdom ?? 'Unreported scope')}</h3>}
@@ -233,7 +238,7 @@ export function SectionContent({
             {filteredRows.length === 1 && (data.vendor === 'fortigate' || data.vendor === 'palo_alto') && isSystemRelationshipSection(data.vendor, activeObjectSection) &&
               <RelationshipInspector key={String(data.source_digest ?? '') + ':' + activeObjectSection + ':' + String(filteredRows[0].object_id ?? '')}
                 vendor={data.vendor} section={activeObjectSection} row={filteredRows[0]} sourceEvidence={data.source_evidence} navigate={onNavigateObject} />}
-          </>
+          </div>
         ) : (
           <div className={`validation-workspace report-inventory report-inventory-fill${currentSelected ? ' has-details' : ''}${unifiedInterfaces ? ' report-topology-view' : ''}`}>
             <SourceRowsTable vendor={data.vendor}

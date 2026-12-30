@@ -1,6 +1,6 @@
 import { getDesktopApi } from '../platform/desktop/bridge.ts'
 import { discardTransfer, readDesktopArtifact, type ExportDownload } from '../platform/desktop/transfers.ts'
-import { markStartupMilestone } from '../utils/startupTelemetry.js'
+import { markStartupMilestone } from '../platform/desktop/startupTelemetry.ts'
 import {
   isApiRecord,
   type PostBlobOptions,

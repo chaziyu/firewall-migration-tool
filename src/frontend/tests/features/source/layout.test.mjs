@@ -73,7 +73,6 @@ test('QuickSearchModal opens once, handles native dismiss and backdrop, and rest
     'react/jsx-runtime': jsxRuntime,
     '../../storage/workspaceTypes': {},
     './WhereUsedPanel': { WhereUsedSearchContent: 'WhereUsedSearchContent' },
-    '../../utils/dialogTransitions': { closeDialogWithTransition(target) { target.close(); return Promise.resolve() } },
     './QuickSearchModal.css': {},
   }).QuickSearchModal
   const props = (open, onClose = () => closes.push('first')) => ({ open, onClose, vendor: 'fortigate', sourceEvidence: { vendor: 'fortigate', source_text: '' } })
@@ -104,7 +103,7 @@ test('QuickSearchModal opens once, handles native dismiss and backdrop, and rest
   }
 })
 
-test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColorPicker', async () => {
+test('PageHeader renders slim topbar actions and omits ZoomControl', async () => {
   const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
   const html = renderToStaticMarkup(createElement(PageHeader, {
     page: { title: 'Firewall Migration Tool', description: '' },
@@ -133,7 +132,6 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
   assert.ok(html.includes('>Excel<'))
   assert.ok(html.includes('FAST'))
   assert.ok(html.includes('FULL'))
-  assert.ok(!html.includes('color-picker-toggle'))
   assert.ok(!html.includes('zoom-control'))
   assert.ok(!html.includes('sidebar-collapse-toggle'))
   assert.ok(!html.includes('Collapse sidebar'))
@@ -144,7 +142,6 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
     workspaceMeta: null,
     workspaceActions: null,
   }))
-  assert.ok(!landingHtml.includes('color-picker-toggle'))
   assert.ok(!landingHtml.includes('theme-toggle'))
   assert.match(landingHtml, /<h1 class="fw-crumb-section">Read Config<\/h1>/)
   assert.ok(!landingHtml.includes('fw-workspace-bar-empty'))
@@ -207,14 +204,33 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
   assert.ok(!html.includes('13,856'))
   assert.ok(!html.includes('fw-mode-selector'))
   assert.ok(!html.includes('📊'))
-  assert.ok(html.includes('color-picker-toggle'))
   assert.ok(html.includes('theme-toggle'))
-  assert.ok(html.indexOf('color-picker-toggle') < html.indexOf('zoom-control'))
-  assert.ok(html.indexOf('theme-toggle') < html.indexOf('zoom-control'))
-  assert.ok(html.includes('zoom-control'))
-  assert.ok(html.includes('100%'))
+  assert.ok(!html.includes('zoom-control'))
   assert.ok(html.includes('aria-label="Collapse sidebar"'))
   assert.ok(html.includes('aria-expanded="true"'))
+
+  const previousWindow = globalThis.window
+  globalThis.window = { pywebview: { api: {} } }
+  try {
+    const desktopHtml = renderToStaticMarkup(createElement(Sidebar, {
+      collapsed: false,
+      onToggleCollapse() { },
+      onNewWorkspace() { },
+      theme: 'light',
+      onToggleTheme() { },
+      workspaceMeta: {
+        vendorLabel: 'Palo Alto PAN-OS',
+        filename: 'pa.xml',
+        activeSection: 'Overview',
+      },
+    }))
+    assert.ok(desktopHtml.indexOf('theme-toggle') < desktopHtml.indexOf('zoom-control'))
+    assert.ok(desktopHtml.includes('zoom-control'))
+    assert.ok(desktopHtml.includes('100%'))
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
 
   const collapsedHtml = renderToStaticMarkup(createElement(Sidebar, {
     collapsed: true,
@@ -228,7 +244,6 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
       activeSection: 'Overview',
     },
   }))
-  assert.ok(!collapsedHtml.includes('color-picker-toggle'))
   assert.ok(!collapsedHtml.includes('theme-toggle'))
   assert.ok(!collapsedHtml.includes('zoom-control'))
   assert.ok(collapsedHtml.includes('aria-label="Expand sidebar"'))
@@ -328,21 +343,6 @@ test('AppLayout uses the sidebar mode labels as shared landing page headings', a
 })
 
 
-test('workspace color picker uses a closed native dialog and accessible actions', async () => {
-  const { ThemeColorPicker } = await vite.load('/src/components/layout/ThemeColorPicker.tsx')
-  const html = renderToStaticMarkup(createElement(ThemeColorPicker, { theme: 'dark' }))
-  assert.match(html, /aria-haspopup="dialog"/)
-  assert.match(html, /aria-expanded="false"/)
-  assert.match(html, /<dialog[^>]*class="color-picker-panel"/)
-  assert.doesNotMatch(html, /<dialog[^>]*\sopen(?:\s|=|>)/)
-  assert.match(html, /Workspace color/)
-  assert.match(html, /Close color picker/)
-  assert.match(html, /Reset palette/)
-  assert.match(html, />Done<\/button>/)
-  assert.doesNotMatch(html, /<details/)
-})
-
-
 test('workspace mode navigation uses comfortable spacing without changing report density', async () => {
   const { Sidebar } = await vite.load('/src/components/layout/Sidebar.tsx')
   const modes = renderToStaticMarkup(createElement(Sidebar, { onSelectMode() {} }))
@@ -353,11 +353,11 @@ test('workspace mode navigation uses comfortable spacing without changing report
   }))
   assert.doesNotMatch(report, /fw-nav-list-modes/)
   assert.match(report, /aria-label="Report sections navigation"/)
-  const css = readFileSync(new URL('../../../src/components/layout/AppShell.css', import.meta.url), 'utf8')
-  assert.match(css, /\.fw-nav-list-modes \{[^}]*gap: 4px/)
-  assert.match(css, /\.fw-nav-list-modes \.fw-nav-btn \{[^}]*min-height: 38px;[^}]*padding: 8px var\(--space-3\);[^}]*font-size: 13px/)
-  assert.match(css, /\.fw-nav-list-modes \.fw-nav-svg \{[^}]*width: 16px;[^}]*height: 16px/)
-  assert.match(css, /\.fw-nav-btn \{[^}]*min-height: var\(--control-height-compact\)/)
+  const css = readFileSync(new URL('../../../src/components/layout/Sidebar.module.css', import.meta.url), 'utf8')
+  assert.match(css, /\.fw-nav-list-modes\) \{[^}]*gap: 4px/)
+  assert.match(css, /\.fw-nav-list-modes \.fw-nav-btn\) \{[^}]*min-height: 38px;[^}]*padding: 8px var\(--space-3\);[^}]*font-size: 13px/)
+  assert.match(css, /\.fw-nav-list-modes \.fw-nav-svg\) \{[^}]*width: 16px;[^}]*height: 16px/)
+  assert.match(css, /\.fw-nav-btn\) \{[^}]*min-height: var\(--control-height-compact\)/)
 })
 
 test('PageHeader exposes Ask AI without source metadata or Excel actions', async () => {
@@ -393,10 +393,10 @@ test('mobile drawer reuses the sidebar header and icon toggle', async () => {
   assert.match(drawer, /aria-label="Close navigation menu"/)
   assert.match(drawer, /Firewall Tool<\/span>[\s\S]*?aria-label="Close navigation menu"/)
   assert.doesNotMatch(drawer, /sidebar-mobile-close|>Close<\/button>/)
-  const css = readFileSync(new URL('../../../src/components/layout/AppShell.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../../../src/components/layout/PageHeader.module.css', import.meta.url), 'utf8')
   assert.match(css, /--header-control-height: 44px/)
   for (const selector of ['sidebar-toggle', 'fw-topbar-btn', 'fw-topbar-profile-select']) {
-    const rule = css.match(new RegExp('\\.page-header\\.fw-workspace-bar \\.' + selector + ' \\{([^}]+)\\}'))
+    const rule = css.match(new RegExp('\\.page-header\\.fw-workspace-bar \\.' + selector + '\\) \\{([^}]+)\\}'))
     assert.ok(rule, selector)
     assert.match(rule[1], /height: var\(--header-control-height\)/)
   }

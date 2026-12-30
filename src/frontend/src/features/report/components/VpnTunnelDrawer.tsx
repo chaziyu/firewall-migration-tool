@@ -3,7 +3,7 @@ import { Button } from '../../../components/common/Button'
 import type { VpnInspectorFinding, VpnInspectorRow } from '../../source/types'
 import { useInspectorDialog } from '../../../components/common/useInspectorDialog'
 import drawerStyles from '../../../components/common/InspectorDrawer.module.css'
-import { KeyValueGrid } from '../../../components/common/KeyValueGrid'
+import { PropertyTable } from '../../../components/common/PropertyTable'
 import { TabBar } from '../../../components/templates/TabBar'
 import { asRecord, asRows, cellSummary, inventoryDisplayText } from '../reportFormatting'
 import {
@@ -182,7 +182,7 @@ export function VpnTunnelDrawer({
               <h4>{isPanos ? 'IKE and IPsec crypto configuration' : 'Phase 1 — IKE configuration'}</h4>
               {isPanos ? (
                 <>
-                  <KeyValueGrid bordered items={[
+                  <PropertyTable columns="single" items={[
                     { label: "IPSec Crypto Profile", value: <>{cellSummary(phase1.ipsec_crypto_profile)}</> },
                     { label: "ESP Encryption", value: <>{cellSummary(phase1.ipsec_esp_encryption)}</> },
                     { label: "ESP Authentication", value: <>{cellSummary(phase1.ipsec_esp_authentication)}</> },
@@ -213,7 +213,7 @@ export function VpnTunnelDrawer({
                   )}
                 </>
               ) : (
-                <KeyValueGrid bordered items={[
+                <PropertyTable columns="single" items={[
                     { label: "IKE Version", value: <>{cellSummary(phase1.ike_version)}</> },
                     { label: "Remote Gateway", value: <>{cellSummary(phase1.remote_gateway)}</>, mono: true },
                     { label: "Local Interface", value: <>{cellSummary(phase1.interface)}</>, mono: true },
@@ -258,7 +258,7 @@ export function VpnTunnelDrawer({
           <div className="fw-vpn-drawer-section" role="tabpanel" aria-label="Interface and Routing">
             <section className="fw-vpn-drawer-section">
               <h4>Interface binding</h4>
-              <KeyValueGrid bordered items={[
+              <PropertyTable columns="single" items={[
                     { label: "Tunnel Interface", value: <>{cellSummary(binding.tunnel_interface)}</>, mono: true },
                     { label: "Tunnel IP", value: <>{cellSummary(binding.tunnel_ip)}</>, mono: true },
                     { label: "Zones", value: <>{Array.isArray(binding.zones) && binding.zones.length ? binding.zones.join(', ') : 'None bound'}</> },

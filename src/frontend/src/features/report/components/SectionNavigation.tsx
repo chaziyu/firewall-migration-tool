@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { navigationGroups, categoryOf } from '../securityProfiles/categories'
 import { TabBar } from '../../../components/templates/TabBar'
 import { fmcSettingsCategory, fmcSettingsTabId, settingsTabs, type SettingsTab } from '../fmcSettingsPresentation'
@@ -21,6 +22,8 @@ interface SectionNavigationProps {
   onSelectSubsection: (item: string) => void
   fmcSettingsTab?: SettingsTab
   onFmcSettingsTabChange?: (tab: SettingsTab) => void
+  secondaryActions?: ReactNode
+  secondaryActionsRef?: (node: HTMLDivElement | null) => void
 }
 
 export function SectionNavigation({
@@ -34,6 +37,8 @@ export function SectionNavigation({
   onSelectSubsection,
   fmcSettingsTab,
   onFmcSettingsTabChange,
+  secondaryActions,
+  secondaryActionsRef,
 }: SectionNavigationProps) {
   const useFmcSystemLayout = Boolean(fmcSettingsTab && onFmcSettingsTabChange && visibleObjectTabs.includes('fmc_system_configuration'))
   const mapping = useFmcSystemLayout ? fmcSystemCategories : categoryMapping
@@ -84,18 +89,26 @@ export function SectionNavigation({
           })}
         />
       )}
-      {tabs.length > 0 && <TabBar
-        ariaLabel="Source subsections"
-        compact={Boolean(groups)}
-        activeId={active}
-        onChange={select}
-        tabs={tabs.map(item => ({
-          id: item,
-          domId: `subsection-tab-${encodeURIComponent(item)}`,
-          ariaControls: `subsection-panel-${encodeURIComponent(item)}`,
-          label: label(item),
-        }))}
-      />}
+      {tabs.length > 0 && (() => {
+        const subTabs = <TabBar
+          ariaLabel="Source subsections"
+          compact={Boolean(groups)}
+          activeId={active}
+          onChange={select}
+          tabs={tabs.map(item => ({
+            id: item,
+            domId: `subsection-tab-${encodeURIComponent(item)}`,
+            ariaControls: `subsection-panel-${encodeURIComponent(item)}`,
+            label: label(item),
+          }))}
+        />
+        return (secondaryActions || secondaryActionsRef) ? (
+          <div className="report-secondary-nav-row">
+            <div className="report-secondary-nav-tabs">{subTabs}</div>
+            <div className="report-secondary-nav-actions" ref={secondaryActionsRef}>{secondaryActions}</div>
+          </div>
+        ) : subTabs
+      })()}
 
     </div>
   )

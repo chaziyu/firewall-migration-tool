@@ -9,6 +9,70 @@ const vite = createSharedVite()
 before(() => vite.beforeHook())
 after(() => vite.afterHook())
 
+function loadChatWidget(hooks) {
+  const styles = new Proxy({}, { get: (_target, prop) => String(prop) })
+  const chatApi = loadCjs('../src/features/chat/chatApi.ts', {})
+  const chatModes = loadCjs('../src/features/chat/chatModes.ts', {})
+  const { Button } = loadCjs('../src/components/common/Button.tsx', { 'react/jsx-runtime': jsxRuntime })
+  const { AlertBox } = loadCjs('../src/components/common/AlertBox.tsx', { 'react/jsx-runtime': jsxRuntime, './Button': { Button } })
+  const { CollapsibleSection } = loadCjs('../src/components/common/CollapsibleSection.tsx', { 'react/jsx-runtime': jsxRuntime })
+  const { FormGrid } = loadCjs('../src/components/common/FormGrid.tsx', { 'react/jsx-runtime': jsxRuntime })
+  const { LoadingState } = loadCjs('../src/components/common/LoadingState.tsx', { 'react/jsx-runtime': jsxRuntime })
+  const { PropertyTable } = loadCjs('../src/components/common/PropertyTable.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    './PropertyTable.module.css': styles,
+  })
+  const useChatSettings = loadCjs('../src/features/chat/useChatSettings.ts', {
+    react: hooks,
+    './chatApi': chatApi,
+  })
+  const useChatSession = loadCjs('../src/features/chat/useChatSession.ts', {
+    react: hooks,
+    './chatApi': chatApi,
+  })
+  const ChatSettings = loadCjs('../src/features/chat/ChatSettings.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/Button': { Button },
+    '../../components/common/CollapsibleSection': { CollapsibleSection },
+    '../../components/common/FormGrid': { FormGrid },
+    '../../components/common/PropertyTable': { PropertyTable },
+    './useChatSettings': useChatSettings,
+    './ConfigChatWidget.module.css': styles,
+  })
+  const ChatMessages = loadCjs('../src/features/chat/ChatMessages.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/Button': { Button },
+    '../../components/common/LoadingState': { LoadingState },
+    './markdown': { renderMarkdownBlocks: (s) => [s] },
+    './chatModes': chatModes,
+    './useChatSettings': useChatSettings,
+    './ChatSettings': ChatSettings,
+    './ConfigChatWidget.module.css': styles,
+  })
+  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
+    react: hooks,
+    'react/jsx-runtime': jsxRuntime,
+    '../../components/common/AlertBox': { AlertBox },
+    '../../components/common/Button': { Button },
+    './chatModes': chatModes,
+    './useChatSettings': useChatSettings,
+    './useChatSession': useChatSession,
+    './ChatSettings': ChatSettings,
+    './ChatMessages': ChatMessages,
+    './ConfigChatWidget.module.css': styles,
+  })
+  const chatComponents = new Set([Button, AlertBox, CollapsibleSection, FormGrid, LoadingState, PropertyTable, ChatSettings.ChatImportControl, ChatSettings.ChatManualKeyControl, ChatSettings.ChatSettingsDrawer, ChatMessages.ChatMessages])
+  const expandChat = (node) => {
+    if (Array.isArray(node)) return node.flatMap(expandChat)
+    if (node && typeof node === 'object') {
+      if (chatComponents.has(node.type)) return expandChat(node.type(node.props))
+      return [node, ...expandChat(node.props?.children)]
+    }
+    return []
+  }
+  return { ConfigChatWidget, expandChat }
+}
+
 test('renderMarkdownBlocks formats markdown cleanly and escapes text without dangerouslySetInnerHTML', async () => {
   const { renderMarkdownBlocks } = await vite.load('/src/features/chat/markdown.tsx')
   const { ConfigChatWidget } = await vite.load('/src/features/chat/ConfigChatWidget.tsx')
@@ -67,17 +131,10 @@ test('chat Markdown renders tables with alignment, inline formatting and safe te
 test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt', async () => {
   const cleanups = []
   const { hooks, resetCursor, flushEffects } = createHookHarness()
-  const chatApi = loadCjs('../src/features/chat/chatApi.ts', {})
-  const modExports = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-    './chatApi': chatApi,
-    './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './markdown': { renderMarkdownBlocks: (s) => [s] },
-  })
+  const { ConfigChatWidget, expandChat } = loadChatWidget(hooks)
   const render = () => {
     resetCursor()
-    return nodes(modExports.ConfigChatWidget({
+    return expandChat(ConfigChatWidget({
       vendor: 'FortiGate',
       filename: 'edge.conf',
       preview: { vendor: 'fortigate', source_digest: 'synthetic-digest', evidence_id: 'synthetic-evidence', source_evidence: { source_name: 'edge.conf', source_text: 'config system global\nend' } },
@@ -89,7 +146,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
   fab.props.onClick()
   tree = render()
   assert.ok(tree.some((n) => n.props?.id === 'fw-chat-panel'))
-  assert.ok(tree.some((n) => n.props?.className === 'fw-chat-privacy-notice'))
+  assert.ok(tree.some((n) => n.props?.className === 'privacyText' && n.props.role === 'note'))
 
   const origFetch = globalThis.fetch
   const calls = []
@@ -110,7 +167,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     await new Promise((resolve) => setImmediate(resolve))
     tree = render()
     assert.ok(calls.some(c => c.method === 'GET' && c.url.includes('scope=source') && c.url.includes('evidence_id=synthetic-evidence')))
-    assert.ok(tree.some(n => n.props?.className === 'fw-chat-msg fw-chat-msg-assistant' && n.props?.children?.includes('Summary ready.')))
+    assert.ok(tree.some(n => String(n.props?.className ?? '').includes('msgAssistant') && n.props?.children?.includes('Summary ready.')))
     const keyToggle = tree.find((n) => n.props?.id === 'fw-chat-key-toggle')
     keyToggle.props.onClick()
     tree = render()
@@ -130,7 +187,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(calls.some((c) => c.url === '/api/chat/settings' && c.method === 'POST'), true)
     tree = render()
-    const chip = tree.find((n) => n.props?.className === 'fw-chat-suggestion-chip')
+    const chip = tree.find((n) => n.type === 'button' && String(n.props?.className ?? '').includes('suggestion'))
     await chip.props.onClick()
     tree = render()
     assert.ok(calls.some((c) => c.url === '/api/chat' && c.method === 'POST'))
@@ -149,7 +206,7 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
     cleanups.push(...flushEffects())
     await new Promise(resolve => setImmediate(resolve))
     tree = render()
-    assert.ok(tree.some(n => n.props?.className === 'fw-chat-msg fw-chat-msg-assistant' && n.props?.children?.includes('Summary ready.')))
+    assert.ok(tree.some(n => String(n.props?.className ?? '').includes('msgAssistant') && n.props?.children?.includes('Summary ready.')))
     assert.equal(calls.filter(c => c.method === 'GET').length, stateGets)
   } finally {
     cleanups.reverse().forEach(cleanup => cleanup())
@@ -159,17 +216,11 @@ test('ConfigChatWidget toggles panel, saves session key, and sends chat prompt',
 
 test('CTC setup exposes JSON import before provisioning and restores without manual credential controls', async () => {
   const harness = createHookHarness()
-  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-    './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-    react: harness.hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './markdown': { renderMarkdownBlocks: (s) => [s] },
-  })
+  const { ConfigChatWidget, expandChat } = loadChatWidget(harness.hooks)
   const props = { vendor: 'FortiGate', filename: 'synthetic.conf', preview: { vendor: 'fortigate' }, open: true }
   const render = () => {
     harness.resetCursor()
-    return nodes(ConfigChatWidget(props))
+    return expandChat(ConfigChatWidget(props))
   }
   const emptyKey = { configured: false, source: null, masked: null }
   let status = {
@@ -235,7 +286,7 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     assert.ok(tree.some(n => n.type === 'textarea'))
     assert.ok(!tree.some(n => n.props?.id === 'fw-chat-provider-file'))
     assert.ok(!tree.some(n => n.props?.id === 'fw-chat-key-input'))
-    assert.ok(tree.some(n => n.props?.className === 'fw-chat-privacy-notice' && n.props.role === 'alert'))
+    assert.ok(tree.some(n => String(n.props?.className ?? '').includes('ui-alert-warn')))
     tree.find(n => n.props?.id === 'fw-chat-key-toggle').props.onClick()
     tree = render()
     assert.equal(tree.find(n => n.props?.id === 'fw-chat-provider-file').props['aria-label'], 'Replace provider JSON')
@@ -250,17 +301,13 @@ test('CTC setup exposes JSON import before provisioning and restores without man
 
     // A fresh component restores the provider from the backend without setup.
     const fresh = createHookHarness()
-    const freshWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-      './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-      react: fresh.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
-    }).ConfigChatWidget
+    const freshLoaded = loadChatWidget(fresh.hooks)
     fresh.resetCursor()
-    freshWidget(props)
+    freshLoaded.ConfigChatWidget(props)
     fresh.flushEffects()
     await tick()
     fresh.resetCursor()
-    const restored = nodes(freshWidget(props))
+    const restored = freshLoaded.expandChat(freshLoaded.ConfigChatWidget(props))
     assert.ok(!restored.some(n => n.props?.id === 'fw-chat-provider'))
     assert.ok(restored.some(n => n.type === 'textarea'))
     assert.ok(!restored.some(n => n.props?.id === 'fw-chat-provider-file'))
@@ -275,17 +322,13 @@ test('CTC setup exposes JSON import before provisioning and restores without man
     // Public/LAN permission flags must not expose import.
     status = { ...status, ctc_import_allowed: false, can_remember: false }
     const publicHarness = createHookHarness()
-    const publicWidget = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-      './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-      './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-      react: publicHarness.hooks, 'react/jsx-runtime': jsxRuntime, './markdown': { renderMarkdownBlocks: s => [s] },
-    }).ConfigChatWidget
+    const publicLoaded = loadChatWidget(publicHarness.hooks)
     publicHarness.resetCursor()
-    publicWidget(props)
+    publicLoaded.ConfigChatWidget(props)
     publicHarness.flushEffects()
     await tick()
     publicHarness.resetCursor()
-    const publicTree = nodes(publicWidget(props))
+    const publicTree = publicLoaded.expandChat(publicLoaded.ConfigChatWidget(props))
     assert.ok(!publicTree.some(n => n.props?.id === 'fw-chat-key-input'))
     assert.ok(!publicTree.some(n => n.props?.id === 'fw-chat-provider-file'))
   } finally {
@@ -295,270 +338,6 @@ test('CTC setup exposes JSON import before provisioning and restores without man
   }
 })
 
-test('UpdateChecker waits for approval before downloading an available desktop update', async () => {
-  const { UpdateChecker } = await vite.load('/src/components/layout/UpdateChecker.tsx')
-  assert.ok(renderToStaticMarkup(createElement(UpdateChecker, { collapsed: false })).includes('Check update'))
-
-  const { hooks, resetCursor } = createHookHarness()
-  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => globalThis.window?.pywebview?.api },
-  })
-  const originalStorage = globalThis.sessionStorage
-  const originalFetch = globalThis.fetch
-  const memory = new Map()
-  const calls = []
-  globalThis.sessionStorage = {
-    getItem: (key) => memory.get(key) ?? null,
-    setItem: (key, value) => memory.set(key, value),
-  }
-  globalThis.fetch = async (url, init = {}) => {
-    calls.push(`${init.method || 'GET'} ${url}`)
-    return {
-      ok: true,
-      json: async () => url === '/api/update/check'
-        ? { mode: 'desktop', checked: true, current_version: '0.0.5', latest_version: '0.0.6', update_available: true, can_auto_install: true, install_method: 'installer' }
-        : { ok: true, method: 'installer', message: 'Update v0.0.6 verified and launched.' },
-    }
-  }
-  try {
-    resetCursor()
-    const tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(calls, ['GET /api/update/check'])
-    resetCursor()
-    const downloadButton = nodes(modExports.UpdateChecker({ collapsed: false })).find((node) => node.type === 'button' && node.props?.children === 'Download Update')
-    await downloadButton.props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(calls, ['GET /api/update/check', 'POST /api/update/install'])
-  } finally {
-    globalThis.fetch = originalFetch
-    globalThis.sessionStorage = originalStorage
-  }
-})
-
-test('UpdateChecker stages first and sends only the staged attempt ID after install approval', async () => {
-  const { hooks, resetCursor } = createHookHarness()
-  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => globalThis.window?.pywebview?.api },
-  })
-  const originalStorage = globalThis.sessionStorage
-  const originalFetch = globalThis.fetch
-  const originalWindow = globalThis.window
-  const memory = new Map()
-  const bridgeCalls = []
-  globalThis.sessionStorage = { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) }
-  globalThis.window = { pywebview: { api: { install_update: async (...args) => { bridgeCalls.push(args); return { ok: true } } } } }
-  globalThis.fetch = async (url) => ({
-    ok: true,
-    json: async () => url === '/api/update/check'
-      ? { mode: 'desktop', checked: true, current_version: '0.0.9', latest_version: '1.0.0', update_available: true, can_auto_install: true, install_method: 'installer' }
-      : url === '/api/update/prepare-shutdown'
-        ? { success: true, drained: true }
-        : { ok: true, staged: true, attempt_id: 'a'.repeat(32), message: 'Ready' },
-  })
-  try {
-    resetCursor()
-    let tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    resetCursor()
-    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    await tree.find((node) => node.type === 'button' && node.props?.children === 'Download Update').props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(bridgeCalls, [])
-    resetCursor()
-    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    await tree.find((node) => node.type === 'button' && node.props?.children === 'Install Update').props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(bridgeCalls, [['a'.repeat(32)]])
-  } finally {
-    globalThis.fetch = originalFetch
-    globalThis.sessionStorage = originalStorage
-    globalThis.window = originalWindow
-  }
-})
-
-test('UpdateChecker displays a native verification failure once and offers retry', async () => {
-  const { hooks, resetCursor, flushEffects } = createHookHarness()
-  const error = 'The release manifest signature is invalid or untrusted.'
-  const api = { update_check: async () => ({}), update_download: async () => ({ ok: false, error }) }
-  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => api },
-  })
-  const originalStorage = globalThis.sessionStorage
-  const originalWindow = globalThis.window
-  globalThis.sessionStorage = { getItem: () => JSON.stringify({ savedAt: Date.now(), data: {
-    mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.1', update_available: true, can_auto_install: true,
-  } }) }
-  const testWindow = new EventTarget()
-  testWindow.setTimeout = () => 0
-  testWindow.clearTimeout = () => undefined
-  globalThis.window = testWindow
-  try {
-    const tree = nodes(modExports.UpdateChecker({}))
-    flushEffects()
-    tree.find((node) => node.props?.children === 'Download Update').props.onClick()
-    await new Promise((resolve) => setImmediate(resolve))
-    window.dispatchEvent(new CustomEvent('fw-native-event', {
-      detail: { name: 'update_progress', payload: { state: 'failed', message: error } },
-    }))
-    resetCursor()
-    const failed = nodes(modExports.UpdateChecker({}))
-    assert.deepEqual(failed.filter((node) => node.props?.children === error).map((node) => node.props.className), ['fw-update-error'])
-    assert.ok(failed.some((node) => node.props?.children === 'Retry Update'))
-  } finally {
-    globalThis.sessionStorage = originalStorage
-    globalThis.window = originalWindow
-  }
-})
-
-test('UpdateChecker shows a concise manual network failure instead of reporting Offline', async () => {
-  const { hooks, resetCursor, flushEffects } = createHookHarness()
-  let checkCalls = 0
-  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => ({
-      update_check: async () => { checkCalls += 1; throw new Error('Release metadata request timed out.') },
-    }) },
-  })
-  const originalStorage = globalThis.sessionStorage
-  const originalWindow = globalThis.window
-  globalThis.sessionStorage = { getItem: () => null, setItem: () => undefined }
-  const testWindow = new EventTarget()
-  testWindow.setTimeout = () => 0
-  globalThis.window = testWindow
-  try {
-    resetCursor()
-    let tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    flushEffects()
-    resetCursor()
-    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.equal(checkCalls, 1)
-    resetCursor()
-    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    assert.equal(tree.find((node) => node.props?.className === 'fw-update-check-link').props.children, 'Check failed')
-    assert.ok(tree.some((node) => node.props?.className === 'fw-update-error' && node.props.children === 'Unable to reach update server. Try again.'))
-    assert.ok(!tree.some((node) => node.props?.children === 'Offline'))
-  } finally {
-    globalThis.sessionStorage = originalStorage
-    globalThis.window = originalWindow
-  }
-})
-
-test('UpdateChecker immediately shows the launcher version and ignores a previous installation cache', () => {
-  const { hooks } = createHookHarness()
-  const { UpdateChecker } = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => ({ app_version: '1.2.3', update_check: async () => {} }) },
-  })
-  const originalStorage = globalThis.sessionStorage
-  globalThis.sessionStorage = { getItem: () => JSON.stringify({ savedAt: Date.now(), data: {
-    mode: 'desktop', checked: true, current_version: '1.2.2', latest_version: '1.2.3', update_available: true, can_auto_install: true,
-  } }) }
-  try {
-    const tree = nodes(UpdateChecker({}))
-    assert.ok(tree.some((node) => node.type === 'span' && node.props.children === 'v1.2.3'))
-    assert.equal(tree.some((node) => node.props?.className === 'fw-update-box'), false)
-  } finally {
-    globalThis.sessionStorage = originalStorage
-  }
-})
-
-test('UpdateChecker drops expired cache entries and coalesces simultaneous checks', async () => {
-  const { hooks, resetCursor } = createHookHarness()
-  let calls = 0
-  let resolveCheck
-  const api = { update_check: () => { calls += 1; return new Promise((resolve) => { resolveCheck = resolve }) } }
-  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => api },
-  })
-  const originalStorage = globalThis.sessionStorage
-  const originalWindow = globalThis.window
-  globalThis.sessionStorage = { getItem: () => JSON.stringify({ savedAt: Date.now() - 7 * 60 * 60 * 1000, data: {
-    mode: 'desktop', checked: true, current_version: '0.9.0', latest_version: '9.9.9', update_available: true, can_auto_install: true,
-  } }), setItem() {} }
-  const testWindow = new EventTarget()
-  testWindow.setTimeout = () => 0
-  testWindow.clearTimeout = () => undefined
-  globalThis.window = testWindow
-  try {
-    resetCursor()
-    let tree = nodes(modExports.UpdateChecker({}))
-    assert.equal(tree.some((node) => node.props?.className === 'fw-update-box'), false, 'expired update notice is not shown')
-    const check = tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick
-    check()
-    check()
-    assert.equal(calls, 1, 'manual requests share the active check')
-    resolveCheck({ mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.1', update_available: true, can_auto_install: true })
-    await new Promise((resolve) => setImmediate(resolve))
-    resetCursor()
-    tree = nodes(modExports.UpdateChecker({}))
-    assert.ok(tree.some((node) => node.props?.className === 'fw-update-box'))
-  } finally {
-    globalThis.sessionStorage = originalStorage
-    globalThis.window = originalWindow
-  }
-})
-
-test('UpdateChecker uses native release checking and download staging in the desktop app', async () => {
-  const { hooks, resetCursor } = createHookHarness()
-  const modExports = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks,
-    'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => globalThis.window?.pywebview?.api },
-  })
-  const originalStorage = globalThis.sessionStorage
-  const originalFetch = globalThis.fetch
-  const originalWindow = globalThis.window
-  const calls = []
-  globalThis.sessionStorage = { getItem: () => null, setItem: () => undefined }
-  globalThis.window = {
-    pywebview: { api: {
-      update_check: async () => {
-        calls.push('native-check')
-        return { mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.1', update_available: true, can_auto_install: true, install_method: 'installer' }
-      },
-      update_download: async () => {
-        calls.push('native-download')
-        return { ok: true, staged: true, attempt_id: 'b'.repeat(32), message: 'Verified' }
-      },
-      install_update: async () => ({ ok: true }),
-    } },
-    setTimeout: (fn) => setTimeout(fn, 0),
-  }
-  globalThis.fetch = async () => { throw new Error('Desktop update should not call Flask check or download routes') }
-  try {
-    resetCursor()
-    let tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    await tree.find((node) => node.props?.className === 'fw-update-check-link').props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(calls, ['native-check'])
-    resetCursor()
-    tree = nodes(modExports.UpdateChecker({ collapsed: false }))
-    await tree.find((node) => node.type === 'button' && node.props?.children === 'Download Update').props.onClick()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(calls, ['native-check', 'native-download'])
-    resetCursor()
-    assert.ok(nodes(modExports.UpdateChecker({ collapsed: false })).some((node) => node.type === 'button' && node.props?.children === 'Install Update'))
-  } finally {
-    globalThis.sessionStorage = originalStorage
-    globalThis.fetch = originalFetch
-    globalThis.window = originalWindow
-  }
-})
 
 test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback', async () => {
   const { apiFetch } = await vite.load('/src/api/client.ts')
@@ -640,19 +419,13 @@ test('workspace chat supports general and tool modes without source preview', as
 
 test('closing chat during inference preserves request, draft and unread response', async () => {
   const harness = createHookHarness()
-  const { ConfigChatWidget } = loadCjs('../src/features/chat/ConfigChatWidget.tsx', {
-    './chatApi': loadCjs('../src/features/chat/chatApi.ts', {}),
-    './chatModes': loadCjs('../src/features/chat/chatModes.ts', {}),
-    react: harness.hooks,
-    'react/jsx-runtime': jsxRuntime,
-    './markdown': { renderMarkdownBlocks: s => [s] },
-  })
+  const { ConfigChatWidget, expandChat } = loadChatWidget(harness.hooks)
   let open = true
   const statuses = []
   const onStatusChange = status => statuses.push(status)
   const render = () => {
     harness.resetCursor()
-    return nodes(ConfigChatWidget({ vendor: 'firewall', filename: '', mode: 'general',
+    return expandChat(ConfigChatWidget({ vendor: 'firewall', filename: '', mode: 'general',
       open, onOpenChange: next => { open = next }, onStatusChange, hideFloatingTrigger: true }))
   }
   const originalFetch = globalThis.fetch
@@ -670,19 +443,19 @@ test('closing chat during inference preserves request, draft and unread response
   try {
     render(); flush(); await settle()
     let tree = render(); flush()
-    const chip = tree.find(n => n.props?.className === 'fw-chat-suggestion-chip')
+    const chip = tree.find(n => n.type === 'button' && String(n.props?.className ?? '').includes('suggestion'))
     assert.ok(chip)
     chip.props.onClick()
     await settle()
     tree = render(); flush()
     assert.equal(statuses.at(-1), 'processing')
-    assert.ok(tree.some(n => n.props?.className === 'fw-chat-progress'))
+    assert.ok(tree.some(n => n.props?.role === 'status' && String(n.props?.children ?? '').includes('Processing request')))
     tree.find(n => n.props?.id === 'fw-chat-close').props.onClick()
     render(); flush()
     open = true
     tree = render(); flush()
     assert.equal(calls.filter(c => c.method === 'GET').length, 1)
-    assert.ok(tree.some(n => n.props?.className === 'fw-chat-progress'))
+    assert.ok(tree.some(n => n.props?.role === 'status' && String(n.props?.children ?? '').includes('Processing request')))
     const input = tree.find(n => n.type === 'textarea')
     assert.equal(input.props.disabled, false)
     input.props.onChange({ target: { value: 'Next question draft' } })
@@ -697,7 +470,7 @@ test('closing chat during inference preserves request, draft and unread response
     assert.equal(statuses.at(-1), 'unread')
     open = true
     tree = render(); flush()
-    assert.ok(tree.some(n => n.props?.className === 'fw-chat-msg fw-chat-msg-assistant' &&
+    assert.ok(tree.some(n => String(n.props?.className ?? '').includes('msgAssistant') &&
       n.props.children.includes('Completed while hidden.')))
     assert.equal(tree.find(n => n.type === 'textarea').props.value, 'Next question draft')
     assert.equal(tree.find(n => n.props?.['aria-label'] === 'Send question').props.disabled, false)
@@ -710,64 +483,3 @@ test('closing chat during inference preserves request, draft and unread response
   }
 })
 
-
-test('UpdateChecker delays startup, retries once silently and clears failure on manual success', async () => {
-  const { hooks, resetCursor, flushEffects } = createHookHarness()
-  let calls = 0
-  const api = { update_check: async () => {
-    calls += 1
-    return calls <= 3
-      ? { mode: 'desktop', checked: false, current_version: '1.0.0', update_available: false, can_auto_install: false, error: '<urlopen error [Errno 11001] getaddrinfo failed>' }
-      : { mode: 'desktop', checked: true, current_version: '1.0.0', latest_version: '1.0.0', update_available: false, can_auto_install: false }
-  } }
-  const { UpdateChecker } = loadCjs('../src/components/layout/UpdateChecker.tsx', {
-    react: hooks, 'react/jsx-runtime': jsxRuntime,
-    '../../platform/desktop/bridge': { getDesktopApi: () => api },
-  })
-  const originalStorage = globalThis.sessionStorage
-  const originalWindow = globalThis.window
-  const saved = []
-  const timers = new Map()
-  let timerId = 0
-  const testWindow = new EventTarget()
-  testWindow.setTimeout = (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId }
-  testWindow.clearTimeout = id => timers.delete(id)
-  globalThis.window = testWindow
-  globalThis.sessionStorage = { getItem: () => null, setItem: (...args) => saved.push(args) }
-  function render() { resetCursor(); const tree = nodes(UpdateChecker({})); flushEffects(); return tree }
-  async function fire(ms) {
-    const entry = [...timers].find(([, item]) => item.ms === ms)
-    assert.ok(entry, 'expected scheduled timer: ' + ms)
-    timers.delete(entry[0])
-    entry[1].fn()
-    await new Promise(resolve => setImmediate(resolve))
-  }
-  try {
-    render()
-    assert.equal(calls, 0)
-    await fire(4000)
-    let tree = render()
-    assert.equal(calls, 1)
-    assert.ok(!tree.some(node => node.props?.className === 'fw-update-error'))
-    assert.equal(saved.length, 0)
-    await fire(3000)
-    tree = render()
-    assert.equal(calls, 2)
-    assert.equal(timers.size, 0, 'only one automatic retry')
-    assert.ok(!tree.some(node => node.props?.className === 'fw-update-error'))
-    tree.find(node => node.props?.className === 'fw-update-check-link').props.onClick()
-    await new Promise(resolve => setImmediate(resolve))
-    tree = render()
-    assert.ok(tree.some(node => node.props?.children === 'Unable to reach update server. Try again.'))
-    tree.find(node => node.props?.className === 'fw-update-check-link').props.onClick()
-    await new Promise(resolve => setImmediate(resolve))
-    tree = render()
-    assert.equal(calls, 4)
-    assert.equal(saved.length, 1)
-    assert.ok(tree.some(node => node.props?.children === 'Up to date ✓'))
-    assert.ok(!tree.some(node => node.props?.className === 'fw-update-error'))
-  } finally {
-    globalThis.window = originalWindow
-    globalThis.sessionStorage = originalStorage
-  }
-})

@@ -3,7 +3,8 @@ import { fmcCategoryMapping, shortLabels } from './securityProfiles/categories'
 import { identityNavigation, identityTabLabels } from './identity/categories'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { isQuickSearchTarget, matchesReportTarget } from './quickSearchNavigation'
-import { fieldLabel, reportCounts, sectionLegend } from './presentation/columns'
+import { downloadCsvRows, fieldLabel, reportCounts, sectionLegend, tableColumnLabel } from './presentation/columns'
+import { reportExportName } from '../source/exportNames'
 import { singletonTabLabel, isScopedSettingsSection } from './presentation/singleton'
 import { SYSTEM_LOG_CATEGORIES, systemTabLabels } from './presentation/sectionGrouping'
 import { RouteLookupPanel } from './RouteLookupPanel'
@@ -19,7 +20,7 @@ import { fmcSettingsCategory, fmcSettingsTabId, settingsTabs, type SettingsTab }
 import { useReportFilters } from './hooks/useReportFilters'
 import { useDeferredSectionLoader, useReportSections } from './hooks/useReportSections'
 import { useActiveSubsectionState, useReportSelection, useWorkspaceReportSync } from './hooks/useReportSelection'
-import { isInterfaceSection } from './reportFormatting'
+import { asRecord, isInterfaceSection, safeValue } from './reportFormatting'
 import { EMPTY_ROWS, type SourceReportProps } from './types'
 
 const PmLookupPanel = lazy(() =>
@@ -132,6 +133,7 @@ export function SourceReport({
     setResolvedLifecycle,
   } = reportData
   const [fmcTabState, setFmcTabState] = useState<{ source: string; tab: SettingsTab } | null>(null)
+  const [secondaryActionsHost, setSecondaryActionsHost] = useState<HTMLDivElement | null>(null)
   const fmcSettingsTab = fmcTabState?.source === sourceIdentity ? fmcTabState.tab : 'Settings'
 
   const subsectionState = useActiveSubsectionState({
@@ -334,6 +336,23 @@ export function SourceReport({
   const visibleObjectTabs = activeSection === 'Objects' ? groupObjectTabs(objectTabs, data.vendor) : objectTabs
   const hasFmcSettingsTabs = data.vendor === 'cisco_ftd' && activeSection === 'System & Logs' && visibleObjectTabs.includes('fmc_system_configuration')
   const isSingletonGrid = isScopedSettingsSection(activeObjectSection, data.vendor)
+  const navSingletonActions = isSingletonGrid && !awaitingSection && activeObjectSection !== 'fmc_system_configuration' && filters.subtypeTabs.length === 0 && !filters.isAddressSection && visibleObjectTabs.length > 0 ? (
+    <>
+      {filters.scopes.length > 1 && (
+        <label className="report-scope-filter">Scope <select aria-label="Filter settings scope" value={filters.effectiveScope} onChange={event => filters.changeScope(event.target.value)}>
+          <option value="">All scopes</option>
+          {filters.scopes.map(item => <option key={item} value={item}>{item}</option>)}
+        </select></label>
+      )}
+      <button type="button" className="secondary-button button-compact fw-csv-btn" disabled={!filters.filteredRows.length}
+        title="Export settings for the selected scope to CSV" onClick={() => {
+          const rows = filters.filteredRows.map(row => asRecord(safeValue(row)))
+          const keys = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(key => key !== 'Source section')
+          downloadCsvRows(keys, rows, reportExportName(data.source_evidence?.source_name, data.vendor, activeObjectSection, 'csv'),
+            key => tableColumnLabel(key, activeObjectSection, data.vendor), activeObjectSection)
+        }}>CSV</button>
+    </>
+  ) : undefined
   const tabLabel = (item: string) => {
     if (item === 'policy_lookup') return 'Policy Lookup'
     if (item === 'route_lookup') return 'Route Lookup'
@@ -463,6 +482,8 @@ export function SourceReport({
                 }))
               } : undefined}
             onSelectSubsection={(item) => { setRouteSource(null); setSourceSection(item) }}
+            secondaryActions={navSingletonActions}
+            secondaryActionsRef={activeObjectSection === 'fmc_system_configuration' ? setSecondaryActionsHost : undefined}
           />}
           {!routeOpen && objectTabs.flatMap(item => hasFmcSettingsTabs && item === 'fmc_system_configuration'
             ? settingsTabs.map(fmcSettingsTabId).filter(id => activeObjectSection !== item || id !== fmcSettingsTabId(fmcSettingsTab))
@@ -527,6 +548,8 @@ export function SourceReport({
               setSelectedRow(null)
             }}
             isSingletonGrid={isSingletonGrid}
+            hideSingletonActions={Boolean(navSingletonActions)}
+            secondaryActionsHost={activeObjectSection === 'fmc_system_configuration' ? secondaryActionsHost : null}
             unifiedInterfaces={filters.unifiedInterfaces}
             search={filters.search}
             onSearchChange={filters.setSearch}

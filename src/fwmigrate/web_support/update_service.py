@@ -72,11 +72,6 @@ def is_frozen_desktop_exe() -> bool:
     return sys.platform == "win32" and bool(getattr(sys, "frozen", False))
 
 
-def is_local_git_checkout() -> bool:
-    """Return True when running from a local git clone with git available on PATH."""
-    return not is_frozen_desktop_exe() and (ROOT_DIR / ".git").exists() and shutil.which("git") is not None
-
-
 def _native_update_staging_enabled() -> bool:
     return str(os.environ.get("FWMIGRATE_NATIVE_UPDATE_STAGING", "")).strip() == "1"
 
@@ -199,9 +194,6 @@ def check_for_updates(timeout: float = 4.0, *, is_loopback: bool = True) -> dict
         if mode == "desktop" and selected_asset and sums_asset:
             can_install = True
             install_method = "installer" if installer_asset else "portable_replace"
-        elif mode == "source" and is_local_git_checkout():
-            can_install = True
-            install_method = "git_pull"
 
     return {
         "mode": mode,
@@ -377,42 +369,15 @@ def _verify_authenticode_if_required(exe_path: Path) -> None:
         raise RuntimeError(f"Update executable failed Authenticode signature check (status: {status or 'unknown'}).")
 
 
-def _run_git_pull_update(latest_version: str) -> dict[str, Any]:
-    """Pull latest changes via git fast-forward when running from a local git repository."""
-    if not is_local_git_checkout():
-        raise RuntimeError("Local directory is not a git repository.")
-    res = subprocess.run(
-        ["git", "pull", "--ff-only"],
-        cwd=str(ROOT_DIR),
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    if res.returncode != 0:
-        err = (res.stderr or res.stdout or "git pull failed").strip()
-        raise RuntimeError(f"git pull failed: {err}")
-    return {
-        "ok": True,
-        "method": "git_pull",
-        "latest_version": latest_version,
-        "message": f"Updated local repository to v{latest_version} via git pull. Restart the local server to apply.",
-    }
-
-
 def download_and_trigger_install() -> dict[str, Any]:
-    """Execute the appropriate update mechanism for the current runtime mode (desktop .exe vs local git source)."""
+    """Execute the packaged desktop update mechanism."""
+    if not is_frozen_desktop_exe():
+        raise RuntimeError("Self-update is only supported by the desktop executable.")
     info = check_for_updates(timeout=8.0, is_loopback=True)
     if not info.get("checked"):
         raise RuntimeError(info.get("error") or "Unable to reach the update service.")
     if not info.get("update_available"):
         raise RuntimeError(f"Already on the latest version (v{APP_VERSION}).")
-
-    if not is_frozen_desktop_exe():
-        if is_local_git_checkout():
-            return _run_git_pull_update(info["latest_version"])
-        raise RuntimeError(
-            "Running from unpacked source without git. Download the latest release from GitHub Releases."
-        )
 
     installer = info.get("installer_asset")
     portable = info.get("portable_asset")

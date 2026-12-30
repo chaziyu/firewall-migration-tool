@@ -765,12 +765,14 @@
 :root[data-theme='dark'] .tsf-code-wrap, :root[data-theme='dark'] .tsf-code-line:not(.highlight) .tsf-line-no { background: var(--editor-surface); }
 
 /* Fit mode allocates a single split-pane boundary; each adjacent pane may
-   scroll independently. Stacked/short views fall back to document flow. */
-.app-content[data-workspace-layout="fit"] .tsf-split[data-workspace-active-viewport] { grid-template-rows: minmax(0, 1fr); }
-.app-content[data-workspace-layout="fit"] :is(.tsf-viewer-wrap, .tsf-split) .tsf-viewer-pane,
-.app-content[data-workspace-layout="fit"] .tsf-split .tsf-tree-pane { min-block-size: 0; min-inline-size: 0; overflow: hidden; }
-.app-content[data-workspace-layout="fit"] :is(.tsf-viewer-wrap, .tsf-split) :is(.tsf-tree-scroll, .tsf-code-wrap, .tsf-result-list) { flex: 1 1 0; min-block-size: 0; max-block-size: none; overflow: auto; overscroll-behavior: contain; }
-.app-content[data-workspace-layout="flow"] :is(.tsf-viewer-wrap, .tsf-split) :is(.tsf-tree-scroll, .tsf-code-wrap, .tsf-result-list) { max-block-size: none; overflow-x: auto; }
+   scroll independently. Narrow/short views fall back to document flow. */
+.app-content .tsf-split[data-workspace-viewport="split"] { grid-template-rows: minmax(0, 1fr); }
+.app-content :is(.tsf-viewer-wrap, .tsf-split)[data-workspace-viewport="split"] .tsf-viewer-pane,
+.app-content .tsf-split[data-workspace-viewport="split"] .tsf-tree-pane { min-block-size: 0; min-inline-size: 0; overflow: hidden; }
+.app-content :is(.tsf-viewer-wrap, .tsf-split)[data-workspace-viewport="split"] :is(.tsf-tree-scroll, .tsf-code-wrap, .tsf-result-list) { flex: 1 1 0; min-block-size: 0; max-block-size: none; overflow: auto; overscroll-behavior: contain; }
+@media (max-width: 900px), (max-width: 1280px) and (pointer: coarse), (max-height: 480px) {
+  .app-content :is(.tsf-viewer-wrap, .tsf-split)[data-workspace-viewport="split"] :is(.tsf-tree-scroll, .tsf-code-wrap, .tsf-result-list) { max-block-size: none; overflow-x: auto; }
+}
 
 .tsf-event-form, .tsf-event-levels, .tsf-event-details {
   display: grid;
@@ -787,7 +789,7 @@
   background: var(--surface);
 }
 .tsf-event-details h4, .tsf-event-details p, .tsf-event-details pre { margin: 0; }
-.tsf-event-details h4:focus-visible { outline: 2px solid var(--focus-ring); }
+.tsf-event-details h4:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); }
 .tsf-event-details pre, .tsf-event-path { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tsf-event-details pre {
   padding: var(--space-2);

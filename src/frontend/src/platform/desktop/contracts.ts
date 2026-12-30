@@ -61,6 +61,7 @@ export interface PyWebViewApi {
   get_preferences?: () => Promise<unknown>
   update_preferences?: (patch: Record<string, unknown>) => Promise<boolean>
   reset_preference?: (key: string) => Promise<boolean>
+  set_zoom?: (percent: number) => Promise<boolean>
 
   save_transfer?: (token: string, filename: string) => Promise<DesktopSaveResult>
   cancel_task?: (taskId: string) => Promise<boolean>

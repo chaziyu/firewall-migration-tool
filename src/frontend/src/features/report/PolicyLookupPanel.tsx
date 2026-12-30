@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { Button } from '../../components/common/Button'
 import { DataTable, type DataTableColumn } from '../../components/common/DataTable'
+import { FormGrid } from '../../components/common/FormGrid'
 import { PropertyTable } from '../../components/common/PropertyTable'
 import { ToolRunnerTemplate } from '../../components/templates'
 import type { SourceEvidence } from '../../storage/workspaceTypes'
@@ -112,11 +114,11 @@ export function PolicyLookupPanel({
 
   const inputPanel = (
     <form className="fw-sim-form" aria-label="Policy lookup simulator" onSubmit={(e) => void handleSubmit(e)}>
-      <div className="fw-sim-grid">
+      <FormGrid className="fw-sim-grid">
         {useInterfaceModel ? (
           <>
             {options.vdoms.length > 1 && (
-              <label className="fw-sim-field">
+              <label className="ui-form-field">
                 <span>VDOM</span>
                 <select value={vdom} onChange={(e) => setVdom(e.target.value)}>
                   <option value="">All VDOMs</option>
@@ -124,36 +126,36 @@ export function PolicyLookupPanel({
                 </select>
               </label>
             )}
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Source Interface / Zone</span>
               <select value={srcIface} onChange={(e) => setSrcIface(e.target.value)}>
                 <option value="any">any</option>
                 {fgIfaceOptions.map((i) => <option key={i} value={i}>{i}</option>)}
               </select>
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Dest Interface / Zone</span>
               <select value={dstIface} onChange={(e) => setDstIface(e.target.value)}>
                 <option value="any">any</option>
                 {fgIfaceOptions.map((i) => <option key={i} value={i}>{i}</option>)}
               </select>
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Source IP / Object</span>
               <input type="text" value={srcAddr} onChange={(e) => setSrcAddr(e.target.value)} placeholder="e.g. 10.1.1.10 or any" />
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Destination IP / VIP</span>
               <input type="text" value={dstAddr} onChange={(e) => setDstAddr(e.target.value)} placeholder="e.g. 8.8.8.8 or VIP name" />
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Service / Protocol / Port</span>
               <input type="text" value={protocol} onChange={(e) => setProtocol(e.target.value)} placeholder="any, HTTPS, tcp/443, 8443" />
             </label>
           </>
         ) : (
           <>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Rulebase</span>
               <select value={policyType} onChange={(e) => setPolicyType(e.target.value as 'security' | 'nat')}>
                 <option value="security">Security Policy</option>
@@ -161,7 +163,7 @@ export function PolicyLookupPanel({
               </select>
             </label>
             {options.scopes.length > 1 && (
-              <label className="fw-sim-field">
+              <label className="ui-form-field">
                 <span>Scope / VSYS</span>
                 <select value={scope} onChange={(e) => setScope(e.target.value)}>
                   <option value="">All Scopes</option>
@@ -169,29 +171,29 @@ export function PolicyLookupPanel({
                 </select>
               </label>
             )}
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Source Zone</span>
               <select value={srcZone} onChange={(e) => setSrcZone(e.target.value)}>
                 <option value="any">any</option>
                 {options.zones.map((z) => <option key={z} value={z}>{z}</option>)}
               </select>
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Destination Zone</span>
               <select value={dstZone} onChange={(e) => setDstZone(e.target.value)}>
                 <option value="any">any</option>
                 {options.zones.map((z) => <option key={z} value={z}>{z}</option>)}
               </select>
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Source IP / Object</span>
               <input type="text" value={srcAddr} onChange={(e) => setSrcAddr(e.target.value)} placeholder="e.g. 10.1.1.10 or any" />
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Destination IP / Object</span>
               <input type="text" value={dstAddr} onChange={(e) => setDstAddr(e.target.value)} placeholder="e.g. 1.1.1.1 or any" />
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Protocol</span>
               <select value={protocol} onChange={(e) => setProtocol(e.target.value)}>
                 <option value="any">any</option>
@@ -201,27 +203,27 @@ export function PolicyLookupPanel({
                 <option value="icmp">ICMP</option>
               </select>
             </label>
-            <label className="fw-sim-field">
+            <label className="ui-form-field">
               <span>Destination Port</span>
               <input type="text" value={dstPort} onChange={(e) => setDstPort(e.target.value)} placeholder="e.g. 443 or blank for any" />
             </label>
             {policyType === 'security' && (
-              <label className="fw-sim-field">
+              <label className="ui-form-field">
                 <span>Source User</span>
                 <input type="text" value={srcUser} onChange={(e) => setSrcUser(e.target.value)} placeholder="any" />
               </label>
             )}
           </>
         )}
-      </div>
+      </FormGrid>
 
       <div className="fw-sim-actions">
-        <button type="submit" className="primary-button button-compact" disabled={loading}>
+        <Button type="submit" variant="primary" size="compact" disabled={loading}>
           {loading ? 'Evaluating…' : 'Evaluate Policy'}
-        </button>
-        <button type="button" className="secondary-button button-compact" onClick={handleReset} disabled={loading}>
+        </Button>
+        <Button type="button" variant="secondary" size="compact" onClick={handleReset} disabled={loading}>
           Reset
-        </button>
+        </Button>
       </div>
     </form>
   )

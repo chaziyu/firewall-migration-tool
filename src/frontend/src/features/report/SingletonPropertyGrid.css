@@ -27,9 +27,6 @@
 
 .fw-singleton-datatable-wrap { min-width: 0; }
 .fw-singleton-empty-details { background: transparent; }
-.fw-singleton-empty-details > .ui-collapsible-summary { min-block-size: 32px; padding: 6px 10px; }
-.fw-singleton-empty-heading { display: inline-flex; align-items: center; gap: 6px; }
-.fw-singleton-empty-caret { font-size: 11px; color: var(--text-muted); transition: transform var(--duration-fast) var(--ease-standard); }
-.fw-singleton-empty-details[open] .fw-singleton-empty-caret { transform: rotate(90deg); }
-.fw-singleton-empty-details > .ui-collapsible-summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.fw-singleton-empty-details > .ui-collapsible-summary { min-block-size: var(--table-row-height); padding: 6px 10px; }
+.fw-singleton-empty-details > .ui-collapsible-summary:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: 2px; }
 .fw-singleton-empty-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 6px; }

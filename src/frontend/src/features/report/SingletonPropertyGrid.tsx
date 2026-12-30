@@ -117,10 +117,7 @@ export function SingletonPropertyGrid({
       {metadataFields.length > 0 && (
         <details className="ui-collapsible fw-singleton-empty-details">
           <summary className="ui-collapsible-summary">
-            <span className="fw-singleton-empty-heading">
-              <span className="fw-singleton-empty-caret" aria-hidden="true">▸</span>
-              Technical metadata
-            </span>
+            <span>Technical metadata</span>
             <span className="ui-collapsible-meta">
               {metadataFields.length} {metadataFields.length === 1 ? 'field' : 'fields'}
             </span>
@@ -134,10 +131,7 @@ export function SingletonPropertyGrid({
       {emptyFields.length > 0 && (
         <details className="ui-collapsible fw-singleton-empty-details">
           <summary className="ui-collapsible-summary">
-            <span className="fw-singleton-empty-heading">
-              <span className="fw-singleton-empty-caret" aria-hidden="true">▸</span>
-              Unreported fields
-            </span>
+            <span>Unreported fields</span>
             <span className="ui-collapsible-meta">{emptyFields.length} {emptyFields.length === 1 ? 'field' : 'fields'}</span>
           </summary>
           <div className="ui-collapsible-body">

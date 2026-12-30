@@ -240,16 +240,8 @@
 }
 
 .fw-vpn-finding-group-summary:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .fw-vpn-findings-box[open] > .fw-vpn-findings-list,
-  .fw-vpn-finding-group[open] > .fw-vpn-finding-group-list,
-  .fw-vpn-drawer-section[role='tabpanel'] {
-    animation: fwContentFadeIn var(--duration-fast) var(--ease-standard);
-  }
 }
 
 .fw-vpn-nat-status {

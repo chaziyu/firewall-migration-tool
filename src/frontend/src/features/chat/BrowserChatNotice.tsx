@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import './ConfigChatWidget.css'
+import { Button } from '../../components/common/Button'
+import styles from './ConfigChatWidget.module.css'
 
 export default function BrowserChatNotice({ open, onOpenChange }: {
   open: boolean
@@ -20,17 +21,17 @@ export default function BrowserChatNotice({ open, onOpenChange }: {
 
   if (!open) return null
   return (
-    <dialog ref={dialogRef} className="fw-chat-panel fw-chat-unavailable" aria-labelledby="fw-chat-notice-title"
+    <dialog ref={dialogRef} className={`fw-chat-panel ${styles.panel} ${styles.unavailable}`} aria-labelledby="fw-chat-notice-title"
       onCancel={(event) => { event.preventDefault(); onOpenChange(false) }}>
-      <header className="fw-chat-header">
-        <h2 id="fw-chat-notice-title" className="fw-chat-header-title">CTC Internal AI</h2>
-        <button type="button" className="fw-chat-icon-btn" aria-label="Close" onClick={() => onOpenChange(false)}>×</button>
+      <header className={styles.header}>
+        <h2 id="fw-chat-notice-title" className={styles.title}>CTC Internal AI</h2>
+        <Button type="button" variant="outline" size="compact" iconOnly aria-label="Close" onClick={() => onOpenChange(false)}>×</Button>
       </header>
-      <div className="fw-chat-messages">
-        <div className="fw-chat-setup">
+      <div className={styles.messages}>
+        <div className={styles.setup}>
           <p>CTC AI is unavailable in Static Web.</p>
           <p>Use the Windows desktop app or run <strong>Local Mode Web.bat</strong> on your laptop. Connect to CTC LAN or VPN, open Ask AI and import your approved provider JSON file.</p>
-          <a href="https://github.com/chaziyu/firewall-migration-tool/releases/latest" target="_blank" rel="noopener noreferrer">Download Desktop</a>
+          <a className="secondary-button" href="https://github.com/chaziyu/firewall-migration-tool/releases/latest" target="_blank" rel="noopener noreferrer">Download Desktop</a>
         </div>
       </div>
     </dialog>

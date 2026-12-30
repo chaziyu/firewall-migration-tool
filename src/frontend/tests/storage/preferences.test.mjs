@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { fileURLToPath } from 'node:url'
-import { buildColorTheme, contrastRatio, DEFAULT_COLOR, hexToHsv, hsvToHex, normalizeHex } from '../../src/styles/themeColor.ts'
+import { contrastRatio } from '../support/testHelpers.mjs'
 import {
   applyBrowserPatch,
   loadBrowserPreferences,
@@ -22,21 +22,23 @@ function memoryStorage(seed = {}) {
   }
 }
 
-test('browser preference loading migrates theme and color and validates stored values', () => {
+test('browser preference loading migrates theme, discards legacy color, and validates stored values', () => {
   const previous = globalThis.localStorage
   globalThis.localStorage = memoryStorage({ 'fwmigrate-theme': 'dark', 'fwmigrate-color': '#367FA0' })
   try {
     const migrated = loadBrowserPreferences()
     assert.equal(migrated.theme, 'dark')
-    assert.equal(migrated.theme_color, '#367fa0')
+    assert.equal('theme_color' in migrated, false)
+    assert.equal(globalThis.localStorage.getItem('fwmigrate-color'), null)
     globalThis.localStorage.setItem('fwmigrate-user-preferences', '{broken')
     assert.equal(loadBrowserPreferences().theme, 'dark')
     const validated = validatePreferences({
-      theme: 'sepia', theme_color: 'red',
+      theme: 'sepia', theme_color: '#367fa0',
       excel_profiles: { fortigate: 'full', unknown: 'fast' },
       report_columns: { 'fortigate:interface_topology': ['name', 'allowaccess'], 'bad:key': ['name'] },
     })
     assert.equal(validated.theme, undefined)
+    assert.equal('theme_color' in validated, false)
     assert.deepEqual(validated.excel_profiles, { fortigate: 'full' })
     assert.deepEqual(validated.report_columns, { 'fortigate:interface_topology': ['name', 'allowaccess'] })
   } finally {
@@ -95,59 +97,6 @@ test('desktop preferences use only the restricted native bridge and survive work
 })
 
 
-test('default workspace color matches the default blue primary theme', () => {
-  assert.equal(DEFAULT_COLOR, '#2563eb')
-})
-
-test('stored and typed colors accept only six-digit hex values', () => {
-  assert.equal(normalizeHex('  #A0B1C2  '), '#a0b1c2')
-  assert.equal(normalizeHex('798777'), '#798777')
-  for (const value of [null, undefined, {}, 123456, '', '#fff', '#12345678', '#xxxxxx', 'red', 'var(--canvas)', '#123456;']) {
-    assert.equal(normalizeHex(value), null)
-  }
-  assert.throws(() => buildColorTheme('invalid', 'light'), /six-digit hex/)
-})
-
-test('wheel coordinates preserve primary colors, neutrals, and arbitrary hex selections', () => {
-  for (const hex of ['#000000', '#ffffff', '#888888', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#798777', '#367fa0', '#123456']) {
-    assert.equal(hsvToHex(hexToHsv(hex)), hex)
-  }
-  assert.equal(hsvToHex({ hue: 360, saturation: 1, value: 1 }), '#ff0000')
-  assert.equal(hsvToHex({ hue: 120, saturation: 0, value: 1 }), '#ffffff')
-  assert.equal(hsvToHex({ hue: 240, saturation: 1, value: 0 }), '#000000')
-})
-
-test('custom themes keep readable text and buttons for bright, dark, and saturated selections', () => {
-  for (const r of [0, 64, 128, 192, 255]) for (const g of [0, 64, 128, 192, 255]) for (const b of [0, 64, 128, 192, 255]) {
-    const seed = `#${[r, g, b].map(value => value.toString(16).padStart(2, '0')).join('')}`
-    for (const mode of ['light', 'dark']) {
-      const theme = buildColorTheme(seed, mode)
-      for (const fg of ['--text-heading', '--text-main', '--text-muted', '--color-primary']) {
-        for (const bg of ['--canvas', '--surface', '--surface-muted', '--surface-hover', '--bg-input', '--color-primary-subtle']) {
-          assert.ok(contrastRatio(theme[fg], theme[bg]) >= 4.5, `${seed}/${mode}: ${fg} on ${bg}`)
-        }
-      }
-      for (const bg of ['--color-primary', '--color-primary-hover']) {
-        assert.ok(contrastRatio(theme['--color-on-primary'], theme[bg]) >= 4.5, `${seed}/${mode}: button on ${bg}`)
-      }
-      if (mode === 'dark') for (const fg of ['--line-strong']) {
-        for (const bg of ['--canvas', '--surface', '--surface-muted', '--surface-hover', '--bg-input', '--color-primary-subtle']) {
-          assert.ok(contrastRatio(theme[fg], theme[bg]) >= 3, `${seed}/${mode}: ${fg} on ${bg}`)
-        }
-      }
-      for (const bg of ['--button-primary-fill', '--button-primary-hover']) {
-        assert.ok(contrastRatio(theme['--button-primary-text'], theme[bg]) >= 4.5, `${seed}/${mode}: filled button on ${bg}`)
-      }
-      if (mode === 'dark') {
-        assert.equal(theme['--canvas'], '#101113')
-        assert.equal(theme['--surface'], '#1a1c1f')
-        assert.equal(theme['--bg-input'], '#16181b')
-      }
-      for (const semantic of ['--danger', '--warning', '--success', '--terminal-error', '--terminal-success']) assert.equal(theme[semantic], undefined)
-    }
-  }
-})
-
 test('early theme bootstrap synchronizes PWA chrome with saved theme and safe defaults', () => {
   const script = readFileSync(fileURLToPath(new URL('../../public/theme-init.js', import.meta.url)), 'utf8')
   const makeDocument = () => {
@@ -181,17 +130,56 @@ test('early theme bootstrap synchronizes PWA chrome with saved theme and safe de
   assert.equal(blocked.chrome.content, '#ffffff')
 })
 
-test('PWA manifest and initial HTML use a neutral light title bar independently of the accent', () => {
+test('PWA manifest and initial HTML use a neutral light title bar', () => {
   const manifest = JSON.parse(readFileSync(new URL('../../public/manifest.webmanifest', import.meta.url), 'utf8'))
   const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
   assert.equal(manifest.theme_color, '#ffffff')
   assert.match(html, /<meta name="theme-color" content="#ffffff"\s*\/?>/)
-  assert.equal(DEFAULT_COLOR, '#2563eb')
+})
+
+function parsePaletteBlocks() {
+  const css = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')
+  const lightBlock = css.match(/:root\s*\{([^}]*)\}/)?.[1] ?? ''
+  const darkBlock = css.match(/:root\[data-theme='dark'\]\s*\{([^}]*)\}/)?.[1] ?? ''
+  const parse = (block) => Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]))
+  const lightRaw = parse(lightBlock)
+  const darkRaw = { ...lightRaw, ...parse(darkBlock) }
+  const resolve = (map, key, seen = new Set()) => {
+    const val = map[key]
+    if (!val) return val
+    const ref = val.match(/^var\((--[\w-]+)\)$/)
+    if (ref && !seen.has(ref[1])) {
+      seen.add(ref[1])
+      return resolve(map, ref[1], seen)
+    }
+    return val
+  }
+  const toHex = (raw) => Object.fromEntries(Object.keys(raw).map(k => [k, resolve(raw, k)]))
+  return { light: toHex(lightRaw), dark: toHex(darkRaw) }
+}
+
+test('light cool-slate palette has accessible text, controls and action colors', () => {
+  const { light: tokens } = parsePaletteBlocks()
+  for (const [fg, bg, minimum] of [
+    ['--text-heading', '--surface', 4.5],
+    ['--text-main', '--surface', 4.5],
+    ['--text-muted', '--surface', 4.5],
+    ['--text-muted', '--surface-muted', 4.5],
+    ['--color-primary', '--surface', 4.5],
+    ['--button-primary-text', '--button-primary-fill', 4.5],
+    ['--button-primary-text', '--button-primary-hover', 4.5],
+    ['--line-strong', '--surface', 3],
+    ['--success', '--surface', 4.5],
+    ['--warning', '--surface', 4.5],
+    ['--danger', '--surface', 4.5],
+    ['--fw-allow', '--surface', 4.5],
+    ['--fw-warn', '--surface', 4.5],
+    ['--fw-deny', '--surface', 4.5],
+  ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `light ${fg} on ${bg}`)
 })
 
 test('default graphite dark palette has accessible text, controls and action colors', () => {
-  const css = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')
-  const tokens = Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map(match => [match[1], match[2]]))
+  const { dark: tokens } = parsePaletteBlocks()
   for (const [fg, bg, minimum] of [
     ['--text-main', '--editor-surface', 4.5],
     ['--text-muted', '--surface-muted', 4.5],
@@ -203,18 +191,15 @@ test('default graphite dark palette has accessible text, controls and action col
     ['--fw-allow', '--fw-allow-soft', 4.5],
     ['--fw-warn', '--fw-warn-soft', 4.5],
     ['--fw-deny', '--fw-deny-soft', 4.5],
-  ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `${fg} on ${bg}`)
+  ]) assert.ok(contrastRatio(tokens[fg], tokens[bg]) >= minimum, `dark ${fg} on ${bg}`)
 })
 
 
 test('table separators remain independent of panel and accent colors', () => {
-  const light = readFileSync(new URL('../../src/styles/tokens.css', import.meta.url), 'utf8')
-  const dark = readFileSync(new URL('../../src/styles/themes.css', import.meta.url), 'utf8')
-  for (const css of [light, dark]) {
-    const tokens = Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map(m => [m[1], m[2]]))
+  const { light, dark } = parsePaletteBlocks()
+  for (const tokens of [light, dark]) {
     assert.ok(contrastRatio(tokens['--table-border'], tokens['--surface']) >= 1.9)
     assert.ok(contrastRatio(tokens['--table-header-border'], tokens['--surface-muted']) > contrastRatio(tokens['--table-border'], tokens['--surface-muted']))
     assert.notEqual(tokens['--table-border'], tokens['--line-divider'])
   }
-  for (const mode of ['light', 'dark']) assert.equal(buildColorTheme('#ff0000', mode)['--table-border'], undefined)
 })
