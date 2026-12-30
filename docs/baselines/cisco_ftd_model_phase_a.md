@@ -1,6 +1,6 @@
 # Cisco FTD model refactor — Phase A
 
-## Status: Phase A comparison gate pending rerun
+## Status: Phase A CI and synthetic baseline gate accepted
 
 - Original production baseline: `37c0196c8d820de2dc06145935e33befacd7810c` (rebased PR #234).
 - The existing lightweight CI run [52639842764](https://github.com/chaziyu/firewall-migration-tool/actions/runs/52639842764) passed compile and repository-format validation only. It does not establish targeted test or reporting parity.
@@ -18,7 +18,7 @@ The first gate run failed during test collection because `test_snapshot_objects.
 | FDM | `04a676d9ba67c0d3510a53f8f1a3bd1d00ef4c3d90c96977a32bc40c5596b4f3` |
 | CLI | `8b320e0b79d4f8f3b774533b64822dca2cc098404eaa3ca2fe9ed828aa37cec5` |
 
-The complete JSON, JUnit, environment and architecture evidence is retained on the phase gate run. GitHub limits artifact retention to 10 days, so the four semantic JSON files are also checked in under `docs/baselines/cisco_ftd_phase_a/`, with the exact third-party package constraints under `scripts/benchmarks/baselines/cisco_ftd_phase_a_constraints.txt`. The workflow now pins Python 3.14.11 and compares each new plane capture to the stored snapshot, rejecting Python, platform, native-mode, hash-seed or package-version mismatches. These values are the baseline for subsequent same-environment comparisons; they do not claim parity with the pre-refactor commit. The C7 cross-vendor reporting comparison remains diagnostic and reports differences for Cisco FTD, Check Point, Palo Alto, Juniper SRX and Cisco ASA, with FortiGate absent from that older baseline.
+The durable comparison gate passed on commit `c5aeb14ab50dd3d5bed2f64f53ee799075818b30` in [run 52645960626](https://github.com/chaziyu/firewall-migration-tool/actions/runs/52645960626). All four planes remained repeat-stable and reported `changed: []` against the stored snapshots under the pinned environment. The complete JSON, JUnit, environment and architecture evidence is retained on the phase gate run. GitHub limits artifact retention to 10 days, so the four semantic JSON files are also checked in under `docs/baselines/cisco_ftd_phase_a/`, with the exact third-party package constraints under `scripts/benchmarks/baselines/cisco_ftd_phase_a_constraints.txt`. The workflow pins Python 3.14.11 and rejects Python, platform, native-mode, hash-seed or package-version mismatches. These values are the baseline for subsequent same-environment comparisons; they do not claim parity with the pre-refactor commit. The C7 cross-vendor reporting comparison remains diagnostic and reports differences for Cisco FTD, Check Point, Palo Alto, Juniper SRX and Cisco ASA, with FortiGate absent from that older baseline.
 
 ## Workloads and evidence
 
@@ -43,6 +43,6 @@ Save the complete four-plane baseline artifact outside source directories. Subse
 
 ## Gate
 
-The original CI and synthetic capture passed. Phase A remains pending until the new durable comparison gate passes on GitHub. The synthetic TAR is a scaling smoke workload, not representative customer archive memory acceptance. Authorized local representative archive measurement and full backend/native/browser/WASM/desktop verification remain required before final PR acceptance. No customer archive or secrets may be committed or uploaded.
+The Phase A CI and synthetic evidence gate is accepted. The synthetic TAR is a scaling smoke workload, not representative customer archive memory acceptance. Authorized local representative archive measurement and full backend/native/browser/WASM/desktop verification remain required before final PR acceptance. No customer archive or secrets may be committed or uploaded.
 
-Keep PR #234 draft and unmerged until the Phase A comparison gate, remaining phases and final acceptance gates pass.
+Phase A evidence was reviewed before Phase B. Keep PR #234 draft and unmerged until the remaining phases and final acceptance gates pass.
