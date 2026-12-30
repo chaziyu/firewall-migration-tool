@@ -78,7 +78,7 @@ python -m fwmigrate.application.source.fmc_backup_cli "C:\path\FMC_Backup.tar" -
 
 Use `--list-members` locally and optionally add `--lina-member` after confirming a candidate. Only share count-only output after reviewing it. Compare objects, ACP rule ordering, interface addresses, routes and NAT against a same-revision REST/CLI export before considering the reader production-ready. Check desktop upload, session reset and workbook generation on the actual Windows installation; no benchmark is claimed before that run.
 
-The manual Regression workflow covers FMC backup tests in its backend and fallback suites. For focused local testing, run the FMC backup pytest files under `tests/collection/cisco_ftd/`, `tests/application/`, `tests/vendors/cisco_ftd/fmc/backup/` and `tests/web/` using synthetic data. These checks do not establish actual customer-backup acceptance.
+The manual Regression workflow covers FMC backup tests in its backend and fallback suites. For focused local testing, run the FMC backup pytest files under `tests/application/`, `tests/vendors/cisco_ftd/fmc/backup/` and `tests/web/` using synthetic data. These checks do not establish actual customer-backup acceptance.
 
 ## Inventory-first discovery
 
