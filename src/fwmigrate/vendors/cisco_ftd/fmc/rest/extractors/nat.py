@@ -96,7 +96,14 @@ def extract_nat(ctx: FMCParsingContext) -> dict[str, list]:
                     )
                     if present
                 )
-                parsed.append(ctx.record(item, rule_index, CiscoFTDManualNATRule, **values))
+                parsed.append(ctx.record(
+                    item,
+                    rule_index,
+                    CiscoFTDManualNATRule,
+                    source_path=f"nat_policies/{key}",
+                    parent_keys=(str(policy["id"]),) if policy.get("id") is not None else (),
+                    **values,
+                ))
             return parsed
 
         auto_rules = []
@@ -125,6 +132,8 @@ def extract_nat(ctx: FMCParsingContext) -> dict[str, list]:
                     item,
                     rule_index,
                     CiscoFTDAutoNATRule,
+                    source_path="nat_policies/auto_rules",
+                    parent_keys=(str(policy["id"]),) if policy.get("id") is not None else (),
                     **values,
                     original_network=original_network,
                     translated_network=item.get("translatedNetwork"),
@@ -156,6 +165,7 @@ def extract_nat(ctx: FMCParsingContext) -> dict[str, list]:
                 policy,
                 policy_index,
                 CiscoFTDNATPolicy,
+                source_path="nat_policies",
                 manual_rules_before_auto=before,
                 auto_rules=auto_rules if "auto_rules" in policy else None,
                 manual_rules_after_auto=after,

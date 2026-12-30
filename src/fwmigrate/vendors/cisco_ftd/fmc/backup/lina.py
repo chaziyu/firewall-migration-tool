@@ -20,6 +20,7 @@ from .lina_nat import add_lina_nat
 from .lina_objects import add_lina_objects
 from .lina_pools import add_lina_pools
 from .lina_system import add_system_evidence
+from .provenance import lina_source_provenance
 
 _INTERFACE = re.compile(r"interface [A-Za-z0-9][A-Za-z0-9/_.:-]{0,127}", re.I)
 _CHILD = re.compile(
@@ -195,14 +196,27 @@ def add_selected_lina(config, path: Path, member: str, *, byte_limit: int,
         raise CollectionError("Selected member contains no supported LINA configuration statements.")
     for item in [*parsed.interfaces, *parsed.static_routes]:
         index = item.source_attributes.get("source_line_number")
+        line_start = index
         if isinstance(index, int) and 1 <= index <= len(offsets):
-            item.source_attributes["source_line_number"] = offsets[index - 1]
+            line_start = offsets[index - 1]
+            item.source_attributes["source_line_number"] = line_start
         item.source_attributes["backup_member"] = safe_member
         item.source_attributes["backup_source_verified"] = False
         item.source_attributes["source_plane"] = "fmc-backup-lina"
+        line_end = line_start
         if isinstance(index, int) and 1 <= index <= len(offsets):
             retained_count = len(getattr(item, "raw_lines", ())) or 1
-            item.source_attributes["source_line_end"] = offsets[min(index + retained_count - 2, len(offsets) - 1)]
+            line_end = offsets[min(index + retained_count - 2, len(offsets) - 1)]
+            item.source_attributes["source_line_end"] = line_end
+        category = "interfaces" if item in parsed.interfaces else "routes"
+        item.source_attributes.update(lina_source_provenance(
+            config,
+            member=safe_member,
+            source_path=f"lina/{category}",
+            resource_kind="interface" if category == "interfaces" else "static-route",
+            line_start=line_start,
+            line_end=line_end,
+        ))
     for route in parsed.static_routes:
         parts = route.raw_line.split()
         if len(parts) == 8 and parts[6] == "track":

@@ -32,7 +32,8 @@ from fwmigrate.source_reporting.cell_values import prepare_report_columns
 from ..reference_reporting import reference_findings
 from ..address_semantics import classify_address
 from ..certificate_reporting import external_ca_rows
-from ..web_report.shared import reference_names, ref as report_ref, source_name as _source_name, scope, scope_details, value, selector
+from ..web_report.shared import (reference_names, ref as report_ref, source_name as _source_name, scope,
+                                 scope_details, value, selector, without_internal_source_provenance)
 from ..web_report.policies import build_acp_policy_rows, archived_auto_nat_services
 from ..web_report.objects import build_service_sections
 
@@ -56,7 +57,9 @@ def _cli_source_rows(config: Any, derived=None):
                 continue
             start = item.source_attributes.get("source_line_number")
             line_count = len(getattr(item, "raw_lines", ())) or 1
-            values = sanitize_source_attributes(item.model_dump(mode="json"))
+            values = without_internal_source_provenance(
+                sanitize_source_attributes(item.model_dump(mode="json"))
+            )
             if kind == "Route" and item.source_attributes.get("source_plane") == "fmc-backup-lina":
                 values["route_source_evidence"] = getattr(derived, "route_evidence", {}).get("lina", {}).get(start)
             if kind == "Management Setting" and item.source_attributes.get("source_plane") == "fmc-backup-lina":
@@ -175,6 +178,14 @@ def _nat_row(policy: Any, rule: Any, section: str | None, kind: str) -> tuple[An
 def _inspection_rows(config: Any, completeness: dict[str, str] | None = None,
                      parent_names=None) -> Iterator[tuple[Any, ...]]:
     def structured(value):
+        if isinstance(value, dict):
+            for key in ("attributes", "rule_attributes"):
+                attributes = value.get(key)
+                if isinstance(attributes, dict) and "source_provenance" in attributes:
+                    value[key] = {
+                        field: item for field, item in attributes.items() if field != "source_provenance"
+                    }
+        value = without_internal_source_provenance(value)
         return value if config.source_plane == "fmc-backup" else json.dumps(value, default=str)
 
     groups = (("File", "filepolicies", config.file_policies, ()),
@@ -722,7 +733,10 @@ def export_ftd_excel(
                                 details = {**details, "group_resolution": groups}
                         append_report_row(sheet, tuple(_text(value) for value in (
                             collection, _source_name(item), item.source_id, item.source_context,
-                            sanitize_source_attributes(item.source_attributes), sanitize_source_attributes(details))))
+                            without_internal_source_provenance({
+                                "source_attributes": sanitize_source_attributes(item.source_attributes)
+                            })["source_attributes"],
+                            without_internal_source_provenance(sanitize_source_attributes(details)))))
             else:
                 headers = SHEET_HEADERS[name]
                 if config.source_plane == "fmc-backup":
@@ -755,7 +769,8 @@ def export_ftd_excel(
                     "source_context", "source_plane", "measurement_unit", "verification", "applicability", "source_attributes")
             append_report_row(sheet, tuple(key.replace("_", " ").title() for key in keys))
             for row in fmc_inventory_rows(config, inventory_items, derived):
-                append_report_row(sheet, tuple(_text(row.get(key)) for key in keys))
+                public_row = without_internal_source_provenance(row)
+                append_report_row(sheet, tuple(_text(public_row.get(key)) for key in keys))
         elif profile is ExcelExportProfile.FULL:
             from fwmigrate.extraction.diagnostics import inventory_coverage_rows, inventory_diagnostic_rows
             from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory

@@ -145,7 +145,25 @@ def test_extract_cisco_ftd_source_decodes_top_level_json_once(monkeypatch):
     calls.clear()
     fdm_result = extract_cisco_ftd_source(fdm_json)
     assert fdm_result.config.source_plane == "fdm-rest-bundle"
+    fdm_provenance = fdm_result.config.network_addresses[0].source_provenance
+    assert fdm_provenance is not None
+    assert fdm_provenance.source_path == "objects/networks"
+    assert fdm_provenance.scope.ownership == "domain"
     assert len(calls) == 1
+    calls.clear()
+    device_fdm = extract_cisco_ftd_source(json.dumps({
+        "format": "cisco-fdm-rest-export-v1",
+        "objects": {"networks": [{"id": "n2", "name": "Device LAN", "deviceId": "dev-2"}]},
+    })).config.network_addresses[0]
+    assert device_fdm.source_scope.ownership == "device"
+    assert device_fdm.source_scope.device_id == "dev-2"
+    calls.clear()
+    rest_config = extract_cisco_ftd_source(bundle_json).config
+    rest_provenance = rest_config.network_addresses[0].source_provenance
+    assert rest_provenance is not None
+    assert rest_provenance.source_path == "objects/networkaddresses"
+    assert rest_provenance.scope.domain_id == "dom-1"
+    assert rest_config.access_control_policies[0].rules[0].source_provenance.parent_keys == ("acp-1",)
 
     snapshot_json = json.dumps(
         make_snapshot(

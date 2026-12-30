@@ -23,6 +23,8 @@ def _adapt_static_route(
     device_id: str,
     device_name: str | None,
     collection_family: str,
+    source_path: str,
+    parent_keys: tuple[str, ...] = (),
     virtual_router_id: str | None = None,
     virtual_router_name: str | None = None,
 ) -> CiscoFTDRoute:
@@ -83,6 +85,8 @@ def _adapt_static_route(
         item,
         index,
         CiscoFTDRoute,
+        source_path=source_path,
+        parent_keys=parent_keys,
         device_id=device_id,
         interface=reference(item.get("interfaceName") or item.get("interface"))
         if item.get("interfaceName") or item.get("interface")
@@ -129,6 +133,8 @@ def extract_routing(ctx: FMCParsingContext) -> dict[str, list]:
                     vr,
                     1,
                     CiscoFTDVirtualRouter,
+                    source_path="devices/resources/virtual_routers",
+                    parent_keys=(device_id,) if device_id else (),
                     interfaces=refs_field(vr, "interfaces", "interfaceNames"),
                     device_id=device_id,
                     source_attributes={
@@ -154,6 +160,8 @@ def extract_routing(ctx: FMCParsingContext) -> dict[str, list]:
                                 device_id=device_id,
                                 device_name=device_name,
                                 collection_family=family,
+                                source_path=f"devices/resources/virtual_routers/resources/{key}",
+                                parent_keys=tuple(value for value in (device_id, vr_id) if value),
                                 virtual_router_id=vr_id,
                                 virtual_router_name=vr_name,
                             )
@@ -167,6 +175,8 @@ def extract_routing(ctx: FMCParsingContext) -> dict[str, list]:
                                 item,
                                 index,
                                 CiscoFTDPolicyBasedRoute,
+                                source_path="devices/resources/virtual_routers/resources/pbr_policies",
+                                parent_keys=tuple(value for value in (device_id, vr_id) if value),
                                 virtual_router=reference({"id": vr_id, "name": vr_name}),
                                 ingress_interface=ref_field(item, "ingressInterface", "ingress_interface", "sourceInterface"),
                                 egress_interface=ref_field(item, "egressInterface", "egress_interface"),
@@ -194,6 +204,8 @@ def extract_routing(ctx: FMCParsingContext) -> dict[str, list]:
                                 item,
                                 index,
                                 CiscoFTDECMPZone,
+                                source_path="devices/resources/virtual_routers/resources/ecmp_zones",
+                                parent_keys=tuple(value for value in (device_id, vr_id) if value),
                                 interfaces=refs_field(item, "interfaces", "members"),
                                 device_id=device_id,
                                 source_attributes={
@@ -205,11 +217,12 @@ def extract_routing(ctx: FMCParsingContext) -> dict[str, list]:
                             )
                         )
 
+        ipv4_key = "ipv4_static_routes" if "ipv4_static_routes" in resources else "static_routes"
         route_families = (
-            ("IPv4", resources.get("ipv4_static_routes", resources.get("static_routes", []))),
-            ("IPv6", resources.get("ipv6_static_routes", [])),
+            ("IPv4", ipv4_key, resources.get(ipv4_key, [])),
+            ("IPv6", "ipv6_static_routes", resources.get("ipv6_static_routes", [])),
         )
-        for family, family_items in route_families:
+        for family, source_key, family_items in route_families:
             routes.extend(
                 _adapt_static_route(
                     ctx,
@@ -218,6 +231,8 @@ def extract_routing(ctx: FMCParsingContext) -> dict[str, list]:
                     device_id=device_id,
                     device_name=device_name,
                     collection_family=family,
+                    source_path=f"devices/resources/{source_key}",
+                    parent_keys=(device_id,) if device_id else (),
                 )
                 for index, item in enumerate(items_of(family_items), 1)
                 if item.get("id") is None or str(item["id"]) not in vr_route_ids
@@ -248,7 +263,14 @@ def extract_routing(ctx: FMCParsingContext) -> dict[str, list]:
                     )
                 elif cls is CiscoFTDECMPZone:
                     values["interfaces"] = refs_field(item, "interfaces", "members")
-                target.append(ctx.record(item, index, cls, **values))
+                target.append(ctx.record(
+                    item,
+                    index,
+                    cls,
+                    source_path=f"devices/resources/{key}",
+                    parent_keys=(device_id,) if device_id else (),
+                    **values,
+                ))
 
     return {
         "routes": routes,

@@ -22,6 +22,7 @@ def extract_access_control(ctx: FMCParsingContext) -> dict[str, list]:
             item,
             index,
             CiscoFTDPolicyAssignment,
+            source_path="objects/policy_assignments",
             policy=ref_field(item, "policy"),
             targets=refs_field(item, "targets"),
             explicit_fields=[
@@ -138,7 +139,14 @@ def extract_access_control(ctx: FMCParsingContext) -> dict[str, list]:
                 )
                 if present
             ]
-            acp_rules.append(ctx.record(item, rule_index, CiscoFTDAccessControlRule, **acp_values))
+            acp_rules.append(ctx.record(
+                item,
+                rule_index,
+                CiscoFTDAccessControlRule,
+                source_path="access_policies/rules",
+                parent_keys=(str(policy["id"]),) if policy.get("id") is not None else (),
+                **acp_values,
+            ))
 
         policy_metadata = policy.get("metadata") if isinstance(policy.get("metadata"), dict) else {}
         acp_policies.append(
@@ -146,6 +154,7 @@ def extract_access_control(ctx: FMCParsingContext) -> dict[str, list]:
                 policy,
                 policy_index,
                 CiscoFTDAccessControlPolicy,
+                source_path="access_policies",
                 rules=acp_rules if "rules" in policy else None,
                 description=policy.get("description"),
                 inherit=policy_metadata.get("inherit") if "inherit" in policy_metadata else None,
@@ -190,6 +199,8 @@ def extract_access_control(ctx: FMCParsingContext) -> dict[str, list]:
                     item,
                     index,
                     cls,
+                    source_path=f"access_policies/{key}",
+                    parent_keys=(parent_policy_id,) if parent_policy_id else (),
                     policy_id=parent_policy_id,
                     policy_name=policy_name,
                     source_attributes={"parent_policy_id": parent_policy_id, "parent_policy_name": policy_name},
@@ -202,6 +213,8 @@ def extract_access_control(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDAccessControlDefaultAction,
+                source_path="access_policies/default_actions",
+                parent_keys=(str(policy["id"]),) if policy.get("id") is not None else (),
                 policy_id=str(policy.get("id")) if policy.get("id") is not None else None,
                 action=item.get("action"),
                 explicit_fields=["action"] if "action" in item else [],
@@ -214,6 +227,8 @@ def extract_access_control(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDAccessPolicyInheritanceSettings,
+                source_path="access_policies/inheritance_settings",
+                parent_keys=(str(policy["id"]),) if policy.get("id") is not None else (),
                 policy_id=str(policy.get("id")) if policy.get("id") is not None else None,
                 base_policy=ref_field(item, "basePolicy"),
                 description=item.get("description"),

@@ -8,6 +8,7 @@ from ....model import (
     CiscoFTDSecurityIntelligencePolicy,
 )
 from ..policy_evidence import native_token
+from ..provenance import backup_source_provenance
 from .adapter import _id, _text
 from .platform import is_platform_setting, platform_setting
 from ..selector_literals import decode_selector_literal, selector_literal_shapes
@@ -298,6 +299,17 @@ def _add_routes(config, node, base, objects):
                      "network_position": position, "literal_position": literal_index,
                      "native_route_bindings": {"destination": binding, "gateway": gateway, "interface": interface},
                      "native_track_id": track}
+            attrs.update(backup_source_provenance(
+                config,
+                source_plane=_PLANE,
+                source_path="vms-policy-data/vms-policy/PixStaticRouteTable/routes",
+                resource_kind="VMSStaticRoute",
+                archive_member="snapshot.xml",
+                record_position=position,
+                occurrence=literal_index if literal_index > 1 else None,
+                parent_keys=(base["source_id"],) if base.get("source_id") else (),
+                source_context=base.get("source_context"),
+            ))
             config.routes.append(CiscoFTDRoute(
                 **{**base, "source_id": f"vms-route:{base['source_id']}:{position}:{literal_index}",
                    "source_attributes": attrs},
@@ -313,6 +325,25 @@ def add_snapshot_configuration(config, root):
     meta = config.source_metadata
     context = f"archive:{meta['archive_id']}/revision:{meta['revision']}/vms"
     counts = Counter()
+    positions = Counter()
+
+    def record_base(node, kind, *, source_path, parent_keys=(), attributes=None):
+        key = (source_path, kind)
+        positions[key] += 1
+        source_attributes = {"native_type": kind, "deployment_verified": False, **(attributes or {})}
+        source_attributes.update(backup_source_provenance(
+            config,
+            source_plane=_PLANE,
+            source_path=source_path,
+            resource_kind=kind,
+            archive_member="snapshot.xml",
+            record_position=positions[key],
+            parent_keys=parent_keys,
+            source_context=context,
+        ))
+        return dict(name=_text(node.findtext("name")), source_id=_id(node.get("id")),
+                    source_plane=_PLANE, source_context=context, source_attributes=source_attributes)
+
     objects = defaultdict(list)
     for obj in root.iter("vms-object"):
         if _id(obj.get("id")):
@@ -345,10 +376,14 @@ def add_snapshot_configuration(config, root):
                 counts[kind + "_truncated"] += 1
                 continue
             groups = group_info.get(id(node), [])
-            base = dict(name=_text(node.findtext("rule-name") or node.findtext("name")), source_id=uid,
-                        source_plane=_PLANE, source_context=context, source_attributes={
-                            "native_type": kind, "resource_type": "VMSPolicySettings",
-                            "deployment_verified": False, "policy_groups": groups if len(groups) == 1 else []})
+            base = record_base(
+                node, kind,
+                source_path="vms-policy-data/vms-policy",
+                parent_keys=tuple(str(group["group_id"]) for group in groups if group.get("group_id")),
+                attributes={"resource_type": "VMSPolicySettings",
+                            "policy_groups": groups if len(groups) == 1 else []},
+            )
+            base["name"] = _text(node.findtext("rule-name") or node.findtext("name"))
             if kind in _POLICY_BINDINGS:
                 links = {field: _binding(value, expected, objects)
                          for field, expected in _POLICY_BINDINGS[kind].items()
@@ -364,10 +399,12 @@ def add_snapshot_configuration(config, root):
                 counts[kind + "_truncated"] += 1
                 continue
             groups = group_info.get(id(node), [])
-            base = dict(name=_text(node.findtext("name")), source_id=uid, source_plane=_PLANE,
-                        source_context=context, source_attributes={
-                            "native_type": kind, "deployment_verified": False,
-                            "policy_groups": groups if len(groups) == 1 else []})
+            base = record_base(
+                node, kind,
+                source_path="vms-policy-data/vms-policy",
+                parent_keys=tuple(str(group["group_id"]) for group in groups if group.get("group_id")),
+                attributes={"policy_groups": groups if len(groups) == 1 else []},
+            )
             config.native_resources.append(platform_setting(node, base, objects, _binding))
             counts[kind] += 1
             continue
@@ -378,12 +415,14 @@ def add_snapshot_configuration(config, root):
             counts[kind + "_truncated"] += 1
             continue
         groups = group_info.get(id(node), [])
-        attrs = {"native_type": kind, "deployment_verified": False,
-                 "policy_groups": groups if len(groups) == 1 else []}
-        base = dict(name=_text(node.findtext("name")), source_id=uid, source_plane=_PLANE,
-                    source_context=context, source_attributes=attrs)
+        base = record_base(
+            node, kind,
+            source_path="vms-policy-data/vms-policy",
+            parent_keys=tuple(str(group["group_id"]) for group in groups if group.get("group_id")),
+            attributes={"policy_groups": groups if len(groups) == 1 else []},
+        )
         if kind in {"UnifiedNGFWRule", "UnifiedNGFWDefaultAction"}:
-            attrs["resource_type"] = "VMSAccessControlRule"
+            base["source_attributes"]["resource_type"] = "VMSAccessControlRule"
             base["name"] = _text(node.findtext("rule-name") or node.findtext("name"))
             _snapshot_access_rule(config, node, base, objects, literal_shapes)
         elif kind == "ManualNat64Rule":
@@ -444,7 +483,7 @@ def add_snapshot_configuration(config, root):
                     details["net-mask"] = mask if re.fullmatch(r"[0-9.]{1,45}", mask) else None
             except (ValueError, TypeError):
                 pass
-            attrs["resource_type"] = "VMSInterface"
+            base["source_attributes"]["resource_type"] = "VMSInterface"
             config.native_resources.append(CiscoFTDNativeResource(**base, raw_extra=details))
         counts[kind] += 1
     if rules:

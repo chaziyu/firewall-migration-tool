@@ -38,7 +38,12 @@ def test_vpn_snapshot_links_explicit_group_and_target_only(tmp_path):
     config = _snapshot(tmp_path, xml)
     profile, = config.ra_vpn_connection_profiles
     assert profile.parent_policy_id == "1" and profile.default_group_policy.source_id == "41"
+    profile_provenance = profile.source_provenance
+    assert profile_provenance is not None
+    assert profile_provenance.parent_keys == ("6", "1")
+    assert profile_provenance.scope.revision == "2"
     assert config.s2s_vpn_endpoints[0].source_attributes["parent_topology_id"] == "3"
+    assert config.s2s_vpn_endpoints[0].source_provenance.parent_keys == ("3", "4")
     assert config.group_policies[0].raw_extra == {"ssl-enabled": "true"}
     assert "forbidden" not in config.model_dump_json()
     ambiguous = _snapshot(tmp_path, xml.replace('id="2" type="RA.', 'id="8" type="RA.'))
@@ -111,6 +116,14 @@ def test_vpn_acl_links_and_shared_interface_are_evidence_only(tmp_path):
                     "tunnel-group remote ipsec-attributes\n ikev2 local-authentication pre-shared-key forbidden\n")
     config = map_deployment([], "1", "2")
     add_selected_lina(config, path, "member", byte_limit=4096)
+    route = config.static_routes[0].source_attributes["source_provenance"]
+    assert route["source_plane"] == "fmc-backup-lina"
+    assert route["archive_member"] == "member"
+    assert route["line_range"] == [4, 4]
+    policy = config.nat_policies[0]
+    nat_record = next(iter(policy.manual_rules_before_auto or policy.auto_rules or policy.manual_rules_after_auto))
+    nat_rule = nat_record.source_attributes["source_provenance"]
+    assert nat_rule["source_path"] == "lina/nat" and nat_rule["line_range"] == [5, 5]
     acl, clause, binding = build_ftd_derived_views(config).archived_vpn_rows
     assert acl["name"] == "VPN" and clause["acl_lines"] == [1]
     assert binding["same_interface_route_lines"] == [4] and binding["same_interface_nat_lines"] == [5]

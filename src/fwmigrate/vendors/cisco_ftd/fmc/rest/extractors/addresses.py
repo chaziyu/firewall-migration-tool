@@ -11,7 +11,9 @@ from ....model import (
 from .context_imports import FMCParsingContext, object_ownership_fields, override_metadata, ref_field, refs_field
 
 
-def _network_address(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDNetworkAddress:
+def _network_address(
+    ctx: FMCParsingContext, item: dict, index: int, *, source_path: str
+) -> CiscoFTDNetworkAddress:
     fields = {
         "address_type": ("type",),
         "value": ("value",),
@@ -32,7 +34,7 @@ def _network_address(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTD
     ]
     if values["override_metadata"] is not None:
         values["explicit_fields"].append("override_metadata")
-    return ctx.record(item, index, CiscoFTDNetworkAddress, **values)
+    return ctx.record(item, index, CiscoFTDNetworkAddress, source_path=source_path, **values)
 
 
 def _network_group(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDNetworkGroup:
@@ -54,7 +56,7 @@ def _network_group(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDNe
     }
     if values["override_metadata"] is not None:
         values["explicit_fields"].append("override_metadata")
-    return ctx.record(item, index, CiscoFTDNetworkGroup, **values)
+    return ctx.record(item, index, CiscoFTDNetworkGroup, source_path="objects/networkgroups", **values)
 
 
 def _override_scope(target_ref) -> str | None:
@@ -77,16 +79,19 @@ def extract_addresses(ctx: FMCParsingContext) -> dict[str, list]:
         _network_group(ctx, item, index)
         for index, item in enumerate(objects.get("networkgroups", []), 1)
     ]
-    network_address_items = objects.get("networkaddresses") or [
-        *objects.get("hosts", []),
-        *objects.get("networks", []),
-        *objects.get("ranges", []),
-        *objects.get("fqdnobjects", []),
-        *objects.get("wildcardobjects", []),
-    ]
+    if objects.get("networkaddresses"):
+        network_address_items = [
+            (item, "objects/networkaddresses") for item in objects["networkaddresses"]
+        ]
+    else:
+        network_address_items = [
+            (item, f"objects/{collection}")
+            for collection in ("hosts", "networks", "ranges", "fqdnobjects", "wildcardobjects")
+            for item in objects.get(collection, [])
+        ]
     network_addresses = [
-        _network_address(ctx, item, index)
-        for index, item in enumerate(network_address_items, 1)
+        _network_address(ctx, item, index, source_path=source_path)
+        for index, (item, source_path) in enumerate(network_address_items, 1)
     ]
     network_address_overrides = []
     for index, item in enumerate(objects.get("network_address_overrides", []), 1):
@@ -98,6 +103,7 @@ def extract_addresses(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDNetworkAddressOverride,
+                source_path="objects/network_address_overrides",
                 parent=ref_field(overrides_block, "parent"),
                 target=target_ref,
                 override_scope=_override_scope(target_ref),
@@ -137,6 +143,7 @@ def extract_addresses(ctx: FMCParsingContext) -> dict[str, list]:
                 "end_address": ("raw", ("endAddress", "end")),
                 "address_reuse_delay": ("raw", ("addressReuseDelay", "reuseDelay")),
             },
+            source_path=f"objects/{collection}",
             address_family=family,
             override_metadata=override_metadata(item),
         )

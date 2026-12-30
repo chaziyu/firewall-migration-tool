@@ -75,20 +75,40 @@ def source_scope_from_record(record: Any) -> CiscoFTDSourceScope:
     attributes = getattr(record, "source_attributes", None)
     if not isinstance(attributes, dict):
         attributes = {}
+    locator = attributes.get("source_provenance")
+    if not isinstance(locator, dict):
+        locator = {}
+    nested_scope = locator.get("scope")
+    if not isinstance(nested_scope, dict):
+        nested_scope = {}
     domain_id = getattr(record, "domain_id", None)
     if domain_id is None:
         domain_id = attributes.get("domain_id")
+    if domain_id is None:
+        domain_id = nested_scope.get("domain_id")
     device_id = getattr(record, "device_id", None)
     if device_id is None:
         device_id = attributes.get("device_id")
-    archive_id = attributes.get("archive_id")
-    revision = attributes.get("revision")
-    source_context = getattr(record, "source_context", None)
+    if device_id is None:
+        device_id = nested_scope.get("device_id")
+    archive_id = nested_scope.get("archive_id", attributes.get("archive_id"))
+    revision = nested_scope.get("revision", attributes.get("revision"))
+    source_context = getattr(record, "source_context", None) or nested_scope.get("source_context")
 
-    ownership: Ownership = attributes.get("source_ownership", attributes.get("ownership", "unknown"))
+    ownership: Ownership = nested_scope.get(
+        "ownership", attributes.get("source_ownership", attributes.get("ownership", "unknown"))
+    )
     if ownership not in _OWNERSHIPS:
         ownership = "unknown"
-    elif ownership == "unknown" and "source_ownership" not in attributes and "ownership" not in attributes:
+    if ownership == "global":
+        domain_id = None
+        device_id = None
+    elif (
+        ownership == "unknown"
+        and "ownership" not in nested_scope
+        and "source_ownership" not in attributes
+        and "ownership" not in attributes
+    ):
         ownership = "device" if device_id else "domain" if domain_id else "unknown"
 
     try:
@@ -123,24 +143,27 @@ def source_provenance_from_record(record: Any) -> CiscoFTDSourceProvenance | Non
     attributes = getattr(record, "source_attributes", None)
     if not isinstance(attributes, dict):
         return None
-    source_path = attributes.get("source_path")
-    source_plane = getattr(record, "source_plane", None)
+    locator = attributes.get("source_provenance")
+    if not isinstance(locator, dict):
+        locator = attributes
+    source_path = locator.get("source_path")
+    source_plane = getattr(record, "source_plane", None) or locator.get("source_plane")
     if not isinstance(source_path, str) or not source_path or not isinstance(source_plane, str):
         return None
 
-    position = attributes.get("record_position", attributes.get("source_index"))
+    position = locator.get("record_position", locator.get("source_index"))
     if not isinstance(position, int) or isinstance(position, bool) or position < 0:
         position = None
-    line_range = attributes.get("line_range")
-    line_number = attributes.get("source_line_number")
+    line_range = locator.get("line_range")
+    line_number = locator.get("source_line_number")
     if line_range is None and isinstance(line_number, int) and not isinstance(line_number, bool):
         line_range = (line_number, line_number)
-    parent_keys = attributes.get("parent_keys", ())
+    parent_keys = locator.get("parent_keys", ())
     if isinstance(parent_keys, str):
         parent_keys = (parent_keys,)
     elif not isinstance(parent_keys, (list, tuple)):
         parent_keys = ()
-    occurrence = attributes.get("occurrence", attributes.get("source_occurrence"))
+    occurrence = locator.get("occurrence", locator.get("source_occurrence"))
     if not isinstance(occurrence, int) or isinstance(occurrence, bool) or occurrence < 0:
         occurrence = None
 
@@ -149,11 +172,11 @@ def source_provenance_from_record(record: Any) -> CiscoFTDSourceProvenance | Non
             source_plane=source_plane,
             source_path=source_path,
             table_or_resource_kind=(
-                attributes.get("table_or_resource_kind")
-                or attributes.get("source_resource_kind")
-                or attributes.get("backup_table")
+                locator.get("table_or_resource_kind")
+                or locator.get("source_resource_kind")
+                or locator.get("backup_table")
             ),
-            archive_member=attributes.get("archive_member"),
+            archive_member=locator.get("archive_member"),
             record_position=position,
             line_range=line_range,
             parent_keys=tuple(str(key) for key in parent_keys),
@@ -162,3 +185,11 @@ def source_provenance_from_record(record: Any) -> CiscoFTDSourceProvenance | Non
         )
     except (TypeError, ValueError):
         return None
+
+
+def source_provenance_attributes(provenance: CiscoFTDSourceProvenance) -> dict[str, Any]:
+    """Serialize one safe provenance block under a reserved source attribute."""
+
+    return {
+        "source_provenance": provenance.model_dump(mode="json", exclude_none=True),
+    }

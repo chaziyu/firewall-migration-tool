@@ -3,6 +3,7 @@ from collections import defaultdict
 import re
 
 from ...model import CiscoFTDIKEPolicy, CiscoFTDIPsecProposal
+from .provenance import lina_source_provenance
 
 _IKE = re.compile(r"crypto ikev2 policy ([0-9]{1,5})", re.I)
 _PROPOSAL = re.compile(r"crypto ipsec ikev2 ipsec-proposal ([A-Za-z0-9_.-]{1,128})", re.I)
@@ -71,8 +72,17 @@ def add_lina_crypto(config, text, member):
         conflicts = [key for key, items in values.items() if any(value != items[0] for value in items[1:])]
         projected = {key: items[0] for key, items in values.items() if key not in conflicts}
         identity, line = record["identity"], record["line"]
+        line_end = max([line, *(clause["line"] for clause in record["clauses"])])
         attrs = {"source_plane": "fmc-backup-lina", "backup_member": member, "source_line_number": line,
-                 "backup_source_verified": False, "native_kind": record["kind"]}
+                 "backup_source_verified": False, "native_kind": record["kind"],
+                 **lina_source_provenance(
+                     config,
+                     member=member,
+                     source_path="lina/crypto",
+                     resource_kind=f"{record['kind']}-policy",
+                     line_start=line,
+                     line_end=line_end,
+                 )}
         common = {"source_plane": "fmc-backup-lina", "source_context": member, "source_attributes": attrs,
                   "raw_extra": {"clauses": record["clauses"], "conflicting_fields": conflicts,
                                 "unrecognized_clause_count": record["unrecognized_count"]}}

@@ -63,6 +63,8 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                                       retained=retained, checkpoint=checkpoint) as selected_db:
         mark("selected_artifacts_and_database")
         connection, cli_path, companion_path, snapshot = selected_db
+        deployment_members = [member.path for member in selected.members if member.kind == "deployment"]
+        deployment_member = deployment_members[0] if len(deployment_members) == 1 else None
         accounting = {}
         from fwmigrate.vendors.cisco_ftd.fmc.backup.native_links import NativeLinkCandidates
 
@@ -70,7 +72,8 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         config = map_deployment(deployment_records(connection, accounting=accounting), archive_id, revision,
                                 deployment_accounting=accounting,
                                 intrusion_layer_rows=deployment_records(connection, kinds={"IntrusionLayer"}),
-                                link_candidates=link_candidates)
+                                link_candidates=link_candidates,
+                                archive_member=deployment_member)
         from fwmigrate.vendors.cisco_ftd.fmc.backup.inspection import add_inspection_overrides
         add_inspection_overrides(config, inspection_overrides(connection, accounting["objects"]["binary_uuid_encoding"]))
         add_auxiliary_settings(config, auxiliary_records(connection))

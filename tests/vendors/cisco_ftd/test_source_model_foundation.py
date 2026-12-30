@@ -15,6 +15,9 @@ from fwmigrate.vendors.cisco_ftd.model import (
     CiscoFTDSourceScope,
     CiscoFTDSourceRecord,
 )
+from fwmigrate.vendors.cisco_ftd.model.evidence.provenance import source_provenance_attributes
+from scripts.benchmarks.cisco_ftd_model_baseline import _legacy_semantic_config
+from fwmigrate.vendors.cisco_ftd.web_report.shared import without_internal_source_provenance
 
 
 def _address(
@@ -260,6 +263,86 @@ def test_identity_reconstructs_from_model_dump_copy_and_config_round_trip() -> N
     assert reloaded_config.network_addresses[0].source_identity == identity
 
 
+def test_namespaced_provenance_reconstructs_without_changing_record_fields() -> None:
+    provenance = CiscoFTDSourceProvenance(
+        source_plane="fmc-backup-vms",
+        source_path="snapshot/reusableObjects",
+        table_or_resource_kind="network-address",
+        archive_member="snapshot.xml",
+        record_position=7,
+        parent_keys=("policy-1",),
+        scope=CiscoFTDSourceScope(
+            ownership="device",
+            device_id="device-9",
+            archive_id="archive-3",
+            revision="0007",
+            source_context="archive:primary",
+        ),
+    )
+    record = CiscoFTDSourceRecord(
+        name=None,
+        source_id="22",
+        source_plane="fmc-backup-vms",
+        source_context="archive:primary",
+        device_id="device-9",
+        source_attributes=source_provenance_attributes(provenance),
+    )
+
+    assert record.source_provenance == provenance
+    assert record.source_identity is not None
+    assert record.source_identity.scope.revision == "0007"
+    assert set(record.model_dump()) == set(CiscoFTDSourceRecord.model_fields)
+
+
+def test_phase_a_semantic_projection_ignores_only_namespaced_provenance() -> None:
+    value = {
+        "objects": [{
+            "source_attributes": {
+                "legacy_field": "kept",
+                "source_provenance": {"source_path": "objects.networkAddresses"},
+                "nested": {"source_provenance": "ordinary source data"},
+            },
+            "unsupported_evidence": {"source_provenance": "preserved"},
+        }],
+    }
+
+    assert _legacy_semantic_config(value) == {
+        "objects": [{
+            "source_attributes": {
+                "legacy_field": "kept",
+                "nested": {"source_provenance": "ordinary source data"},
+            },
+            "unsupported_evidence": {"source_provenance": "preserved"},
+        }],
+    }
+
+
+def test_phase_a_semantic_projection_excludes_only_operation_disk_metrics() -> None:
+    value = {
+        "source_metadata": {"archive_id": "archive-1", "temporary_disk": {"bytes": 123}},
+        "source_attributes": {"temporary_disk": "source-owned field"},
+        "diagnostics": {"temporary_disk": "ordinary report field"},
+    }
+
+    assert _legacy_semantic_config(value) == {
+        "source_metadata": {"archive_id": "archive-1"},
+        "source_attributes": {"temporary_disk": "source-owned field"},
+        "diagnostics": {"temporary_disk": "ordinary report field"},
+    }
+
+
+def test_public_report_projection_hides_internal_provenance_without_mutating_sources() -> None:
+    attributes = {"source_provenance": {"source_path": "objects/networks"}, "legacy": "kept"}
+    report = {"rows": [{"source_attributes": attributes}],
+              "ordinary": {"source_provenance": "existing report field"}}
+
+    projected = without_internal_source_provenance(report)
+
+    assert projected["rows"][0]["source_attributes"] == {"legacy": "kept"}
+    assert attributes["source_provenance"] == {"source_path": "objects/networks"}
+    assert projected["ordinary"]["source_provenance"] == "existing report field"
+
+
 def test_identity_constructor_uses_named_fields_and_rejects_empty_locator() -> None:
     identity = CiscoFTDSourceIdentity(
         scope=CiscoFTDSourceScope(),
@@ -281,3 +364,19 @@ def test_identity_constructor_uses_named_fields_and_rejects_empty_locator() -> N
             native_id="42",
             object_name=None,
         )
+
+
+def test_standalone_cli_records_keep_relative_line_provenance() -> None:
+    from fwmigrate.vendors.cisco_ftd.cli.parser import CiscoFTDParser
+
+    config = CiscoFTDParser(
+        "interface GigabitEthernet0/0\n nameif inside\nroute outside 0.0.0.0 0.0.0.0 192.0.2.1\n"
+    ).parse_raw()
+    interface = config.interfaces[0].source_attributes["source_provenance"]
+    route = config.static_routes[0].source_attributes["source_provenance"]
+
+    assert interface["source_plane"] == "ftd-cli"
+    assert interface["source_path"] == "interfaces"
+    assert interface["line_range"] == [1, 2]
+    assert route["source_path"] == "routes"
+    assert route["line_range"] == [3, 3]

@@ -17,7 +17,9 @@ from ....model import (
 from .context_imports import FMCParsingContext, object_ownership_fields, override_metadata, refs_field
 
 
-def _protocol_port_object(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDProtocolPortObject:
+def _protocol_port_object(
+    ctx: FMCParsingContext, item: dict, index: int, *, source_path: str
+) -> CiscoFTDProtocolPortObject:
     fields = {
         "protocol": ("protocol",),
         "port": ("port", "destinationPort"),
@@ -42,7 +44,7 @@ def _protocol_port_object(ctx: FMCParsingContext, item: dict, index: int) -> Cis
         values["explicit_fields"].append("ports")
     if values["override_metadata"] is not None:
         values["explicit_fields"].append("override_metadata")
-    return ctx.record(item, index, CiscoFTDProtocolPortObject, **values)
+    return ctx.record(item, index, CiscoFTDProtocolPortObject, source_path=source_path, **values)
 
 
 def _port_object_group(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDPortObjectGroup:
@@ -59,7 +61,7 @@ def _port_object_group(ctx: FMCParsingContext, item: dict, index: int) -> CiscoF
     }
     if values["override_metadata"] is not None:
         values["explicit_fields"].append("override_metadata")
-    return ctx.record(item, index, CiscoFTDPortObjectGroup, **values)
+    return ctx.record(item, index, CiscoFTDPortObjectGroup, source_path="objects/portobjectgroups", **values)
 
 
 def _adapt_time_range(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDTimeRange:
@@ -106,20 +108,20 @@ def _adapt_time_range(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFT
     values["explicit_fields"] = [field for field, key in fields.items() if key in item]
     if "recurrenceList" in item:
         values["explicit_fields"].append("recurrence_entries")
-    return ctx.record(item, index, CiscoFTDTimeRange, **values)
+    return ctx.record(item, index, CiscoFTDTimeRange, source_path="objects/timeranges", **values)
 
 
 def extract_services(ctx: FMCParsingContext) -> dict[str, list]:
     objects = ctx.objects
     protocol_items = [
-        *objects.get("protocolportobjects", []),
-        *objects.get("icmpv4objects", []),
-        *objects.get("icmpv6objects", []),
+        (item, f"objects/{collection}")
+        for collection in ("protocolportobjects", "icmpv4objects", "icmpv6objects")
+        for item in objects.get(collection, [])
     ]
     return {
         "protocol_port_objects": [
-            _protocol_port_object(ctx, item, index)
-            for index, item in enumerate(protocol_items, 1)
+            _protocol_port_object(ctx, item, index, source_path=source_path)
+            for index, (item, source_path) in enumerate(protocol_items, 1)
         ],
         "port_object_groups": [
             _port_object_group(ctx, item, index)

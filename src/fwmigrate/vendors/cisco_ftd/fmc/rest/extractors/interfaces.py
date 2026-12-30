@@ -34,11 +34,23 @@ def _interface_zone_name(item: dict) -> str | None:
 def extract_interfaces(ctx: FMCParsingContext) -> dict[str, list]:
     objects = ctx.objects
     zones = [
-        ctx.record(item, index, CiscoFTDSecurityZone, interfaces=refs_field(item, "interfaces"))
+        ctx.record(
+            item,
+            index,
+            CiscoFTDSecurityZone,
+            source_path="objects/securityzones",
+            interfaces=refs_field(item, "interfaces"),
+        )
         for index, item in enumerate(objects.get("securityzones", []), 1)
     ]
     interface_groups = [
-        ctx.record(item, index, CiscoFTDInterfaceGroup, interfaces=refs_field(item, "interfaces", "members"))
+        ctx.record(
+            item,
+            index,
+            CiscoFTDInterfaceGroup,
+            source_path="objects/interfacegroups",
+            interfaces=refs_field(item, "interfaces", "members"),
+        )
         for index, item in enumerate(objects.get("interfacegroups", []), 1)
     ]
     interfaces: list = [
@@ -46,6 +58,7 @@ def extract_interfaces(ctx: FMCParsingContext) -> dict[str, list]:
             item,
             index,
             CiscoFTDDeviceInterface,
+            source_path="objects/interfaces",
             interface_type=item.get("type"),
             address=item.get("address"),
             zone=reference(item["securityZone"]) if item.get("securityZone") else None,
@@ -62,6 +75,8 @@ def extract_interfaces(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDInterfaceSource,
+                source_path="devices/resources/ftd_interfaces",
+                parent_keys=(device_id,) if device_id else (),
                 interface_type=item.get("interfaceType", item.get("type")),
                 address=_interface_address(item),
                 zone=_interface_zone_name(item),
@@ -84,6 +99,8 @@ def extract_interfaces(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDInterfaceSource,
+                source_path="devices/resources/virtual_tunnel_interfaces",
+                parent_keys=(device_id,) if device_id else (),
                 interface_type=item.get("interfaceType", item.get("type")),
                 address=_interface_address(item),
                 zone=_interface_zone_name(item),

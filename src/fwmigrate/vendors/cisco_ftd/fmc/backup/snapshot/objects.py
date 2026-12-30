@@ -11,6 +11,7 @@ from ....model import (
     CiscoFTDProtocolPortObject, CiscoFTDReference, CiscoFTDSecurityZone,
 )
 from ....model.snapshot import CiscoFTDSnapshotInventory, CiscoFTDSnapshotResource
+from ..provenance import backup_source_provenance
 from ..mapper import _text
 
 _KINDS = {"Network", "PortObject", "Service", "PortList", "SecurityZone", "URLObject",
@@ -189,13 +190,27 @@ def add_snapshot_objects(config, root):
     omitted_links = 0
     inv = CiscoFTDSnapshotInventory()
     counts = Counter()
-    for node in nodes[:_MAX_OBJECTS]:
+    occurrences = Counter()
+    for position, node in enumerate(nodes[:_MAX_OBJECTS], 1):
         kind, number = node.findtext("type"), node.get("id")
+        key = (kind, number)
+        occurrences[key] += 1
         group = {"true": True, "false": False}.get(node.get("group"))
+        source_attributes = {"native_type": kind, "snapshot_id": number, "native_group": group,
+                             "deployment_verified": False}
+        source_attributes.update(backup_source_provenance(
+            config,
+            source_plane="fmc-backup-vms",
+            source_path="vms-reusable-objects/vms-object",
+            resource_kind=kind,
+            archive_member="snapshot.xml",
+            record_position=position,
+            occurrence=occurrences[key] if len(index[key]) > 1 else None,
+            source_context=context,
+        ))
         base = dict(name=_text(node.findtext("name")), source_id=_uid(kind, number),
                     source_plane="fmc-backup-vms", source_context=context,
-                    source_attributes={"native_type": kind, "snapshot_id": number, "native_group": group,
-                                       "deployment_verified": False})
+                    source_attributes=source_attributes)
         counts[kind] += 1
         if kind == "Network":
             elements = node.findall("data/networks")

@@ -174,7 +174,15 @@ def _vpn_child_records(ctx: FMCParsingContext, family: str, keys: tuple[tuple[st
                             values[target] = refs(item[source_key])
                     values["explicit_fields"] = list(values)
                 result[key].append(
-                    ctx.record(item, index, cls, **values, source_attributes={**ownership, "resource_type": key})
+                    ctx.record(
+                        item,
+                        index,
+                        cls,
+                        source_path=f"objects/{family}/{key}",
+                        parent_keys=(str(parent["id"]),) if parent.get("id") is not None else (),
+                        **values,
+                        source_attributes={**ownership, "resource_type": key},
+                    )
                 )
     return result
 
@@ -209,7 +217,13 @@ def _vpn_records(ctx: FMCParsingContext, families: tuple[tuple[str, str], ...], 
         else:
             explicit = []
         return ctx.record(
-            item, index, cls, **values, explicit_fields=explicit, source_attributes={"resource_type": resource_type}
+            item,
+            index,
+            cls,
+            source_path=f"objects/{resource_type}",
+            **values,
+            explicit_fields=explicit,
+            source_attributes={"resource_type": resource_type},
         )
 
     if any(key in ctx.source_objects for key, _ in families):
@@ -223,6 +237,7 @@ def _vpn_records(ctx: FMCParsingContext, families: tuple[tuple[str, str], ...], 
             item,
             index,
             cls,
+            source_path=f"payload/{legacy_key}",
             ike_version=item.get("ike_version"),
             explicit_fields=["ike_version"] if "ike_version" in item else [],
             source_attributes={"resource_type": legacy_key},
@@ -256,6 +271,7 @@ def _adapt_certificate(ctx: FMCParsingContext, item: dict, index: int, family: s
         item,
         index,
         CiscoFTDCertificate,
+        source_path=f"objects/{family}",
         certificate_type=(
             "internal"
             if family == "internalcertificates"
@@ -294,7 +310,13 @@ def _adapt_group_policy(ctx: FMCParsingContext, item: dict, index: int) -> Cisco
         "session_settings": ("raw", ("sessionSettings",)),
         "simultaneous_logins": ("raw", ("simultaneousLogins",)),
     }
-    result = ctx.ra_record(item, index, CiscoFTDGroupPolicy, fields)
+    result = ctx.ra_record(
+        item,
+        index,
+        CiscoFTDGroupPolicy,
+        fields,
+        source_path="objects/grouppolicies",
+    )
     general = item.get("generalSettings") if isinstance(item.get("generalSettings"), dict) else {}
     assignment = general.get("addressAssignment") if isinstance(general.get("addressAssignment"), dict) else {}
     split_settings = general.get("splitTunnelSettings") if isinstance(general.get("splitTunnelSettings"), dict) else {}
@@ -382,6 +404,8 @@ def _adapt_ra_profile(ctx: FMCParsingContext, item: dict, index: int, vpn: dict)
             "certificate_maps": ("refs", ("certificateMaps", "certificateMap")),
             "connection_settings": ("raw", ("connectionSettings",)),
         },
+        source_path="objects/ravpns/connection_profiles",
+        parent_keys=(str(vpn["id"]),) if vpn.get("id") is not None else (),
         parent_policy_id=str(vpn.get("id")) if vpn.get("id") is not None else None,
         parent_policy_name=vpn.get("name"),
         source_attributes={"parent_policy_id": vpn.get("id"), "parent_policy_name": vpn.get("name")},
@@ -437,6 +461,7 @@ def extract_vpn(ctx: FMCParsingContext) -> dict[str, list]:
                     "connection_profile": ("ref", ("connectionProfile",)),
                     "group_policy": ("ref", ("groupPolicy",)),
                 },
+                source_path="objects/certificatemaps",
             )
             for i, item in enumerate(objects.get("certificatemaps", []), 1)
         ],
@@ -456,6 +481,8 @@ def extract_vpn(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 i,
                 CiscoFTDS2SVPNEndpoint,
+                source_path="objects/s2svpns/endpoints",
+                parent_keys=(str(vpn["id"]),) if vpn.get("id") is not None else (),
                 device=ref_field(item, "device", "managedDevice"),
                 interface=ref_field(item, "interface"),
                 vti=ref_field(item, "vti", "virtualTunnelInterface"),
@@ -505,6 +532,7 @@ def extract_vpn(ctx: FMCParsingContext) -> dict[str, list]:
                     "dtls_settings": ("raw", ("dtlsSettings",)),
                     "session_settings": ("raw", ("sessionSettings",)),
                 },
+                source_path="objects/ravpns",
             )
             for i, item in enumerate(objects.get("ravpns", []), 1)
         ],

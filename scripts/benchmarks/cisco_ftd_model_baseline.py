@@ -161,6 +161,8 @@ def _capture(reporter, analysis, plane):
     # The workflow's temporary-disk diagnostics are operational, not source facts.
     config = analysis.config.model_dump(mode="json")
     disk = config.get("source_metadata", {}).pop("temporary_disk", None)
+    provenance = _source_provenance_projection(config)
+    semantic_config = _legacy_semantic_config(config)
     before = _digest(analysis.config)
     full, preview_ms = _timed(lambda: reporter.build_preview(analysis))
     initial = reporter.build_preview(analysis, defer_details=True)
@@ -179,7 +181,7 @@ def _capture(reporter, analysis, plane):
             lambda: reporter.export_excel(analysis, output, profile=profile, source_name=f"synthetic-{plane}"))
         workbooks[profile] = _workbook(output.getvalue())
     semantic = _value({
-        "config": config,
+        "config": semantic_config,
         "inventory": analysis.inventory_items,
         "source_sections": analysis.source_sections,
         "unsupported_items": analysis.unsupported_items,
@@ -193,7 +195,65 @@ def _capture(reporter, analysis, plane):
         "excel": workbooks,
         "reporting_mutated_config": before != _digest(analysis.config),
     })
-    return semantic, {"preview_ms": preview_ms, "export_ms": export_ms, "temporary_disk": disk}
+    return semantic, {
+        "preview_ms": preview_ms,
+        "export_ms": export_ms,
+        "temporary_disk": disk,
+        "source_provenance": provenance,
+    }
+
+
+def _legacy_semantic_config(value):
+    """Remove only the additive provenance namespace from the Phase A projection."""
+
+    if isinstance(value, dict):
+        projected = {}
+        for key, item in value.items():
+            if key == "source_attributes" and isinstance(item, dict):
+                projected[key] = {
+                    attr: _legacy_semantic_config(attr_value)
+                    for attr, attr_value in item.items()
+                    if attr != "source_provenance"
+                }
+            elif key == "source_metadata" and isinstance(item, dict):
+                projected[key] = {
+                    attr: _legacy_semantic_config(attr_value)
+                    for attr, attr_value in item.items()
+                    if attr != "temporary_disk"
+                }
+            else:
+                projected[key] = _legacy_semantic_config(item)
+        return projected
+    if isinstance(value, list):
+        return [_legacy_semantic_config(item) for item in value]
+    return value
+
+
+def _source_provenance_projection(config):
+    records = []
+
+    def visit(value, path="$"):
+        if isinstance(value, dict):
+            attributes = value.get("source_attributes")
+            provenance = attributes.get("source_provenance") if isinstance(attributes, dict) else None
+            if isinstance(provenance, dict):
+                records.append({
+                    "config_path": path,
+                    "source_plane": value.get("source_plane") or provenance.get("source_plane"),
+                    "source_id": value.get("source_id"),
+                    "name": value.get("name"),
+                    "provenance": provenance,
+                })
+            for key, item in value.items():
+                if key == "source_attributes":
+                    continue
+                visit(item, f"{path}.{key}")
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                visit(item, f"{path}[{index}]")
+
+    visit(config)
+    return {"count": len(records), "digest": _digest(records), "records": records}
 
 
 def capture(plane, repeat):
@@ -208,6 +268,7 @@ def capture(plane, repeat):
     runs = []
     stable = True
     first = None
+    first_provenance = None
     with tempfile.TemporaryDirectory(prefix="ftd-model-baseline-") as directory:
         archive = _archive(Path(directory)) if plane == "tar" else None
         source = _text(plane) if plane != "tar" else None
@@ -236,12 +297,14 @@ def capture(plane, repeat):
                 else:
                     assert analysis.config.interfaces and analysis.config.static_routes
                 semantic, metrics = _capture(reporter, analysis, plane)
+                provenance = metrics.pop("source_provenance")
                 _, peak = tracemalloc.get_traced_memory()
             finally:
                 tracemalloc.stop()
             if first is None:
                 first = semantic
-            elif _digest(first) != _digest(semantic):
+                first_provenance = provenance
+            elif _digest(first) != _digest(semantic) or _digest(first_provenance) != _digest(provenance):
                 stable = False
             runs.append({"iteration": iteration, "archive_index_ms": index_ms,
                          "analysis_ms": analysis_ms, "peak_python_bytes": peak,
@@ -256,7 +319,8 @@ def capture(plane, repeat):
                         "native": _value(native_status()), "pythonhashseed": os.environ.get("PYTHONHASHSEED"),
                         "packages": _installed_packages()},
         "host_diagnostics": {"platform": platform.platform(), "kernel": platform.release()},
-        "archive_bytes": archive_bytes, "semantic": first, "repeat_stable": stable,
+        "archive_bytes": archive_bytes, "semantic": first, "source_provenance": first_provenance,
+        "repeat_stable": stable,
         "runs": runs, "warm_analysis_median_ms": statistics.median(r["analysis_ms"] for r in runs[1:]),
     }
 
@@ -289,12 +353,15 @@ def main():
                 "Comparison requires the same baseline environment; changed fields: "
                 + ", ".join(environment_differences)
             )
-        current, previous = result["semantic"], baseline["semantic"]
+        current = _legacy_semantic_config(result["semantic"])
+        previous = _legacy_semantic_config(baseline["semantic"])
         changed = [key for key in sorted(current.keys() | previous.keys())
                    if key not in current or key not in previous or
                    _digest(current[key]) != _digest(previous[key])]
     print(json.dumps({"plane": args.plane, "revision": result["revision"],
                       "repeat_stable": result["repeat_stable"], "changed": changed,
+                      "source_provenance_count": result["source_provenance"]["count"],
+                      "source_provenance_digest": result["source_provenance"]["digest"],
                       "runs": result["runs"], "archive_bytes": result["archive_bytes"]}, indent=2))
     return int(not result["repeat_stable"] or bool(changed))
 

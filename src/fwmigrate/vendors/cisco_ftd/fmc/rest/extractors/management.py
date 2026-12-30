@@ -100,10 +100,18 @@ def _adapt_realm(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDReal
         values["synchronization_settings"] = sanitize_source_attributes(sync)
         explicit.append("synchronization_settings")
     values["explicit_fields"] = explicit
-    return ctx.record(item, index, CiscoFTDRealm, **values)
+    return ctx.record(item, index, CiscoFTDRealm, source_path="objects/realms", **values)
 
 
-def _adapt_realm_identity(ctx: FMCParsingContext, item: dict, index: int, cls, *, user: bool = False):
+def _adapt_realm_identity(
+    ctx: FMCParsingContext,
+    item: dict,
+    index: int,
+    cls,
+    *,
+    source_path: str,
+    user: bool = False,
+):
     fields = {
         "username": ("username", "name"),
         "external_id": ("externalId",),
@@ -139,7 +147,7 @@ def _adapt_realm_identity(ctx: FMCParsingContext, item: dict, index: int, cls, *
                 values[field] = refs_field(item, key)
                 explicit.append(field)
     values["explicit_fields"] = explicit
-    return ctx.record(item, index, cls, **values)
+    return ctx.record(item, index, cls, source_path=source_path, **values)
 
 
 def _adapt_local_realm_user(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDLocalRealmUser:
@@ -170,7 +178,7 @@ def _adapt_local_realm_user(ctx: FMCParsingContext, item: dict, index: int) -> C
             values[field] = refs_field(item, key)
             explicit.append(field)
     values["explicit_fields"] = explicit
-    return ctx.record(item, index, CiscoFTDLocalRealmUser, **values)
+    return ctx.record(item, index, CiscoFTDLocalRealmUser, source_path="objects/localrealmusers", **values)
 
 
 def _adapt_fmc_role(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDFMCUserRole:
@@ -189,7 +197,7 @@ def _adapt_fmc_role(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDF
         if (key := next((key for key in aliases if key in item), None)) is not None
     }
     values["explicit_fields"] = list(values)
-    return ctx.record(item, index, CiscoFTDFMCUserRole, **values)
+    return ctx.record(item, index, CiscoFTDFMCUserRole, source_path="fmc_roles", **values)
 
 
 def _adapt_fmc_user(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDFMCUser:
@@ -215,7 +223,7 @@ def _adapt_fmc_user(ctx: FMCParsingContext, item: dict, index: int) -> CiscoFTDF
         values["roles"] = refs_field(item, key)
         explicit.append("roles")
     values["explicit_fields"] = explicit
-    return ctx.record(item, index, CiscoFTDFMCUser, **values)
+    return ctx.record(item, index, CiscoFTDFMCUser, source_path="fmc_users", **values)
 
 
 def extract_management(ctx: FMCParsingContext) -> dict[str, list]:
@@ -229,6 +237,7 @@ def extract_management(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDNativeResource,
+                source_path=f"objects/{collection_name}",
                 source_attributes={"resource_type": collection_name, "ownership": "domain"},
                 raw_extra=sanitize_source_attributes(
                     {
@@ -265,6 +274,8 @@ def extract_management(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDDHCPServer,
+                source_path="devices/resources/dhcp_servers",
+                parent_keys=(device_id,) if device_id else (),
                 interface=reference(item["interfaceName"]) if item.get("interfaceName") is not None else None,
                 explicit_fields=["interface"] if "interfaceName" in item else [],
                 source_attributes={"device_id": device_id, "device_name": device_name, "domain_id": ctx.domain_id},
@@ -276,6 +287,8 @@ def extract_management(ctx: FMCParsingContext) -> dict[str, list]:
                 item,
                 index,
                 CiscoFTDDHCPRelaySettings,
+                source_path="devices/resources/dhcp_relay_settings",
+                parent_keys=(device_id,) if device_id else (),
                 relay_agents=sanitize_source_attributes(item.get("dhcpRelayAgent")) if "dhcpRelayAgent" in item else None,
                 relay_servers=sanitize_source_attributes(item.get("dhcpRelayServers")) if "dhcpRelayServers" in item else None,
                 ipv4_timeout_seconds=item.get("ipv4TimeoutInSec") if "ipv4TimeoutInSec" in item else None,
@@ -313,11 +326,13 @@ def extract_management(ctx: FMCParsingContext) -> dict[str, list]:
         "fmc_users": [_adapt_fmc_user(ctx, item, i) for i, item in enumerate(items_of(ctx.payload.get("fmc_users")), 1)],
         "realms": [_adapt_realm(ctx, item, i) for i, item in enumerate(objects.get("realms", []), 1)],
         "realm_user_groups": [
-            _adapt_realm_identity(ctx, item, i, CiscoFTDRealmUserGroup)
+            _adapt_realm_identity(ctx, item, i, CiscoFTDRealmUserGroup, source_path="objects/realmusergroups")
             for i, item in enumerate(objects.get("realmusergroups", []), 1)
         ],
         "realm_users": [
-            _adapt_realm_identity(ctx, item, i, CiscoFTDRealmUser, user=True)
+            _adapt_realm_identity(
+                ctx, item, i, CiscoFTDRealmUser, source_path="objects/realmusers", user=True
+            )
             for i, item in enumerate(objects.get("realmusers", []), 1)
         ],
         "local_realm_users": [

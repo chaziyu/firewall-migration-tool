@@ -35,6 +35,7 @@ def _adapt_inspection_rule(
     policy: dict,
     cls,
     fields: dict[str, tuple[str, ...]],
+    source_path: str,
     rule_family: str | None = None,
 ):
     metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
@@ -98,6 +99,8 @@ def _adapt_inspection_rule(
         item,
         index,
         cls,
+        source_path=source_path,
+        parent_keys=(str(policy["id"]),) if policy.get("id") is not None else (),
         **values,
         explicit_fields=explicit,
         source_attributes=source_attributes,
@@ -135,7 +138,20 @@ def _adapt_inspection_policy(
             continue
         used_child_keys.add(source_key)
         children = [
-            _adapt_inspection_rule(ctx, child, child_index, item, child_cls, fields, rule_family)
+            _adapt_inspection_rule(
+                ctx,
+                child,
+                child_index,
+                item,
+                child_cls,
+                fields,
+                source_path=(
+                    f"objects/{collection_family}/{source_key}"
+                    if collection_family
+                    else f"objects/inspection_policies/{source_key}"
+                ),
+                rule_family=rule_family,
+            )
             for child_index, child in enumerate(item[source_key], 1)
             if isinstance(child, dict)
         ]
@@ -161,6 +177,7 @@ def _adapt_inspection_policy(
         item,
         index,
         cls,
+        source_path=f"objects/{collection_family}" if collection_family else "objects/inspection_policies",
         **values,
         raw_extra=sanitize_source_attributes({key: value for key, value in item.items() if key not in used}),
     )
@@ -179,7 +196,13 @@ def _adapt_intrusion_policy(ctx: FMCParsingContext, item: dict, index: int) -> C
         if (key := next((key for key in keys if key in item), None)) is not None
     }
     values["explicit_fields"] = [target for target, keys in fields.items() if any(key in item for key in keys)]
-    return ctx.record(item, index, CiscoFTDIntrusionPolicy, **values)
+    return ctx.record(
+        item,
+        index,
+        CiscoFTDIntrusionPolicy,
+        source_path="objects/intrusionpolicies",
+        **values,
+    )
 
 
 def _typed_child_records(ctx: FMCParsingContext, family: str, keys: tuple[tuple[str, type], ...]) -> dict[str, list]:
@@ -201,7 +224,15 @@ def _typed_child_records(ctx: FMCParsingContext, family: str, keys: tuple[tuple[
                         references=refs_field(item, "references", "interfaces", "networks"),
                     )
                 result[key].append(
-                    ctx.record(item, index, cls, **values, source_attributes={**ownership, "resource_type": key})
+                ctx.record(
+                    item,
+                    index,
+                    cls,
+                    source_path=f"objects/{family}/{key}",
+                    parent_keys=(str(parent["id"]),) if parent.get("id") is not None else (),
+                    **values,
+                    source_attributes={**ownership, "resource_type": key},
+                )
                 )
     return result
 
@@ -224,6 +255,8 @@ def extract_inspection(ctx: FMCParsingContext) -> dict[str, list]:
                     group,
                     group_index,
                     CiscoFTDIntrusionRuleGroup,
+                    source_path="objects/intrusionpolicies/rule_groups",
+                    parent_keys=(policy_id,) if policy_id else (),
                     parent_policy_id=policy_id,
                     parent_policy_name=policy_name,
                     description=group.get("description"),
@@ -240,7 +273,14 @@ def extract_inspection(ctx: FMCParsingContext) -> dict[str, list]:
                 explicit_fields=[*values.keys(), *(["rule_id"] if "ruleId" in item else [])],
                 source_attributes={"parent_policy_id": policy_id, "parent_policy_name": policy_name},
             )
-            intrusion_rule_behaviors.append(ctx.record(item, rule_index, CiscoFTDIntrusionRuleBehavior, **values))
+            intrusion_rule_behaviors.append(ctx.record(
+                item,
+                rule_index,
+                CiscoFTDIntrusionRuleBehavior,
+                source_path="objects/intrusionpolicies/rules",
+                parent_keys=(policy_id,) if policy_id else (),
+                **values,
+            ))
         for override_index, item in enumerate(items_of(policy.get("overrides")), 1):
             values = {field: item[key] for field, key in (("state", "state"), ("action", "action")) if key in item}
             if item.get("ruleId") is not None:
@@ -254,7 +294,14 @@ def extract_inspection(ctx: FMCParsingContext) -> dict[str, list]:
                 explicit_fields=list(values),
                 source_attributes={"parent_policy_id": policy_id, "parent_policy_name": policy_name},
             )
-            intrusion_rule_overrides.append(ctx.record(item, override_index, CiscoFTDIntrusionRuleOverride, **values))
+            intrusion_rule_overrides.append(ctx.record(
+                item,
+                override_index,
+                CiscoFTDIntrusionRuleOverride,
+                source_path="objects/intrusionpolicies/overrides",
+                parent_keys=(policy_id,) if policy_id else (),
+                **values,
+            ))
 
     file_rule_fields = {
         "enabled": ("enabled", "isEnabled"),

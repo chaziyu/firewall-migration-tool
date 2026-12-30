@@ -10,6 +10,7 @@ from ....model import (
     CiscoFTDAddressPool, CiscoFTDIPsecProposal, CiscoFTDGroupPolicy, CiscoFTDNativeResource, CiscoFTDRealm, CiscoFTDRAVPNConnectionProfile,
     CiscoFTDRAVPNPolicy, CiscoFTDReference, CiscoFTDS2SVPNEndpoint, CiscoFTDS2SVPNTopology,
 )
+from ..provenance import backup_source_provenance
 from ..mapper import _text
 from ....model.policies.inspection import CiscoFTDArchivedFileMalwareSettings, CiscoFTDArchivedSSLPolicySettings
 
@@ -230,12 +231,26 @@ def _project(config, root, audit):
     parents = defaultdict(list)
     assignments = defaultdict(list)
     ra_policy_children = defaultdict(lambda: {"profiles": {}, "groups": {}, "pools": {}, "realms": {}})
+    positions = Counter()
 
-    def base(node, kind, **attrs):
+    def base(node, kind, *, source_path, parent_keys=(), **attrs):
+        key = (source_path, kind)
+        positions[key] += 1
+        source_attributes = {"native_type": kind, "snapshot_member": "snapshot.xml",
+                             "deployment_verified": False, **attrs}
+        source_attributes.update(backup_source_provenance(
+            config,
+            source_plane="fmc-backup-vms",
+            source_path=source_path,
+            resource_kind=kind,
+            archive_member="snapshot.xml",
+            record_position=positions[key],
+            parent_keys=parent_keys,
+            source_context=context,
+        ))
         return dict(name=_text(node.findtext("name")), source_id=_id(node.get("id")),
                     source_plane="fmc-backup-vms", source_context=context,
-                    source_attributes={"native_type": kind, "snapshot_member": "snapshot.xml",
-                                       "deployment_verified": False, **attrs})
+                    source_attributes=source_attributes)
 
     # Settings exist independently of the VPN assignment hierarchy. Never
     # treat a platform setting or an SSL file as a deployed policy.
@@ -243,7 +258,10 @@ def _project(config, root, audit):
     for node in root.iter("vms-policy"):
         kind = node.findtext("type")
         if kind in _INSPECTION and _id(node.get("id")):
-            fields = base(node, kind, resource_type=kind, assignment_verified=False)
+            groups = inspection_groups.get(id(node), [])
+            fields = base(node, kind, source_path="vms-policy-data/vms-policy",
+                          parent_keys=tuple(str(group["group_id"]) for group in groups if group.get("group_id")),
+                          resource_type=kind, assignment_verified=False)
             values = _settings(node, kind)
             # Native numeric values remain codes unless their meaning is established.
             safe = {key: value for key, value in values.items()
@@ -262,7 +280,8 @@ def _project(config, root, audit):
             audit["unsupported_vpn"] += 1
             continue
         ra = kind == "RA.VPNH.VPN"
-        fields = base(vpn, kind, associated_device_id=_id(vpn.findtext("associated-device-id")))
+        fields = base(vpn, kind, source_path="vms-prov-vpns/vms-vpn",
+                      associated_device_id=_id(vpn.findtext("associated-device-id")))
         subs = vpn.findall("vpn-sub-sopology")  # Spelling in the native archive.
         fields["source_attributes"]["subtopology_ids"] = [_id(s.get("id")) for s in subs]
         fields["raw_extra"] = {"topology_settings": [
@@ -284,7 +303,10 @@ def _project(config, root, audit):
                 if not _id(peer.get("id")):
                     audit["unsupported_peer"] += 1
                     continue
-                details = base(peer, peer.findtext("type"), parent_topology_id=fields["source_id"],
+                details = base(peer, peer.findtext("type"),
+                               source_path="vms-prov-vpns/vms-vpn/vpn-sub-sopology/peer",
+                               parent_keys=tuple(key for key in (fields["source_id"], sid) if key),
+                               parent_topology_id=fields["source_id"],
                                parent_topology_name=fields["name"], subtopology_id=sid,
                                associated_device_id=_id(peer.findtext("associated-device-id")))
                 details["raw_extra"] = {"policies": [
@@ -316,7 +338,7 @@ def _project(config, root, audit):
         if kind == "IdentityRealm" and _id(obj.get("id")):
             # The VPN bindings use the numeric VMS ID, scoped to this revision.
             # Keep directory credentials and local user records out of the model.
-            fields = base(obj, kind)
+            fields = base(obj, kind, source_path="vms-reusable-objects/vms-object")
             fields["raw_extra"] = {
                 "directory_entry_count": len(obj.findall("data/EO/directory_configurations-list")),
                 "local_user_list_present": obj.find("data/EO/local-realm-users-list") is not None,
@@ -325,7 +347,7 @@ def _project(config, root, audit):
             continue
         if kind not in {"ASA_Group_Policy", "Ike2", "PoolObjectIPv4", "TransformSet2"} or data is None or not _id(obj.get("id")):
             continue
-        fields = base(obj, kind)
+        fields = base(obj, kind, source_path="vms-reusable-objects/vms-object")
         fields["raw_extra"] = _settings(data, kind)
         if kind == "PoolObjectIPv4":
             pool = _pool(data)
@@ -394,7 +416,11 @@ def _project(config, root, audit):
             if not _id(node.get("id")) or kind not in _FIELDS:
                 audit["unsupported_policy"] += 1
                 continue
-            fields = base(node, kind, policy_group_id=key[0], subtopology_ids=[_id(t[0]) for t in targets],
+            fields = base(node, kind,
+                          source_path="vms-policy-hierarchy/vms-policy-group/vms-policy-container/vms-policies/vms-policy",
+                          parent_keys=tuple(str(value) for value in
+                                            (key[0], parent.get("source_id")) if value),
+                          policy_group_id=key[0], subtopology_ids=[_id(t[0]) for t in targets],
                           parent_policy_id=parent.get("source_id"), parent_policy_name=parent.get("name"))
             fields["raw_extra"] = _settings(node, kind)
             bindings = _bindings(fields["raw_extra"], objects)

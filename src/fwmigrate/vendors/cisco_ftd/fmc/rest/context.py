@@ -12,6 +12,11 @@ from ...model import (
     CiscoFTDCollectionPart,
     CiscoFTDReference,
 )
+from ...model.evidence.provenance import (
+    CiscoFTDSourceProvenance,
+    source_provenance_attributes,
+)
+from ...model.scope import CiscoFTDSourceScope
 
 _RECOGNIZED_REF_KEYS = {"id", "name", "type", "objectType", "value"}
 
@@ -169,10 +174,22 @@ class FMCParsingContext:
             collection_metadata=collection_metadata,
         )
 
-    def record(self, item: dict, index: int, cls, **values):
+    def record(
+        self,
+        item: dict,
+        index: int,
+        cls,
+        *,
+        source_path: str,
+        parent_keys: tuple[str, ...] = (),
+        **values,
+    ):
         configured_name = item.get("name")
         item_name = str(configured_name) if configured_name is not None else None
         source_name_explicit = "name" in item
+        source_attributes = values.pop("source_attributes", {})
+        if not isinstance(source_attributes, dict):
+            source_attributes = {}
         attributes = {
             "provenance": "FMC REST",
             "domain_id": self.domain_id,
@@ -182,7 +199,42 @@ class FMCParsingContext:
             attributes["internal_record_key"] = (
                 f"id:{item['id']}" if item.get("id") is not None else f"collection-index:{index}"
             )
-        attributes.update(values.pop("source_attributes", {}))
+        attributes.update(source_attributes)
+        device_id = source_attributes.get("device_id", values.get("device_id"))
+        if device_id is None:
+            device_id = values.get("device_id")
+        domain_id = source_attributes.get("domain_id")
+        if domain_id is None:
+            domain_id = self.domain_id
+        ownership_is_explicit = "source_ownership" in source_attributes or "ownership" in source_attributes
+        ownership = source_attributes.get("source_ownership", source_attributes.get("ownership"))
+        if ownership_is_explicit:
+            if ownership not in {"global", "domain", "device", "unknown"}:
+                ownership = "unknown"
+        else:
+            ownership = "device" if device_id else "domain" if domain_id else "unknown"
+        if (ownership == "domain" and not domain_id) or (ownership == "device" and not device_id):
+            ownership = "unknown"
+        scope = CiscoFTDSourceScope(
+            ownership=ownership,
+            domain_id=(str(domain_id) if domain_id is not None and ownership != "global" else None),
+            device_id=(str(device_id) if device_id is not None and ownership != "global" else None),
+            source_context=self.context,
+        )
+        derived_parent_keys = tuple(
+            str(value)
+            for key, value in source_attributes.items()
+            if key.startswith("parent_") and key.endswith("_id") and value is not None
+        )
+        resolved_parent_keys = tuple(dict.fromkeys((*parent_keys, *derived_parent_keys)))
+        attributes.update(source_provenance_attributes(CiscoFTDSourceProvenance(
+            source_plane=self.plane,
+            source_path=source_path,
+            table_or_resource_kind=cls.__name__,
+            record_position=index,
+            parent_keys=resolved_parent_keys,
+            scope=scope,
+        )))
         raw_extra = values.pop("raw_extra", sanitize_source_attributes(item))
         return cls(
             name=item_name,
@@ -195,7 +247,17 @@ class FMCParsingContext:
             **values,
         )
 
-    def ra_record(self, item: dict, index: int, cls, fields: dict[str, tuple[str, tuple[str, ...]]], **extra):
+    def ra_record(
+        self,
+        item: dict,
+        index: int,
+        cls,
+        fields: dict[str, tuple[str, tuple[str, ...]]],
+        *,
+        source_path: str,
+        parent_keys: tuple[str, ...] = (),
+        **extra,
+    ):
         """Promote only keys present in the FMC payload; keep other safe evidence."""
         values, explicit = {}, []
         for target, (kind, keys) in fields.items():
@@ -216,7 +278,19 @@ class FMCParsingContext:
                 )
             )
             explicit.append(target)
-        return self.record(item, index, cls, **values, **extra, explicit_fields=explicit)
+        return self.record(
+            item,
+            index,
+            cls,
+            source_path=source_path,
+            parent_keys=parent_keys,
+            **values,
+            **extra,
+            explicit_fields=explicit,
+        )
 
     def object_records(self, key: str, cls) -> list:
-        return [self.record(item, i, cls) for i, item in enumerate(self.objects.get(key, []), 1)]
+        return [
+            self.record(item, i, cls, source_path=f"objects/{key}")
+            for i, item in enumerate(self.objects.get(key, []), 1)
+        ]

@@ -1,6 +1,28 @@
 from __future__ import annotations
 
 
+def without_internal_source_provenance(value):
+    """Keep internal locator metadata out of the legacy report projection."""
+
+    if isinstance(value, dict):
+        attributes = value.get("source_attributes")
+        if isinstance(attributes, dict) and "source_provenance" in attributes:
+            value["source_attributes"] = {
+                key: item for key, item in attributes.items() if key != "source_provenance"
+            }
+        for item in value.values():
+            without_internal_source_provenance(item)
+        return value
+    if isinstance(value, list):
+        for item in value:
+            without_internal_source_provenance(item)
+        return value
+    if isinstance(value, tuple):
+        for item in value:
+            without_internal_source_provenance(item)
+    return value
+
+
 def _lina_dns_groups(config):
     """Retain DNS group identity and configured ordering, not DHCP DNS."""
     from ipaddress import ip_address

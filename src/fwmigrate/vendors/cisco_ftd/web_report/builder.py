@@ -24,7 +24,7 @@ from .objects import address_rows as _section_address_rows
 from .objects import group_rows as _section_group_rows
 from .policies import _nat_svc as _section__nat_svc
 from .policies import build_acp_policy_rows as _section_build_acp_policy_rows
-from .shared import _public_source_metadata, reference_names
+from .shared import _public_source_metadata, reference_names, without_internal_source_provenance
 from .shared import generated_name as _section_generated_name
 from .shared import ref as _section_ref
 from .shared import references_for as _section_references_for
@@ -35,7 +35,7 @@ from .shared import source_name as _section_source_name
 from .shared import value as _section_value
 
 
-def build_ftd_preview(
+def _build_ftd_preview(
     result: FTDSourceResult,
     *,
     defer_details: bool = False,
@@ -532,3 +532,16 @@ def build_ftd_preview(
         "validation": [issue.__dict__ for issue in result.validation.issues],
         "sections": sections,
     }
+
+
+def build_ftd_preview(
+    result: FTDSourceResult,
+    *,
+    defer_details: bool = False,
+    detail_section: str | None = None,
+) -> dict[str, Any]:
+    """Build the public preview without exposing internal source locators."""
+
+    return without_internal_source_provenance(
+        _build_ftd_preview(result, defer_details=defer_details, detail_section=detail_section)
+    )
