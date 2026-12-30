@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field as dataclass_field
 
 from .model.config import FortiGateConfig
-from .relationships.references.models import owned_vdom
+from .relationships.references.scope import owned_vdom
 from .relationships.topology.interfaces import (
     InterfaceTopology,
     build_interface_topology,

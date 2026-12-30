@@ -6,7 +6,10 @@ This document tracks ownership boundaries and temporary module aliases during th
 
 | Responsibility | Canonical module | Current role |
 |---|---|---|
-| Reference contracts, compatibility index and scope helpers | `relationships/references/models.py` | Existing contracts retained during R2; scope and typed resolver extraction are R3. |
+| Reference contracts, candidate index and compatibility projections | `relationships/references/models.py` | Owns `ReferenceKey`, typed result/status contracts and the candidate store; legacy views remain for identified consumers. |
+| Ownership and reference visibility | `relationships/references/scope.py` | Canonical `reference_scope_for()` and `owned_vdom()` implementations. |
+| Typed resolution | `relationships/references/resolver.py` | Resolves by exact scope, allowed kinds and optional parent identity. |
+| FortiOS predefined references | `relationships/references/predefined.py` | Recognizes current built-in selectors and service catalogue entries. |
 | Candidate registration and domain-specific resolvers | `relationships/references/index.py` | Existing mixed implementation retained until R4. |
 | Broken-reference occurrence rules and findings | `relationships/references/broken.py` | Existing implementation retained until R5/R7. |
 | Interface and VPN topology | `relationships/topology/interfaces.py` | Moved mechanically in R2. |
@@ -27,9 +30,12 @@ The following old paths are thin imports of the canonical implementation. They c
 
 `derived.py` continues to expose the imported `FSSOGroupEvidence` class name for source compatibility; the builder is now owned by `relationships/identity.py`.
 
+`relationships/references/models.py` continues to re-export `reference_scope_for()` and `owned_vdom()` for older imports. Internal callers use `relationships/references/scope.py`. `ReferenceIndex.objects`, `scoped_objects`, `duplicate_keys`, `scoped_duplicates` and `duplicates` remain compatibility projections for the current index, broken-reference and validation consumers; canonical resolution reads the key-to-candidate maps. Their stable snapshot fields remain unchanged.
+
 ## Phase record
 
 - **R1 — PASS:** inventory, native baseline, semantic/output snapshot and 1x/2x/4x/8x benchmark are recorded in `docs/baselines/fortigate_relationships_r1.md` and the adjacent R1 JSON artifacts.
 - **R2 — PASS:** interface, managed-switch and SD-WAN member-to-zone implementations each have one canonical owner; old module paths are thin compatibility imports. FSSO evidence moved to `relationships/identity.py`, while the `DerivedViews` shape and imported `derived.FSSOGroupEvidence` name remain intact. The pinned R1 snapshot passed across relationship evidence and Web/Excel/conversion fingerprints. The complete FortiGate suite passed (556 tests, 21 subtests); Ruff, compileall, documentation audit and backend structure audit passed, with no parse errors or FortiGate relationship cycle witnesses.
 
   The R1 benchmark harness was run twice with its default 1x/2x/4x/8x and group depth/fan-out workloads (2 warmups and 7 measured runs per case). Median warm-stage ratios against R1 were 0.915 and 0.945 across the two runs. Isolated regressions over 5% moved between different stages and remained under 0.2 ms absolute; no repeatable slowdown appeared. These short stage timings are noisy and are recorded as a sanity check, not an algorithmic performance claim.
+- **R3 — PASS:** `ReferenceKey` separates visibility scope from optional `FGSourceIdentity` parent identity. Typed `ResolutionStatus` and `ReferenceResolution` preserve resolved, missing, ambiguous and scope-unverified outcomes. Candidate occurrences remain distinct when identities collide; unavailable identities remain explicit as `None`. The resolver preserves exact VDOM/global visibility, family-specific kinds, built-in precedence and legacy `get()`, `lookup()` and `resolve_any*()` return contracts. SD-WAN members and managed-switch ports now carry parent identities built from their native source paths/keys. Parentless legacy queries retain prior ambiguity behavior. Both pinned extraction and relationship snapshots match. The full FortiGate suite passed (562 tests, 21 subtests); Ruff, compileall and documentation audit passed, and the backend audit found no parse errors or reference-layer cycles.

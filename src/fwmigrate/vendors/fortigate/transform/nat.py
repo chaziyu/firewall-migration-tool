@@ -7,7 +7,7 @@ from ipaddress import ip_address, ip_interface
 from ..model.network.interface import FGInterface
 from ..model.nat.ip_pool import FGIPPool
 from ..model.config import FortiGateConfig
-from ..relationships.references.models import owned_vdom
+from ..relationships.references.scope import owned_vdom
 from ..model.network.zone import FGZone
 
 from ..relationships.topology.sdwan import resolve_sdwan_member_zone

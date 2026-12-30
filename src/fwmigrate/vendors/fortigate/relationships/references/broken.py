@@ -12,8 +12,6 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
 )
 from ...model.config import FortiGateConfig
 from ...model.common.scope import FGSourceScope, source_scope
-from .models import owned_vdom, reference_scope_for
-
 from .index import (
     build_reference_index,
     resolve_sdwan_service_sla,
@@ -23,6 +21,7 @@ from .models import (
     ReferenceIndex,
     ReferenceKind,
 )
+from .scope import owned_vdom, reference_scope_for
 
 
 

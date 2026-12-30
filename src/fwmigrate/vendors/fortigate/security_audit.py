@@ -22,7 +22,7 @@ from .derived import DerivedViews
 from .exposure_context import ExposureContext, all_addresses, enabled, ip_token, port_bounds
 from .extraction.source_metadata import FortiGateSourceMetadata
 from .model.config import FortiGateConfig
-from .relationships.references.models import owned_vdom
+from .relationships.references.scope import owned_vdom
 from .relationships.references import ReferenceIndex, collect_broken_references
 from .fortios.predefined_services import is_predefined_service_reference
 from .vpn_inspector import build_fortigate_vpn_inspector

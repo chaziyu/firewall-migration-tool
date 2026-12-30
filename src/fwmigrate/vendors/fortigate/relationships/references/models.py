@@ -6,11 +6,9 @@ from dataclasses import dataclass, field as dataclass_field
 from enum import Enum
 from typing import Any, Iterable
 
-from ...fortios.predefined_services import is_predefined_service_reference
-
-
-
 from ...model.common.scope import FGSourceScope, source_scope
+from ...model.common.source_identity import FGSourceIdentity
+from .scope import owned_vdom as owned_vdom, reference_scope_for as reference_scope_for
 
 class ReferenceKind(str, Enum):
     INTERFACE = "interface"
@@ -93,6 +91,13 @@ class ReferenceKind(str, Enum):
     SDWAN_ZONE = "sdwan_zone"
     SDWAN_HEALTH_CHECK_SLA = "sdwan_health_check_sla"
 
+
+class ResolutionStatus(str, Enum):
+    RESOLVED = "Resolved"
+    MISSING = "Missing"
+    AMBIGUOUS = "Ambiguous"
+    SCOPE_UNVERIFIED = "Scope unverified"
+
 @dataclass(frozen=True, slots=True)
 class ResolvedReference:
     kind: ReferenceKind
@@ -127,27 +132,48 @@ class ScopedReferenceKey:
     name: str
 
 
-def reference_scope_for(obj, *, interface: bool = False) -> FGSourceScope:
-    """Return visibility scope, keeping interface ownership separate from CLI location."""
-    lexical = getattr(obj, "source_scope", None)
-    if lexical is None:
-        lexical = source_scope(getattr(obj, "cli_scope", "vdom"),
-                               getattr(obj, "cli_vdom", getattr(obj, "vdom", None))
-                               if getattr(obj, "cli_scope", "vdom") != "global" else None)
-    if interface:
-        if lexical.kind == "unknown":
-            return lexical
-        owner = getattr(obj, "vdom", None)
-        if lexical.kind == "global" and "vdom" not in getattr(obj, "explicit_fields", set()):
-            return FGSourceScope(kind="unknown")
-        return source_scope("vdom", owner) if owner else FGSourceScope(kind="unknown")
-    return lexical
+
+@dataclass(frozen=True, slots=True)
+class ReferenceKey:
+    """One visible name; optional parent identity scopes native child keys."""
+
+    scope: FGSourceScope
+    kind: ReferenceKind
+    name: str
+    parent: FGSourceIdentity | None = None
 
 
-def owned_vdom(obj) -> str | None:
-    """Return an established VDOM owner, including explicit interface ownership."""
-    from ...model.network.interface import FGInterface
-    return reference_scope_for(obj, interface=isinstance(obj, FGInterface)).vdom
+@dataclass(frozen=True, slots=True)
+class ReferenceCandidate:
+    """One registered occurrence, retaining identity-unavailable candidates."""
+
+    target: Any
+    identity: FGSourceIdentity | None = None
+
+
+def _source_identity(target: Any) -> FGSourceIdentity | None:
+    candidate_identity = getattr(target, "source_identity", None)
+    return candidate_identity if isinstance(candidate_identity, FGSourceIdentity) else None
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceResolution:
+    """Typed result for a scope-aware lookup.
+
+    Each tuple position represents a candidate occurrence. ``None`` records an
+    unavailable source identity without dropping or merging that occurrence.
+    """
+
+    status: ResolutionStatus
+    kind: ReferenceKind | None = None
+    target: Any | None = None
+    target_identity: FGSourceIdentity | None = None
+    predefined: bool = False
+    candidates: tuple[FGSourceIdentity | None, ...] = ()
+
+    @property
+    def candidate_count(self) -> int:
+        return len(self.candidates)
 
 
 @dataclass(slots=True)
@@ -158,20 +184,35 @@ class ReferenceIndex:
     Relationships are resolved without modifying source models.
     """
 
-    objects: dict[
-        ReferenceKind,
-        dict[tuple[str, str], Any],
-    ] = dataclass_field(default_factory=dict)
-
-    duplicates: list[DuplicateObject] = dataclass_field(
-        default_factory=list
-    )
-    duplicate_keys: set[tuple[ReferenceKind, str, str]] = dataclass_field(
-        default_factory=set
-    )
-
+    # These legacy projections remain dataclass fields so existing serialized
+    # DerivedViews fingerprints and compatibility consumers keep their shape.
+    objects: dict[ReferenceKind, dict[tuple[str, str], Any]] = dataclass_field(default_factory=dict)
+    duplicates: list[DuplicateObject] = dataclass_field(default_factory=list)
+    duplicate_keys: set[tuple[ReferenceKind, str, str]] = dataclass_field(default_factory=set)
     scoped_objects: dict[ScopedReferenceKey, Any] = dataclass_field(default_factory=dict)
     scoped_duplicates: set[ScopedReferenceKey] = dataclass_field(default_factory=set)
+    _candidates_by_key: dict[ReferenceKey, list[ReferenceCandidate]] = dataclass_field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
+    _candidates_by_name: dict[tuple[FGSourceScope, ReferenceKind, str], list[ReferenceCandidate]] = dataclass_field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
+
+    def __post_init__(self) -> None:
+        # These maps are the canonical resolution store. Their dataclass
+        # metadata keeps them out of stable snapshot projections.
+        for key, target in self.scoped_objects.items():
+            candidate = ReferenceCandidate(target, _source_identity(target))
+            self._candidates_by_key.setdefault(ReferenceKey(key.scope, key.kind, key.name), []).append(candidate)
+            self._candidates_by_name.setdefault((key.scope, key.kind, key.name), []).append(candidate)
 
     def add(
         self,
@@ -181,76 +222,127 @@ class ReferenceIndex:
         name: str,
         target: Any,
         scope: FGSourceScope | None = None,
+        parent: FGSourceIdentity | None = None,
+        target_identity: FGSourceIdentity | None = None,
     ) -> None:
         scope = scope or source_scope("vdom", vdom)
         if scope.kind == "unknown" or not name:
             return
+        identity = target_identity if target_identity is not None else _source_identity(target)
+        key = ReferenceKey(scope, kind, name, parent)
+        candidate = ReferenceCandidate(target, identity)
+        self._candidates_by_key.setdefault(key, []).append(candidate)
+        name_key = (scope, kind, name)
+        name_candidates = self._candidates_by_name.setdefault(name_key, [])
+        is_duplicate = bool(name_candidates)
+        name_candidates.append(candidate)
+
         scoped_key = ScopedReferenceKey(scope, kind, name)
-        if scoped_key in self.scoped_objects:
-            self.scoped_duplicates.add(scoped_key)
+        self.scoped_objects.setdefault(scoped_key, target)
+        if is_duplicate:
             label = scope.vdom if scope.kind == "vdom" else "global"
             self.duplicates.append(DuplicateObject(kind=kind, vdom=label, name=name))
+            self.scoped_duplicates.add(scoped_key)
             if scope.kind == "vdom":
                 self.duplicate_keys.add((kind, scope.vdom, name))
-            return
-        self.scoped_objects[scoped_key] = target
-        if scope.kind != "vdom":
-            return
-        vdom = scope.vdom
-        bucket = self.objects.setdefault(
-            kind,
-            {},
+
+        if scope.kind == "vdom":
+            self.objects.setdefault(kind, {}).setdefault((scope.vdom, name), target)
+
+    def _candidates_for(
+        self,
+        kind: ReferenceKind,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> tuple[ReferenceCandidate, ...]:
+        if parent is not None:
+            return tuple(self._candidates_by_key.get(ReferenceKey(scope, kind, name, parent), ()))
+        return tuple(self._candidates_by_name.get((scope, kind, name), ()))
+
+    def lookup(
+        self,
+        kind: ReferenceKind,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> tuple[str, Any | None]:
+        """Return the legacy string status and target for an exact scope."""
+        if scope.kind == "unknown":
+            return ResolutionStatus.SCOPE_UNVERIFIED.value, None
+        candidates = tuple(
+            candidate for candidate in self._candidates_for(kind, scope=scope, name=name, parent=parent)
+            if candidate.target is not None
+        )
+        if len(candidates) > 1:
+            return ResolutionStatus.AMBIGUOUS.value, None
+        if candidates:
+            return ResolutionStatus.RESOLVED.value, candidates[0].target
+        return ResolutionStatus.MISSING.value, None
+
+    def resolve(
+        self,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        kinds: Iterable[ReferenceKind],
+        parent: FGSourceIdentity | None = None,
+    ) -> ReferenceResolution:
+        """Return the canonical typed result for one or more allowed kinds."""
+        from .resolver import resolve_reference
+
+        return resolve_reference(
+            self,
+            scope=scope,
+            name=name,
+            kinds=tuple(kinds),
+            parent=parent,
+            resolution_type=ReferenceResolution,
+            status_type=ResolutionStatus,
         )
 
-        key = (
-            vdom,
+    def get(
+        self,
+        kind: ReferenceKind,
+        *,
+        vdom: str | None,
+        name: str,
+        parent: FGSourceIdentity | None = None,
+    ) -> Any | None:
+        return self.lookup(kind, scope=source_scope("vdom", vdom), name=name, parent=parent)[1]
+
+    def resolve_any(
+        self,
+        *,
+        vdom: str | None,
+        name: str,
+        kinds: Iterable[ReferenceKind],
+        parent: FGSourceIdentity | None = None,
+    ) -> ResolvedReference | None:
+        return self.resolve_any_in_scope(
+            scope=source_scope("vdom", vdom), name=name, kinds=kinds, parent=parent,
+        )
+
+    def resolve_any_in_scope(
+        self,
+        *,
+        scope: FGSourceScope,
+        name: str,
+        kinds: Iterable[ReferenceKind],
+        parent: FGSourceIdentity | None = None,
+    ) -> ResolvedReference | None:
+        resolution = self.resolve(scope=scope, name=name, kinds=kinds, parent=parent)
+        if resolution.status is not ResolutionStatus.RESOLVED or resolution.kind is None:
+            return None
+        return ResolvedReference(
+            resolution.kind,
+            scope.vdom,
             name,
+            resolution.target,
+            resolution.predefined,
         )
-
-        if key in bucket:
-            duplicate_key = (kind, vdom, name)
-            self.duplicates.append(DuplicateObject(kind=kind, vdom=vdom, name=name))
-            self.duplicate_keys.add(duplicate_key)
-            return
-
-        bucket[key] = target
-
-    def lookup(self, kind: ReferenceKind, *, scope: FGSourceScope, name: str):
-        """Return a status and target for an exact visibility scope."""
-        if scope.kind == "unknown":
-            return "Scope unverified", None
-        key = ScopedReferenceKey(scope, kind, name)
-        if key in self.scoped_duplicates:
-            return "Ambiguous", None
-        target = self.scoped_objects.get(key)
-        return ("Resolved", target) if target is not None else ("Missing", None)
-
-    def get(self, kind: ReferenceKind, *, vdom: str | None, name: str) -> Any | None:
-        return self.lookup(kind, scope=source_scope("vdom", vdom), name=name)[1]
-
-    def resolve_any(self, *, vdom: str | None, name: str,
-                    kinds: Iterable[ReferenceKind]) -> ResolvedReference | None:
-        return self.resolve_any_in_scope(scope=source_scope("vdom", vdom), name=name, kinds=kinds)
-
-    def resolve_any_in_scope(self, *, scope: FGSourceScope, name: str,
-                             kinds: Iterable[ReferenceKind]) -> ResolvedReference | None:
-        if scope.kind == "unknown":
-            return None
-        kinds = tuple(kinds)
-        matches = []
-        for kind in kinds:
-            status, target = self.lookup(kind, scope=scope, name=name)
-            if status == "Ambiguous":
-                return None
-            if status == "Resolved":
-                matches.append(ResolvedReference(kind, scope.vdom, name, target))
-        if len(matches) == 1:
-            return matches[0]
-        if matches:
-            return None
-        # Built-ins are VDOM policy selectors, never global object visibility.
-        implicit = _implicit_reference(name, kinds) if scope.kind == "vdom" else None
-        return ResolvedReference(implicit, scope.vdom, name, None, True) if implicit else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,81 +358,3 @@ class AdministratorRemoteGroupResolution:
     resolved_vdom: str | None = None
     matches: tuple[RemoteGroupMatch, ...] = ()
     ldap_matches: tuple[RemoteGroupMatch, ...] = ()
-
-
-_BUILTIN_PROFILE_KINDS = frozenset({
-    ReferenceKind.AV_PROFILE,
-    ReferenceKind.IPS_SENSOR,
-    ReferenceKind.WEBFILTER_PROFILE,
-    ReferenceKind.DNSFILTER_PROFILE,
-    ReferenceKind.APPLICATION_LIST,
-    ReferenceKind.SSL_SSH_PROFILE,
-    ReferenceKind.FILE_FILTER_PROFILE,
-    ReferenceKind.EMAILFILTER_PROFILE,
-    ReferenceKind.VOIP_PROFILE,
-    ReferenceKind.WAF_PROFILE,
-})
-_BUILTIN_PROFILE_NAMES = frozenset({
-    "default", "all", "certificate-inspection", "no-inspection",
-    "deep-inspection", "custom-deep-inspection", "wifi-default",
-    "flow-monitor-default", "monitor-all", "sniffer-profile",
-    "g-default", "g-wifi-default", "read-only", "block-high-risk",
-    "g-block-high-risk", "scan", "av-monitor", "high-security",
-    "web-filter-flow",
-})
-_BUILTIN_MONITORS = frozenset({"ping", "tcp", "udp", "http", "https"})
-
-
-def _implicit_reference(
-    name: str,
-    kinds: tuple[ReferenceKind, ...],
-) -> ReferenceKind | None:
-    if ReferenceKind.ADMIN_PROFILE in kinds and name in {"super_admin", "super_admin_readonly"}:
-        return ReferenceKind.ADMIN_PROFILE
-
-    if ReferenceKind.LDB_MONITOR in kinds and name.lower() in _BUILTIN_MONITORS:
-        return ReferenceKind.LDB_MONITOR
-
-    for kind in kinds:
-        if kind in _BUILTIN_PROFILE_KINDS and name in _BUILTIN_PROFILE_NAMES:
-            return kind
-
-    if (
-        ReferenceKind.SERVICE in kinds
-        or ReferenceKind.SERVICE_GROUP in kinds
-    ):
-        if is_predefined_service_reference(
-            name
-        ):
-            return ReferenceKind.SERVICE
-
-    if ReferenceKind.SCHEDULE in kinds or ReferenceKind.SCHEDULE_GROUP in kinds:
-        if name.lower() == "always":
-            return ReferenceKind.SCHEDULE
-
-    if ReferenceKind.ADDRESS6 in kinds:
-        if name.lower() in {"all", "all6"}:
-            return ReferenceKind.ADDRESS6
-
-    if ReferenceKind.MULTICAST_ADDRESS in kinds and name.lower() in {"any", "all"}:
-        return ReferenceKind.MULTICAST_ADDRESS
-
-    if (
-        ReferenceKind.ADDRESS in kinds
-        or ReferenceKind.ADDRESS_GROUP in kinds
-    ):
-        if name.lower() in {
-            "all",
-            "all6",
-        }:
-            return ReferenceKind.ADDRESS
-
-    if (
-        ReferenceKind.INTERFACE in kinds
-        or ReferenceKind.ZONE in kinds
-        or ReferenceKind.SDWAN_ZONE in kinds
-    ):
-        if name.lower() == "any":
-            return ReferenceKind.INTERFACE
-
-    return None

@@ -8,7 +8,7 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
     ipv4_vips,
 )
 from .policies import effective_policy_action
-from ..relationships.references.models import owned_vdom
+from ..relationships.references.scope import owned_vdom
 
 
 @dataclass(frozen=True, slots=True)

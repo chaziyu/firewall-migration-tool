@@ -18,7 +18,7 @@ from fwmigrate.analysis.traffic.policy_shared import (
     service_tokens_match,
 )
 from .model.config import FortiGateConfig
-from .relationships.references.models import owned_vdom
+from .relationships.references.scope import owned_vdom
 
 
 def _fg_vdom_matches(item_vdom: str | None, target_vdom: str | None) -> bool:

@@ -27,7 +27,11 @@ def _value(value: Any) -> Any:
     if isinstance(value, enum.Enum):
         return _value(value.value)
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {field.name: _value(getattr(value, field.name)) for field in dataclasses.fields(value)}
+        return {
+            field.name: _value(getattr(value, field.name))
+            for field in dataclasses.fields(value)
+            if field.metadata.get("snapshot", True)
+        }
     if hasattr(value, "model_dump"):
         return _value(value.model_dump(mode="python"))
     if type(value).__name__ == "ASAReferenceIndex":

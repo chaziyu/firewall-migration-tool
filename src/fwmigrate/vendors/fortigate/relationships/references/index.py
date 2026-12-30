@@ -14,14 +14,15 @@ from fwmigrate.vendors.fortigate.transform.address_families import (
 )
 from ...model.config import FortiGateConfig
 from ...model.common.scope import source_scope
+from ...model.common.source_identity import FGSourceIdentity
 
 from .models import (
     AdministratorRemoteGroupResolution,
     ReferenceIndex,
     ReferenceKind,
     RemoteGroupMatch,
-    reference_scope_for,
 )
+from .scope import reference_scope_for
 
 
 def resolve_ipam_pool(ipam, name):
@@ -301,42 +302,121 @@ def build_reference_index(
     )
     _add_named(index, ReferenceKind.IPSEC_POLICY_PHASE1, config.vpn.ipsec_policy_phase1)
 
-    for sdwan in (*config.network.sdwan_settings, *config.network.virtual_wan_links):
-        for member in sdwan.members:
-            if member.seq_num is not None:
-                index.add(ReferenceKind.SDWAN_MEMBER, vdom=sdwan.vdom, name=str(member.seq_num), target=member)
-        for health in sdwan.health_checks:
-            index.add(ReferenceKind.SDWAN_HEALTH_CHECK, vdom=sdwan.vdom, name=health.name, target=health)
-        for zone in sdwan.zones:
-            index.add(
-                ReferenceKind.SDWAN_ZONE,
-                vdom=sdwan.vdom,
-                name=zone.name,
-                target=zone,
+    for source_path, settings_rows in (
+        ("system sdwan", config.network.sdwan_settings),
+        ("system virtual-wan-link", config.network.virtual_wan_links),
+    ):
+        for sdwan in settings_rows:
+            sdwan_scope = source_scope("vdom", sdwan.vdom)
+            settings_identity = FGSourceIdentity(
+                sdwan_scope,
+                source_path,
+                getattr(sdwan, "source_key", None),
+                tuple(getattr(sdwan, "source_parents", ()) or ()),
             )
-    for vwl in config.network.virtual_wan_links:
-        if vwl.status == "enable":
-            index.add(
-                ReferenceKind.SDWAN_ZONE,
-                vdom=vwl.vdom,
-                name="virtual-wan-link",
-                target=vwl,
-            )
+            for member in sdwan.members:
+                if member.seq_num is not None:
+                    index.add(
+                        ReferenceKind.SDWAN_MEMBER,
+                        vdom=sdwan.vdom,
+                        name=str(member.seq_num),
+                        target=member,
+                        scope=sdwan_scope,
+                        parent=settings_identity,
+                        target_identity=FGSourceIdentity(
+                            sdwan_scope,
+                            f"{source_path} members",
+                            str(member.seq_num),
+                            settings_identity.parent_objects,
+                        ),
+                    )
+            for health in sdwan.health_checks:
+                index.add(
+                    ReferenceKind.SDWAN_HEALTH_CHECK,
+                    vdom=sdwan.vdom,
+                    name=health.name,
+                    target=health,
+                    scope=sdwan_scope,
+                    parent=settings_identity,
+                    target_identity=FGSourceIdentity(
+                        sdwan_scope,
+                        f"{source_path} health-check",
+                        health.name,
+                        settings_identity.parent_objects,
+                    ),
+                )
+            for zone in sdwan.zones:
+                index.add(
+                    ReferenceKind.SDWAN_ZONE,
+                    vdom=sdwan.vdom,
+                    name=zone.name,
+                    target=zone,
+                    scope=sdwan_scope,
+                    parent=settings_identity,
+                    target_identity=FGSourceIdentity(
+                        sdwan_scope,
+                        f"{source_path} zone",
+                        zone.name,
+                        settings_identity.parent_objects,
+                    ),
+                )
+            if source_path == "system virtual-wan-link" and sdwan.status == "enable":
+                index.add(
+                    ReferenceKind.SDWAN_ZONE,
+                    vdom=sdwan.vdom,
+                    name="virtual-wan-link",
+                    target=sdwan,
+                    scope=sdwan_scope,
+                    parent=settings_identity,
+                    target_identity=settings_identity,
+                )
 
     for switch in config.switching.managed_switches:
         vdom = switch.owner_vdom or switch.vdom
         if vdom is None:
             continue
-        index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=switch.switch_id, target=switch)
+        switch_scope = source_scope("vdom", vdom)
+        switch_identity = FGSourceIdentity(
+            switch_scope,
+            "switch-controller managed-switch",
+            switch.source_key or switch.switch_id,
+            tuple(switch.source_parents or ()),
+        )
+        index.add(
+            ReferenceKind.MANAGED_SWITCH,
+            vdom=vdom,
+            name=switch.switch_id,
+            target=switch,
+            scope=switch_scope,
+            target_identity=switch_identity,
+        )
         for alias in (switch.name, switch.sn):
             if alias and alias != switch.switch_id:
-                index.add(ReferenceKind.MANAGED_SWITCH, vdom=vdom, name=alias, target=switch)
+                index.add(
+                    ReferenceKind.MANAGED_SWITCH,
+                    vdom=vdom,
+                    name=alias,
+                    target=switch,
+                    scope=switch_scope,
+                    target_identity=switch_identity,
+                )
         for port in switch.ports:
+            port_parents = tuple(port.source_parents or ())
+            if not port_parents and switch_identity.object_name:
+                port_parents = (*switch_identity.parent_objects, switch_identity.object_name)
             index.add(
                 ReferenceKind.MANAGED_SWITCH_PORT,
                 vdom=vdom,
                 name=f"{switch.switch_id}\x1f{port.port_name}",
                 target=port,
+                scope=switch_scope,
+                parent=switch_identity,
+                target_identity=FGSourceIdentity(
+                    switch_scope,
+                    "switch-controller managed-switch ports",
+                    port.source_key or port.port_name,
+                    port_parents,
+                ),
             )
 
     return index

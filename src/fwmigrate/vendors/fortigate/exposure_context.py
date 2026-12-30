@@ -5,7 +5,7 @@ from ipaddress import ip_address, ip_network
 
 from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vip_groups
 from fwmigrate.analysis.security.exposure import bare_ip
-from .relationships.references.models import owned_vdom
+from .relationships.references.scope import owned_vdom
 
 MGMT_PROTOCOLS = ("HTTP", "HTTPS", "SSH")
 
