@@ -144,6 +144,15 @@ def _installed_packages():
     return sorted(packages.values())
 
 
+def _platform_fingerprint():
+    libc_name, libc_version = platform.libc_ver()
+    return {
+        "system": platform.system(),
+        "machine": platform.machine(),
+        "libc": {"name": libc_name, "version": libc_version},
+    }
+
+
 def _capture(reporter, analysis, plane):
     from fwmigrate.application.source.preview import DEFERRED_PREVIEW_SECTIONS_BY_VENDOR
     from fwmigrate.vendors.cisco_ftd.where_used import FTDSearchIndex
@@ -243,9 +252,10 @@ def capture(plane, repeat):
     return {
         "plane": plane, "revision": os.environ.get("BASELINE_REVISION") or subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True).strip(),
-        "environment": {"python": sys.version, "platform": platform.platform(),
+        "environment": {"python": sys.version, "platform": _platform_fingerprint(),
                         "native": _value(native_status()), "pythonhashseed": os.environ.get("PYTHONHASHSEED"),
                         "packages": _installed_packages()},
+        "host_diagnostics": {"platform": platform.platform(), "kernel": platform.release()},
         "archive_bytes": archive_bytes, "semantic": first, "repeat_stable": stable,
         "runs": runs, "warm_analysis_median_ms": statistics.median(r["analysis_ms"] for r in runs[1:]),
     }
