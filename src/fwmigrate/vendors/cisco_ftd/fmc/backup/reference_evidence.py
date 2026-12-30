@@ -3,8 +3,9 @@ from collections import Counter, defaultdict
 
 
 def account_manager_domain_links(config, references):
-    domains = config.source_metadata.get("archived_device_evidence", {}).get("domain_records", ())
-    counts = Counter(row["source_id"] for row in domains if row.get("source_id"))
+    archived = config.archived_device_evidence
+    domains = archived.domain_records if archived else ()
+    counts = Counter(row.source_id for row in domains if row.source_id)
     by_id = defaultdict(list)
     for row in references:
         if row.get("table") != "domain_control_info":
@@ -16,8 +17,10 @@ def account_manager_domain_links(config, references):
                                    "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
                                    "status": "AMBIGUOUS" if counts[uid] > 1 else "UUID_ID_CANDIDATE"})
     for domain in domains:
-        if matches := by_id.get(domain.get("source_id")):
-            domain["manager_domain_candidates"] = matches
+        if matches := by_id.get(domain.source_id):
+            domain.manager_domain_candidates = matches
+    if archived:
+        config.set_archived_device_evidence(archived)
 
 
 def account_revision_links(config, evidence, native_paths=None):
@@ -42,9 +45,12 @@ def account_revision_links(config, evidence, native_paths=None):
     for record in hierarchy:
         if uid := record.get("domain_uuid"):
             by_domain[uid].append(record)
-    for domain in config.source_metadata.get("archived_device_evidence", {}).get("domain_records", ()):
-        if matches := by_domain.get(domain.get("source_id")):
-            domain["hierarchy_id_candidates"] = matches
+    archived = config.archived_device_evidence
+    if archived:
+        for domain in archived.domain_records:
+            if matches := by_domain.get(domain.source_id):
+                domain.hierarchy_id_candidates = matches
+        config.set_archived_device_evidence(archived)
 
     def annotate(owner_id, ref, alternate_owner=None):
         if not ref.source_id:

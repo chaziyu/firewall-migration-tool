@@ -8,6 +8,8 @@ import pytest
 from pydantic import ValidationError
 
 from fwmigrate.vendors.cisco_ftd.model import (
+    CiscoFTDArchivedDeviceEvidence,
+    CiscoFTDDeviceIdentityEvidence,
     CiscoFTDConfig,
     CiscoFTDNetworkAddress,
     CiscoFTDSourceIdentity,
@@ -364,6 +366,76 @@ def test_identity_constructor_uses_named_fields_and_rejects_empty_locator() -> N
             native_id="42",
             object_name=None,
         )
+
+
+def test_device_evidence_uses_typed_views_and_keeps_legacy_metadata_shape() -> None:
+    archived = {
+        "device_uuid_candidate": "device-1",
+        "identity_status": "CANDIDATE",
+        "policy_device_uuids": ["device-1"],
+        "interface_device_uuids": ["device-1"],
+        "ha_records": [{"source_id": "ha-1", "primary_uuid": "device-1", "state": "ARCHIVED_UNVERIFIED"}],
+        "domain_records": [{"source_id": "domain-1", "unknown_safe_extension": {"x": 1}}],
+        "device_records": [{"device_uuid": "device-1", "policy_source_id": "policy-1"}],
+        "interface_records": [{"source_id": "interface-1", "device_uuid": "device-1"}],
+        "issues": {"incomplete_ha_record": 1},
+        "future_extension": {"preserved": True},
+    }
+    identity = {
+        "source": "SENSOR_UUID_CANDIDATE",
+        "status": "CANDIDATE",
+        "serial_number": None,
+        "ha_configured": True,
+        "ownership_crosswalk": [{
+            "device_uuid": "device-1", "status": "POLICY_ONLY", "policy_ids": ["policy-1"],
+            "revision_applicability_verified": False,
+        }],
+    }
+    config = CiscoFTDConfig(source_metadata={
+        "archived_device_evidence": archived,
+        "device_identity_evidence": identity,
+        "unrelated": {"keep": True},
+    })
+
+    assert isinstance(config.archived_device_evidence, CiscoFTDArchivedDeviceEvidence)
+    assert config.archived_device_evidence.device_uuid_candidate == "device-1"
+    assert config.archived_device_evidence.ha_records[0].primary_uuid == "device-1"
+    assert config.archived_device_evidence.domain_records[0].model_extra == {
+        "unknown_safe_extension": {"x": 1},
+    }
+    assert isinstance(config.device_identity_evidence, CiscoFTDDeviceIdentityEvidence)
+    assert config.device_identity_evidence.ownership_crosswalk[0].policy_ids == ["policy-1"]
+    assert config.model_dump(mode="python")["source_metadata"] == {
+        "archived_device_evidence": archived,
+        "device_identity_evidence": identity,
+        "unrelated": {"keep": True},
+    }
+
+    round_trip = CiscoFTDConfig.model_validate(config.model_dump(mode="python"))
+    assert round_trip.archived_device_evidence == config.archived_device_evidence
+    assert round_trip.device_identity_evidence == config.device_identity_evidence
+
+
+def test_device_evidence_setters_validate_before_legacy_projection() -> None:
+    config = CiscoFTDConfig(source_metadata={"unrelated": "preserved"})
+
+    config.set_archived_device_evidence({
+        "device_uuid_candidate": "device-2",
+        "identity_status": "CANDIDATE",
+        "future_key": "kept",
+    })
+    config.set_device_identity_evidence({
+        "source": "CLI_HOSTNAME_CANDIDATE",
+        "status": "UNVERIFIED",
+        "new_display_value": "edge-fw",
+    })
+
+    assert config.archived_device_evidence is not None
+    assert config.archived_device_evidence.device_uuid_candidate == "device-2"
+    assert config.archived_device_evidence.model_extra == {"future_key": "kept"}
+    assert config.device_identity_evidence is not None
+    assert config.device_identity_evidence.model_extra == {"new_display_value": "edge-fw"}
+    assert config.source_metadata["unrelated"] == "preserved"
 
 
 def test_standalone_cli_records_keep_relative_line_provenance() -> None:

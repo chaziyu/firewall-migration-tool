@@ -22,6 +22,7 @@ from .objects.service import CiscoFTDPortObjectGroup, CiscoFTDProtocolPortObject
 from .evidence.snapshot import CiscoFTDSnapshotInventory
 from .evidence.native import CiscoFTDNativeResource
 from .evidence.collection import CiscoFTDCollectionMetadata
+from .evidence.device import CiscoFTDArchivedDeviceEvidence, CiscoFTDDeviceIdentityEvidence
 
 
 class CiscoFTDConfig(BaseModel):
@@ -113,3 +114,41 @@ class CiscoFTDConfig(BaseModel):
     ra_vpn_connection_profiles: List[CiscoFTDRAVPNConnectionProfile] = Field(default_factory=list)
     native_resources: List[CiscoFTDNativeResource] = Field(default_factory=list)
     unsupported_evidence: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @property
+    def archived_device_evidence(self) -> CiscoFTDArchivedDeviceEvidence | None:
+        value = self.source_metadata.get("archived_device_evidence")
+        if not isinstance(value, (dict, CiscoFTDArchivedDeviceEvidence)):
+            return None
+        return CiscoFTDArchivedDeviceEvidence.model_validate(value)
+
+    def set_archived_device_evidence(
+        self, value: CiscoFTDArchivedDeviceEvidence | dict[str, Any],
+    ) -> CiscoFTDArchivedDeviceEvidence:
+        evidence = (
+            value if isinstance(value, CiscoFTDArchivedDeviceEvidence)
+            else CiscoFTDArchivedDeviceEvidence.model_validate(value)
+        )
+        self.source_metadata["archived_device_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence
+
+    @property
+    def device_identity_evidence(self) -> CiscoFTDDeviceIdentityEvidence | None:
+        value = self.source_metadata.get("device_identity_evidence")
+        if not isinstance(value, (dict, CiscoFTDDeviceIdentityEvidence)):
+            return None
+        return CiscoFTDDeviceIdentityEvidence.model_validate(value)
+
+    def set_device_identity_evidence(
+        self, value: CiscoFTDDeviceIdentityEvidence | dict[str, Any],
+    ) -> CiscoFTDDeviceIdentityEvidence:
+        evidence = (
+            value if isinstance(value, CiscoFTDDeviceIdentityEvidence)
+            else CiscoFTDDeviceIdentityEvidence.model_validate(value)
+        )
+        self.source_metadata["device_identity_evidence"] = evidence.model_dump(
+            mode="python", exclude_unset=True,
+        )
+        return evidence

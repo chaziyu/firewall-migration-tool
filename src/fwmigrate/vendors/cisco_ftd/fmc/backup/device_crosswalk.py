@@ -1,6 +1,8 @@
 """Cross-reference explicit archived device UUIDs without choosing a device."""
 from collections import Counter, defaultdict
 
+from ...model.evidence.device import CiscoFTDArchivedDeviceEvidence
+
 
 def revision_policy_candidates(config, evidence):
     """Join a revision's map to observed policy IDs without claiming deployment."""
@@ -19,8 +21,9 @@ def revision_policy_candidates(config, evidence):
         for item in collection:
             if item.source_id:
                 policies[item.source_id].append({"type": kind, "name": item.name})
-    for row in config.source_metadata.get("archived_device_evidence", {}).get("device_records", ()):
-        if uid := row.get("policy_source_id"):
+    archived = config.archived_device_evidence
+    for row in archived.device_records if archived else ():
+        if uid := row.policy_source_id:
             policies[uid].append({"type": "NGFWPolicy", "name": None})
     counts = Counter((row.get("device_uuid"), row.get("policy_uuid")) for row in evidence.get("links", ()))
     manager_tables = defaultdict(set)
@@ -53,39 +56,43 @@ def revision_policy_candidates(config, evidence):
 
 
 def device_ownership_crosswalk(evidence, sensors, manager_links, revision_policies=None):
+    if not isinstance(evidence, CiscoFTDArchivedDeviceEvidence):
+        evidence = CiscoFTDArchivedDeviceEvidence.model_validate(evidence)
     policies, interfaces, ha, manager = (defaultdict(list) for _ in range(4))
     ha_records = defaultdict(list)
     policy_ha = defaultdict(list)
-    for row in evidence.get("ha_records", ()):
-        if uid := row.get("source_id"):
+    for row in evidence.ha_records:
+        if uid := row.source_id:
             ha_records[uid].append(row)
-    for row in evidence.get("device_records", ()):
-        if uid := row.get("device_uuid"):
-            policies[uid].append(row.get("policy_source_id"))
-            if ref := row.get("ha_record_uuid"):
+    for row in evidence.device_records:
+        if uid := row.device_uuid:
+            policies[uid].append(row.policy_source_id)
+            if ref := row.ha_record_uuid:
                 matches = ha_records[ref]
                 roles = []
                 if len(matches) == 1:
                     match = matches[0]
-                    if match.get("primary_uuid") == uid:
+                    if match.primary_uuid == uid:
                         roles.append("PRIMARY")
-                    if uid in (match.get("secondary_uuids") or ()):
+                    if uid in (match.secondary_uuids or ()):
                         roles.append("SECONDARY")
                 policy_ha[uid].append({
-                    "policy_source_id": row.get("policy_source_id"), "ha_record_uuid": ref,
+                    "policy_source_id": row.policy_source_id, "ha_record_uuid": ref,
                     "record_count": len(matches),
                     "status": ("HA_RECORD_CANDIDATE" if len(matches) == 1 else
                                "HA_RECORD_AMBIGUOUS" if matches else "HA_RECORD_NOT_OBSERVED"),
                     "membership_candidates": roles, "live_state_verified": False,
                 })
-    for row in evidence.get("interface_records", ()):
-        if uid := row.get("device_uuid"):
-            interfaces[uid].append({key: row.get(key) for key in ("source_id", "domain_uuid", "zone_uuid")})
-    for row in evidence.get("ha_records", ()):
-        for uid, role in [(row.get("primary_uuid"), "PRIMARY"),
-                          *((uid, "SECONDARY") for uid in row.get("secondary_uuids") or ())]:
+    for row in evidence.interface_records:
+        if uid := row.device_uuid:
+            interfaces[uid].append({
+                "source_id": row.source_id, "domain_uuid": row.domain_uuid, "zone_uuid": row.zone_uuid,
+            })
+    for row in evidence.ha_records:
+        for uid, role in [(row.primary_uuid, "PRIMARY"),
+                          *((uid, "SECONDARY") for uid in row.secondary_uuids or ())]:
             if uid:
-                ha[uid].append({"source_id": row.get("source_id"), "configured_role": role})
+                ha[uid].append({"source_id": row.source_id, "configured_role": role})
     for row in manager_links:
         for field in ("device_uuid", "primary_uuid", "member_uuid"):
             if uid := row.get(field):

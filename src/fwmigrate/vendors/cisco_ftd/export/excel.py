@@ -73,8 +73,10 @@ def _cli_source_rows(config: Any, derived=None):
                    item.source_attributes.get("source_line_end", start + line_count - 1 if start is not None else None), values)
     if config.source_plane == "fmc-backup":
         metadata = config.source_metadata
-        for row in metadata.get("device_identity_evidence", {}).get("ownership_crosswalk", ()):
-            yield ("Archived Device Ownership", None, "fmc-backup", None, row.get("device_uuid"), None, row)
+        identity = config.device_identity_evidence
+        for row in identity.ownership_crosswalk if identity else ():
+            projected = row.model_dump(mode="python", exclude_unset=True)
+            yield ("Archived Device Ownership", None, "fmc-backup", None, row.device_uuid, None, projected)
         nat = getattr(derived, "nat_evidence", {})
         for side, entries in nat.items():
             for identifier, evidence in entries.items():
@@ -698,14 +700,17 @@ def export_ftd_excel(
                     append_report_row(sheet, tuple(_text(value) for value in (
                         "manager_realm_candidate", None, candidate.get("sql_realm_id"),
                         "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION", {"source_plane": "fmc-backup-manager"}, candidate)))
-                for record in config.source_metadata.get("archived_device_evidence", {}).get("ha_records", []):
-                    append_report_row(sheet, tuple(_text(value) for value in (
-                        "archived_ha_evidence", record.get("name"), record.get("source_id"),
-                        "fmc-backup", record, None)))
-                for record in config.source_metadata.get("archived_device_evidence", {}).get("domain_records", []):
-                    append_report_row(sheet, tuple(_text(value) for value in (
-                        "archived_domain_evidence", record.get("name"), record.get("source_id"),
-                        "fmc-backup", record, None)))
+                archived = config.archived_device_evidence
+                for record in archived.ha_records if archived else ():
+                    projected = record.model_dump(mode="python", exclude_unset=True)
+                    append_report_row(sheet, tuple(_text(cell) for cell in (
+                        "archived_ha_evidence", record.name, record.source_id,
+                        "fmc-backup", projected, None)))
+                for record in archived.domain_records if archived else ():
+                    projected = record.model_dump(mode="python", exclude_unset=True)
+                    append_report_row(sheet, tuple(_text(cell) for cell in (
+                        "archived_domain_evidence", record.name, record.source_id,
+                        "fmc-backup", projected, None)))
                 for record in config.source_metadata.get("policy_map_reference_candidates", ()):
                     append_report_row(sheet, tuple(_text(value) for value in (
                         "policy_map_reference_candidate", None, record.get("policy_uuid"),
@@ -817,18 +822,18 @@ def export_ftd_excel(
         dims = resolved_views.get("completeness_dimensions", {})
         acct = resolved_views.get("extraction_accounting", {})
         write_findings_summary(workbook, ((issue.severity, issue.category, issue.source_context or issue.domain_id or issue.device_id, issue.message) for issue in result.validation.issues))
-        identity = config.source_metadata.get("device_identity_evidence") or {}
+        identity = config.device_identity_evidence
         managed_source = config.source_plane in {"fmc-backup", "fmc-rest-bundle"}
         write_report_summary(
             workbook["Summary"], title="Cisco FTD Configuration Report", profile=profile.value.upper(), engineer_layout=True,
             metadata=(("Hostname", config.source_metadata.get("hostname") or config.source_metadata.get("device_name")),
-                      ("Serial Number", identity.get("serial_number") if managed_source else getattr(config, "serial_number", None)),
-                      ("FTD Version", identity.get("firmware") if managed_source else config.version),
+                      ("Serial Number", identity.serial_number if managed_source and identity else getattr(config, "serial_number", None)),
+                      ("FTD Version", identity.firmware if managed_source and identity else config.version),
                       ("FMC Version", resolved_views.get("fmc_version") if config.source_plane == "fmc-rest-bundle" else config.source_metadata.get("fmc_version") if config.source_plane == "fmc-backup" else None),
-                      ("Management IP", identity.get("management_ip")),
-                      ("Device Model", identity.get("model")),
-                      ("Configured HA Role", identity.get("ha_role")),
-                      ("Identity Evidence", identity.get("status")),
+                      ("Management IP", identity.management_ip if identity else None),
+                      ("Device Model", identity.model if identity else None),
+                      ("Configured HA Role", identity.ha_role if identity else None),
+                      ("Identity Evidence", identity.status if identity else None),
                       ("Domain", resolved_views.get("domain_name")),
                       ("Scopes", "\n".join(scopes) or None), ("Source File", source_name),
                       ("Input Source", config.input_source_type), ("Source Plane", config.source_plane),

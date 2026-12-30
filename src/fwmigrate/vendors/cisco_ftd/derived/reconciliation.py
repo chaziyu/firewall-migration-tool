@@ -201,7 +201,8 @@ def build_reconciled_interfaces(
             if sid and zname not in zone_by_iface_id.setdefault(sid, []):
                 zone_by_iface_id[sid].append(zname)
 
-    selected_device = (config.source_metadata.get("archived_device_evidence") or {}).get("device_uuid_candidate")
+    evidence = config.archived_device_evidence
+    selected_device = evidence.device_uuid_candidate if evidence else None
     scoped_native = [
         item for item in config.device_interfaces
         if not selected_device or not item.device_id or item.device_id == selected_device

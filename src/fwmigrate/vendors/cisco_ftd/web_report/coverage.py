@@ -166,9 +166,7 @@ def _section_counts(config):
                 config.source_metadata.get("lina_vpn_evidence", [])
             ),
             "archived_ha_evidence": len(
-                config.source_metadata.get("archived_device_evidence", {}).get(
-                    "ha_records", []
-                )
+                config.archived_device_evidence.ha_records if config.archived_device_evidence else ()
             ),
             "archived_interface_evidence": len(
                 config.source_metadata.get("lina_interface_reconciliation", [])

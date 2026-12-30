@@ -145,7 +145,8 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         checks[label + "_source_parity"] = Counter(
             uid for row in rows for uid in row.get("source_ids", [row.get("source_id")])
         ) == Counter(item.source_id for item in source)
-    device = metadata.get("archived_device_evidence", {}).get("device_uuid_candidate")
+    archived_device = config.archived_device_evidence
+    device = archived_device.device_uuid_candidate if archived_device else None
     native_count = sum(not device or not item.device_id or item.device_id == device for item in config.device_interfaces)
     rendered_interfaces = len(config.interfaces) + len(config.source_interfaces) + native_count - sum(
         bool(row.get("reconciled")) for row in sections["interfaces"])
@@ -456,8 +457,12 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
                 len(analysis.derived.nat_evidence.get(side, {})) == sum(
                     rule.source_plane == plane for rule in nat_rules)
                 for side, plane in (("vms", "fmc-backup-vms"), ("lina", "fmc-backup-lina")))
-            checks["device_ownership_workbook"] = ownership_rows == metadata.get(
-                "device_identity_evidence", {}).get("ownership_crosswalk", [])
+            identity_evidence = analysis.config.device_identity_evidence
+            expected_ownership = [
+                row.model_dump(mode="python", exclude_unset=True)
+                for row in identity_evidence.ownership_crosswalk
+            ] if identity_evidence else []
+            checks["device_ownership_workbook"] = ownership_rows == expected_ownership
             checks["vpn_cli_evidence_workbook"] = vpn_cli_rows == list(analysis.derived.archived_vpn_rows)
             revision_links = metadata.get("revision_link_evidence", {})
             device_map = revision_links.get("maps", {}).get("DEVICE_POLICY_MAP", {})

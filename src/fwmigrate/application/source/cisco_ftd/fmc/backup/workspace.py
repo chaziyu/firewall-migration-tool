@@ -241,14 +241,15 @@ class BackupWorkspace:
                 ).hexdigest()
                 metadata = analysis.config.source_metadata
                 metadata["processing_seconds"] = timings
-                identity = metadata.get("device_identity_evidence", {})
-                identity_source = identity.get("source", "UNVERIFIED")
-                if identity_source == "SENSOR_UUID_CANDIDATE" and identity.get("status") == "CANDIDATE_WITH_INTERFACE_CONFLICT":
+                identity = analysis.config.device_identity_evidence
+                identity_source = identity.source if identity else "UNVERIFIED"
+                if identity_source == "SENSOR_UUID_CANDIDATE" and identity and identity.status == "CANDIDATE_WITH_INTERFACE_CONFLICT":
                     identity_source = "SENSOR_UUID_CANDIDATE_WITH_INTERFACE_CONFLICT"
                 metadata["device_inventory_candidate"] = {
                     "device_name": metadata.get("device_name"),
-                    "management_ip": identity.get("management_ip"),
-                    "model": identity.get("model"), "firmware": identity.get("firmware"),
+                    "management_ip": identity.management_ip if identity else None,
+                    "model": identity.model if identity else None,
+                    "firmware": identity.firmware if identity else None,
                     "identity_source": identity_source, "snapshot_epoch_ms": selected.snapshot_epoch_ms,
                 }
                 name = f"FMC backup {metadata.get('device_name') or archive_id} / revision {revision}"

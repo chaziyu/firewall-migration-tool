@@ -85,8 +85,10 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         mark("native_mapping_and_snapshot")
         config.source_metadata["deployment_accounting"] = accounting
         config.source_metadata["temporary_disk"] = disk_metrics
-        evidence = config.source_metadata["archived_device_evidence"]
-        device_ids = set(evidence["policy_device_uuids"] + evidence["interface_device_uuids"])
+        evidence = config.archived_device_evidence
+        if evidence is None:
+            raise RuntimeError("deployment mapper omitted archived device evidence")
+        device_ids = set(evidence.policy_device_uuids + evidence.interface_device_uuids)
         native_paths = link_candidates.paths()
         pairs = set(native_paths)
         for group in (*config.network_groups, *config.port_object_groups):
@@ -100,8 +102,11 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                         if ref.source_id:
                             pairs.add((rule.source_id, ref.source_id))
                             pairs.add((policy.source_id, ref.source_id))
-        explicit_pairs = {(row["device_uuid"], row["policy_source_id"]) for row in evidence["device_records"]
-                          if row["device_uuid"] and row["policy_source_id"]}
+        explicit_pairs = {
+            (row.device_uuid, row.policy_source_id)
+            for row in evidence.device_records
+            if row.device_uuid and row.policy_source_id
+        }
         policy_ids = {policy for _, policy in explicit_pairs}
         for policies in (config.access_control_policies, config.intrusion_policies, config.dns_policies,
                          config.prefilter_policies, config.network_analysis_policies, config.identity_policies,
@@ -113,8 +118,9 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
             metadata_cache["sensor_inventory"] = read_sensor_inventory(path, limits, outer_index=catalog.outer_index)
         link_evidence = read_revision_links(companion_path, device_ids, limits, reference_pairs=pairs,
                                             policy_ids=policy_ids, explicit_pairs=explicit_pairs,
-                                            domain_counts=Counter(row["source_id"] for row in evidence["domain_records"]
-                                                                  if row.get("source_id")),
+                                            domain_counts=Counter(
+                                                row.source_id for row in evidence.domain_records if row.source_id
+                                            ),
                                             manager_links=metadata_cache["manager_links"],
                                             sensor_ids=set(metadata_cache["sensor_inventory"]))
         config.source_metadata["revision_link_evidence"] = account_revision_links(config, link_evidence, native_paths)
@@ -131,7 +137,7 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
                     cli_member,
                     byte_limit=limits.cli_bytes,
                     selection=selection,
-                    device_id=evidence.get("device_uuid_candidate"),
+                    device_id=evidence.device_uuid_candidate,
                 )
             except CollectionError:
                 if selection == "MANUAL_UNVERIFIED":
@@ -144,8 +150,10 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
     if "identity_inventory" not in metadata_cache:
         metadata_cache["identity_inventory"] = read_identity_inventory(path, limits, outer_index=catalog.outer_index)
     apply_identity_inventory(config, metadata_cache["identity_inventory"])
-    sensor = metadata_cache["sensor_inventory"].get(
-        config.source_metadata["archived_device_evidence"].get("device_uuid_candidate"), {})
+    archived_evidence = config.archived_device_evidence
+    if archived_evidence is None:
+        raise RuntimeError("deployment mapper omitted archived device evidence")
+    sensor = metadata_cache["sensor_inventory"].get(archived_evidence.device_uuid_candidate, {})
     system = config.source_metadata.get("lina_system_evidence", {})
     hostname = system.get("hostname_candidate")
     if not hostname:
@@ -154,13 +162,13 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
             hostname = next(iter(hosts))
     config.source_metadata["hostname"] = hostname
     config.source_metadata["device_name"] = sensor.get("name") or hostname
-    archived_evidence = config.source_metadata["archived_device_evidence"]
-    device_uuid = archived_evidence.get("device_uuid_candidate")
-    device_rec = next((r for r in archived_evidence.get("device_records", ()) if r.get("device_uuid") == device_uuid), {})
-    ha_records = archived_evidence.get("ha_records", ())
+    device_uuid = archived_evidence.device_uuid_candidate
+    device_rec = next((r for r in archived_evidence.device_records if r.device_uuid == device_uuid), None)
+    ha_records = archived_evidence.ha_records
     ha_role = next(
         (r for r in (
-            "PRIMARY" if r.get("primary_uuid") == device_uuid else "SECONDARY" if device_uuid in (r.get("secondary_uuids") or ()) else None
+            "PRIMARY" if r.primary_uuid == device_uuid else
+            "SECONDARY" if device_uuid in (r.secondary_uuids or ()) else None
             for r in ha_records
         ) if r),
         None,
@@ -173,19 +181,21 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         (True for m in config.management_settings if m.setting == "NGFWPolicy" and "isSnort3Enabled=True" in (m.values or ())),
         None,
     )
-    config.source_metadata["device_identity_evidence"] = {
+    config.set_device_identity_evidence({
         "source": "SENSOR_UUID_CANDIDATE" if sensor else "CLI_HOSTNAME_CANDIDATE" if hostname else "UNVERIFIED",
-        "status": archived_evidence["identity_status"],
+        "status": archived_evidence.identity_status,
         "management_ip": sensor.get("management_ip"), "model": sensor.get("model") or sensor.get("model_number"),
         "firmware": sensor.get("sw_version") or sensor.get("version"),
-        "serial_number": device_rec.get("serial_candidate") or sensor.get("serial_number"),
+        "serial_number": (device_rec.serial_candidate if device_rec else None) or sensor.get("serial_number"),
         "ha_configured": bool(ha_records) or ha_role is not None,
         "ha_role": ha_role,
         "snort3_enabled": snort3,
-    }
-    device_evidence = config.source_metadata["archived_device_evidence"]
-    device_ids = set(device_evidence["policy_device_uuids"] + device_evidence["interface_device_uuids"])
-    domain_ids = {row["source_id"] for row in device_evidence["domain_records"] if row.get("source_id")}
+    })
+    device_evidence = config.archived_device_evidence
+    if device_evidence is None:
+        raise RuntimeError("deployment mapper omitted archived device evidence")
+    device_ids = set(device_evidence.policy_device_uuids + device_evidence.interface_device_uuids)
+    domain_ids = {row.source_id for row in device_evidence.domain_records if row.source_id}
     manager_references = match_manager_links(metadata_cache["manager_links"], device_ids, domain_ids=domain_ids)
     config.source_metadata["manager_link_evidence"] = {
         "scope": "MANAGER_BACKUP_UNVERIFIED_FOR_REVISION",
@@ -199,9 +209,14 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         device_ownership_crosswalk, revision_policy_candidates,
     )
 
-    config.source_metadata["device_identity_evidence"]["ownership_crosswalk"] = device_ownership_crosswalk(
+    identity_evidence = config.device_identity_evidence
+    if identity_evidence is None:
+        raise RuntimeError("device identity projection was not created")
+    config.set_device_identity_evidence(identity_evidence.model_copy(update={
+        "ownership_crosswalk": device_ownership_crosswalk(
         device_evidence, metadata_cache["sensor_inventory"],
         config.source_metadata["manager_link_evidence"]["references"],
-        revision_policy_candidates(config, config.source_metadata["revision_link_evidence"]))
+        revision_policy_candidates(config, config.source_metadata["revision_link_evidence"])),
+    }))
     mark("manager_metadata")
     return analyze_ftd_config(config, backup_context=f"archive:{archive_id}/revision:{revision}", mark=mark)

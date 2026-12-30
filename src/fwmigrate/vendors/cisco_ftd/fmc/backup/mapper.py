@@ -208,8 +208,11 @@ def add_auxiliary_settings(config, records):
             typed = device_info_values(payload)
             device_fields.update(typed.keys())
             values = [f"{key}={value}" for key, value in typed.items()]
-            evidence = metadata.get("archived_device_evidence", {})
-            observed = set(evidence.get("policy_device_uuids", ())) | set(evidence.get("interface_device_uuids", ()))
+            evidence = config.archived_device_evidence
+            observed = (
+                set(evidence.policy_device_uuids) | set(evidence.interface_device_uuids)
+                if evidence else set()
+            )
             metadata.setdefault("auxiliary_device_evidence", []).append({
                 "record_position": index,
                 "identity_candidates": [{"field": key, "uuid": typed[key],
@@ -1058,7 +1061,7 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                 entry["unsupported"] += remaining
                 entry["reasons"]["type_not_mapped"] = remaining
     metadata_result = metadata.project()
-    config.source_metadata["archived_device_evidence"] = metadata_result
+    config.set_archived_device_evidence(metadata_result)
     for area, records in (
         ("inspection", (*config.intrusion_policies, *config.network_analysis_policies,
                         *config.dns_policies, *config.prefilter_policies, *config.variable_sets)),

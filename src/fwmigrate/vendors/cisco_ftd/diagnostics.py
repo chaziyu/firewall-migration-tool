@@ -107,8 +107,10 @@ def fmc_coverage_rows(config):
 
 def _inventory_extras(config):
     meta = config.source_metadata
-    for row in meta.get("archived_device_evidence", {}).get("ha_records", ()):
-        yield "HA evidence", row
+    evidence = config.archived_device_evidence
+    if evidence:
+        for row in evidence.ha_records:
+            yield "HA evidence", row.model_dump(mode="python", exclude_unset=True)
     for row in meta.get("lina_acl_rows", ()):
         yield "ACL statement", row
     for row in meta.get("lina_acl_unidentified", ()):

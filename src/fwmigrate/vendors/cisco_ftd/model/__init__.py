@@ -6,6 +6,15 @@ from .source_identity import CiscoFTDSourceIdentity
 from .evidence.provenance import CiscoFTDSourceProvenance
 from .evidence.native import CiscoFTDNativeResource
 from .evidence.collection import CiscoFTDCollectionPart, CiscoFTDCollectionMetadata
+from .evidence.device import (
+    CiscoFTDArchivedDeviceEvidence,
+    CiscoFTDArchivedDeviceRecordEvidence,
+    CiscoFTDArchivedDomainEvidence,
+    CiscoFTDArchivedHAEvidence,
+    CiscoFTDArchivedInterfaceEvidence,
+    CiscoFTDDeviceIdentityEvidence,
+    CiscoFTDDeviceOwnershipCandidate,
+)
 from .objects.address import CiscoFTDNetworkAddress, CiscoFTDNetworkAddressOverride, CiscoFTDNetworkGroup
 from .objects.service import CiscoFTDProtocolPortObject, CiscoFTDPortObjectGroup
 from .network.interface import CiscoFTDInterface, CiscoFTDIPv6Address, CiscoFTDStaticRoute, CiscoFTDSecurityZone, CiscoFTDInterfaceGroup, CiscoFTDDeviceInterface, CiscoFTDInterfaceSource
@@ -25,3 +34,13 @@ from .policies.inspection import CiscoFTDIntrusionPolicy, CiscoFTDIntrusionRuleG
 from .source import CiscoFTDConfig
 
 __all__ = ['CiscoFTDSourceScope', 'CiscoFTDSourceIdentity', 'CiscoFTDSourceProvenance', 'CiscoFTDManagementSetting', 'CiscoFTDInterface', 'CiscoFTDIPv6Address', 'CiscoFTDStaticRoute', 'CiscoFTDSourceRecord', 'CiscoFTDReference', 'CiscoFTDNetworkAddress', 'CiscoFTDNetworkAddressOverride', 'CiscoFTDNetworkGroup', 'CiscoFTDProtocolPortObject', 'CiscoFTDPortObjectGroup', 'CiscoFTDSecurityZone', 'CiscoFTDInterfaceGroup', 'CiscoFTDDeviceInterface', 'CiscoFTDInterfaceSource', 'CiscoFTDRoute', 'CiscoFTDApplication', 'CiscoFTDSLAMonitor', 'CiscoFTDVirtualRouter', 'CiscoFTDPolicyBasedRoute', 'CiscoFTDECMPZone', 'CiscoFTDCertificate', 'CiscoFTDCertificateMap', 'CiscoFTDCertificateEnrollment', 'CiscoFTDAddressPool', 'CiscoFTDGroupPolicy', 'CiscoFTDS2SIKESettings', 'CiscoFTDS2SIPsecSettings', 'CiscoFTDS2SAdvancedSettings', 'CiscoFTDRAVPNIPsecSettings', 'CiscoFTDLDAPAttributeMap', 'CiscoFTDRAVPNLoadBalanceSettings', 'CiscoFTDRAVPNAddressAssignmentSettings', 'CiscoFTDSecureClientSettings', 'CiscoFTDRAVPNIPsecCryptoMap', 'CiscoFTDPrefilterPolicy', 'CiscoFTDPrefilterRule', 'CiscoFTDPrefilterDefaultAction', 'CiscoFTDNetworkAnalysisPolicy', 'CiscoFTDInspectorConfig', 'CiscoFTDInspectorOverrideConfig', 'CiscoFTDFileRule', 'CiscoFTDFilePolicy', 'CiscoFTDVariableSet', 'CiscoFTDURLCategory', 'CiscoFTDVLANObject', 'CiscoFTDAccessControlRule', 'CiscoFTDAccessControlPolicy', 'CiscoFTDAccessControlLoggingSetting', 'CiscoFTDSecurityIntelligencePolicy', 'CiscoFTDIdentityPolicy', 'CiscoFTDAccessControlDefaultAction', 'CiscoFTDAccessPolicyInheritanceSettings', 'CiscoFTDPolicyAssignment', 'CiscoFTDFDMNATRule', 'CiscoFTDManualNATRule', 'CiscoFTDAutoNATRule', 'CiscoFTDNATPolicy', 'CiscoFTDRecurringTimeRangeEntry', 'CiscoFTDTimeRange', 'CiscoFTDIntrusionPolicy', 'CiscoFTDIntrusionRuleGroup', 'CiscoFTDIntrusionRuleBehavior', 'CiscoFTDIntrusionRuleOverride', 'CiscoFTDDecryptionRule', 'CiscoFTDDecryptionPolicy', 'CiscoFTDDNSRule', 'CiscoFTDDNSPolicy', 'CiscoFTDFMCUserRole', 'CiscoFTDFMCUser', 'CiscoFTDDHCPServer', 'CiscoFTDDHCPRelaySettings', 'CiscoFTDRealm', 'CiscoFTDRealmUserGroup', 'CiscoFTDRealmUser', 'CiscoFTDLocalRealmUser', 'CiscoFTDS2SVPNTopology', 'CiscoFTDS2SVPNEndpoint', 'CiscoFTDIKEPolicy', 'CiscoFTDIPsecProposal', 'CiscoFTDRAVPNPolicy', 'CiscoFTDRAVPNConnectionProfile', 'CiscoFTDNativeResource', 'CiscoFTDCollectionPart', 'CiscoFTDCollectionMetadata', 'CiscoFTDConfig']
+
+__all__ += [
+    "CiscoFTDArchivedDeviceEvidence",
+    "CiscoFTDArchivedDeviceRecordEvidence",
+    "CiscoFTDArchivedDomainEvidence",
+    "CiscoFTDArchivedHAEvidence",
+    "CiscoFTDArchivedInterfaceEvidence",
+    "CiscoFTDDeviceIdentityEvidence",
+    "CiscoFTDDeviceOwnershipCandidate",
+]
