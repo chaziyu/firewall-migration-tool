@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from time import perf_counter
 
 from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits, recommended_cli, eligible_cli_member
@@ -84,7 +85,6 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         add_snapshot_vpn(config, snapshot)
         mark("native_mapping_and_snapshot")
         config.set_deployment_accounting(accounting)
-        config.source_metadata["temporary_disk"] = disk_metrics
         evidence = config.archived_device_evidence
         if evidence is None:
             raise RuntimeError("deployment mapper omitted archived device evidence")
@@ -218,5 +218,22 @@ def analyze_backup_revision(path, catalog, archive_id, revision, limits=BackupLi
         config.manager_link_evidence.references,
         revision_policy_candidates(config, config.revision_link_evidence)),
     }))
+    identity = config.device_identity_evidence
+    identity_source = identity.source if identity else "UNVERIFIED"
+    if identity_source == "SENSOR_UUID_CANDIDATE" and identity and identity.status == "CANDIDATE_WITH_INTERFACE_CONFLICT":
+        identity_source = "SENSOR_UUID_CANDIDATE_WITH_INTERFACE_CONFLICT"
+    config.source_metadata["device_inventory_candidate"] = {
+        "device_name": config.source_metadata.get("device_name"),
+        "management_ip": identity.management_ip if identity else None,
+        "model": identity.model if identity else None,
+        "firmware": identity.firmware if identity else None,
+        "identity_source": identity_source,
+        "snapshot_epoch_ms": selected.snapshot_epoch_ms,
+    }
     mark("manager_metadata")
-    return analyze_ftd_config(config, backup_context=f"archive:{archive_id}/revision:{revision}", mark=mark)
+    analysis = analyze_ftd_config(config, backup_context=f"archive:{archive_id}/revision:{revision}", mark=mark)
+    return replace(
+        analysis,
+        processing_seconds=dict(timings or {}),
+        temporary_disk=dict(disk_metrics),
+    )

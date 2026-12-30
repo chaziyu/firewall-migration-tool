@@ -643,7 +643,7 @@ def check_backup(path, archive_id, revision, *, cli_member=None, expected_groups
         entry.discovered for entry in record_accounting.values()
     ) == sum(table.rows for table in deployment_accounting.values())
     result["reference_accounting"] = reference_accounting(analysis.derived)
-    result["temporary_disk"] = {**metadata.get("temporary_disk", {}), "workbook_bytes": result["workbook_bytes"]}
+    result["temporary_disk"] = {**analysis.temporary_disk, "workbook_bytes": result["workbook_bytes"]}
     result["mapping_issue_counts"] = metadata.get("mapping_issues", {})
     result["lina_object_counts"] = metadata.get("lina_object_evidence", {})
     revision_links = config.revision_link_evidence

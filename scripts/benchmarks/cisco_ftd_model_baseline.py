@@ -160,7 +160,7 @@ def _capture(reporter, analysis, plane):
     # Keep all native fields, including explicit nulls and unsupported evidence.
     # The workflow's temporary-disk diagnostics are operational, not source facts.
     config = analysis.config.model_dump(mode="json")
-    disk = config.get("source_metadata", {}).pop("temporary_disk", None)
+    disk = analysis.temporary_disk or None
     provenance = _source_provenance_projection(config)
     semantic_config = _legacy_semantic_config(config)
     before = _digest(analysis.config)

@@ -474,7 +474,7 @@ def _build_ftd_preview(
             },
             "scopes": scopes,
         },
-        "source_metadata": _public_source_metadata(config),
+        "source_metadata": _public_source_metadata(config, result),
         "fmc_resolution": resolved_views,
         "capability_coverage": config.source_coverage.model_dump(mode="python", exclude_unset=True),
         "source_plane_completeness": result.derived.source_plane_completeness,

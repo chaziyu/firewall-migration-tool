@@ -50,6 +50,6 @@ def benchmark_backup(path, archive_id, revision, *, retain_artifacts=True):
             "analysis_phases": phases, "memory": memory,
             "preview_json_bytes": payload_bytes, "sections": sections,
             "summary_counts": preview["summary"]["objects"],
-            "temporary_disk": analysis.config.source_metadata.get("temporary_disk", {}),
+            "temporary_disk": analysis.temporary_disk,
             "scope": "LOCAL_FILE_PROCESSING_ONLY",
         }

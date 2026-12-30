@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .derived import FTDDerivedViews, build_ftd_derived_views
@@ -30,6 +30,28 @@ def _sanitize(value: Any) -> Any:
 
 
 @dataclass(frozen=True)
+class FTDCompletenessDimensions:
+    """Analysis-level completeness dimensions for one FMC snapshot."""
+
+    collection_completeness: str
+    extraction_completeness: str
+    device_applicability: str
+    configuration_state: str
+
+
+@dataclass(frozen=True)
+class FTDExtractionAccounting:
+    """Analysis-level source, extraction and reference counts for one snapshot."""
+
+    source_count: int
+    parsed_count: int
+    extracted_count: int
+    unsupported_count: int
+    failed_count: int
+    reference_issues_count: int
+
+
+@dataclass(frozen=True)
 class FTDSourceResult:
     config: CiscoFTDConfig
     source_sections: list[Any]
@@ -37,6 +59,10 @@ class FTDSourceResult:
     unsupported_items: list[Any]
     derived: FTDDerivedViews
     validation: FTDValidationResult
+    completeness_dimensions: FTDCompletenessDimensions | None = None
+    extraction_accounting: FTDExtractionAccounting | None = None
+    processing_seconds: dict[str, float] = field(default_factory=dict)
+    temporary_disk: dict[str, int | bool] = field(default_factory=dict)
 
 
 def _text_source(text: str) -> CiscoFTDConfig:
@@ -127,11 +153,18 @@ def analyze_ftd_config(
             sections, fmc_summary = account_fmc_snapshot(
                 fmc_payload, config, derived, inventory_count=len(inventory_items)
             )
-            config.source_metadata["completeness_dimensions"] = fmc_summary["dimensions"]
-            config.source_metadata["extraction_accounting"] = fmc_summary["accounting"]
+            completeness_dimensions = FTDCompletenessDimensions(**fmc_summary["dimensions"])
+            extraction_accounting = FTDExtractionAccounting(**fmc_summary["accounting"])
         project_collection_completeness(config, sections)
+    if backup_context is not None or config.source_plane != "fmc-rest-bundle":
+        completeness_dimensions = None
+        extraction_accounting = None
     validation = validate_ftd_config(config, derived)
-    result = FTDSourceResult(config, sections, inventory_items, config.unsupported_evidence, derived, validation)
+    result = FTDSourceResult(
+        config, sections, inventory_items, config.unsupported_evidence, derived, validation,
+        completeness_dimensions=completeness_dimensions,
+        extraction_accounting=extraction_accounting,
+    )
     if mark is not None:
         mark("inventory_and_validation")
     return result

@@ -31,7 +31,7 @@ The durable comparison gate passed on commit `c5aeb14ab50dd3d5bed2f64f53ee799075
 
 Capture native configuration dumps, ordered inventory items (including public record IDs), source sections, unsupported evidence, resolved/unresolved reference outcomes, validation, full/initial/deferred previews, Quick Search, and fast/full Excel sheet/cell types and values. Exclude temporary-disk diagnostics from the native semantic snapshot; retain them as measurements. Normalize only the generation-time cell via the existing workbook helper. Repeat in the same process and fail on unstable semantic projections. Record first-run and repeated analysis/preview/export times, allocation peaks, Linux cumulative process peak RSS and archive bytes. The warm TAR run reuses the catalog and archive metadata, not retained artifact copies. Each plane starts in a separate process.
 
-Later typed locators are recorded in a separate `source_provenance` count and digest. Semantic comparison omits only the namespaced `source_attributes.source_provenance` blocks and operation-only `source_metadata.temporary_disk` measurements. Public previews and Excel cells continue to omit the internal locator block, so the Phase A API/report projection remains comparable.
+Later typed locators are recorded in a separate `source_provenance` count and digest. Semantic comparison omits only the namespaced `source_attributes.source_provenance` blocks; operation-only temporary-disk measurements are recorded separately from native configuration facts. Public previews and Excel cells continue to omit the internal locator block, so the Phase A API/report projection remains comparable.
 
 ## Reproduction
 

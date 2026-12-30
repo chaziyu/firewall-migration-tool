@@ -257,6 +257,8 @@ def test_rest_analysis_keeps_collection_accounting():
     result = extract_cisco_ftd_source(json.dumps(_sample_fmc_bundle()))
 
     assert result.config.source_plane == "fmc-rest-bundle"
-    assert "completeness_dimensions" in result.config.source_metadata
-    assert "extraction_accounting" in result.config.source_metadata
+    assert result.completeness_dimensions is not None
+    assert result.extraction_accounting is not None
+    assert "completeness_dimensions" not in result.config.source_metadata
+    assert "extraction_accounting" not in result.config.source_metadata
     assert all(section.path != "fmc-backup/source" for section in result.source_sections)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import asdict, is_dataclass
+
 
 def without_internal_source_provenance(value):
     """Keep internal locator metadata out of the legacy report projection."""
@@ -48,12 +50,17 @@ def _lina_dns_groups(config):
     return {group: servers for group, servers in groups.items() if servers}
 
 
-def _public_source_metadata(config):
+def _public_source_metadata(config, result=None):
+    analysis_keys = {
+        "completeness_dimensions",
+        "extraction_accounting",
+        "processing_seconds",
+        "temporary_disk",
+    }
     metadata = {
         key: value
         for key, value in config.source_metadata.items()
-        if key
-        not in {
+        if key not in analysis_keys | {
             "field_accounting",
             "field_shapes",
             "lina_acl_rows",
@@ -65,6 +72,20 @@ def _public_source_metadata(config):
             "lina_interface_reconciliation",
         }
     }
+    for metadata_key, result_key in (
+        ("completeness_dimensions", "completeness_dimensions"),
+        ("extraction_accounting", "extraction_accounting"),
+        ("processing_seconds", "processing_seconds"),
+        ("temporary_disk", "temporary_disk"),
+    ):
+        value = getattr(result, result_key, None)
+        if value is not None and is_dataclass(value):
+            value = asdict(value)
+        if value:
+            metadata[metadata_key] = value
+        elif metadata_key in config.source_metadata:
+            # Keep the established wire shape for results created by older callers.
+            metadata[metadata_key] = config.source_metadata[metadata_key]
     if config.source_plane == "fmc-backup":
         metadata["lina_dns_groups"] = _lina_dns_groups(config)
         revision_evidence = config.revision_link_evidence
