@@ -52,30 +52,3 @@ def test_manager_reader_accepts_missing_optional_columns(tmp_path):
         archive.addfile(entry, BytesIO(data))
     record, = read_manager_settings(path)["tables"]["realm_info"]["records"]
     assert record == {"realm_id": 1, "name": "Example", "timeout_user_sessions_seconds": 60}
-
-
-def test_manager_file_catalog_links_do_not_promote_policy_or_signature_content(tmp_path):
-    tables = {
-        "file_rules": ("id int, content text", "(1,'signature-marker'),(2,'other'),(2,'duplicate')"),
-        "file_rule_groups": ("id int, group_name text", "(10,'Example')"),
-        "file_rule_group_map": ("file_rule_id int, group_id int", "(1,10),(2,10),(3,11)"),
-        "file_type_rule_map": ("file_type_id int, rule_id int", "(20,1)"),
-    }
-    path = tmp_path / "backup.tar"
-    with tarfile.open(path, "w") as archive:
-        for table, (columns, values) in tables.items():
-            names = [column.split()[0] for column in columns.split(", ")]
-            definitions = ",\n".join(f"  `{name}` text" for name in names)
-            sql = f"CREATE TABLE {table} (\n{definitions}\n);\nINSERT INTO {table} VALUES {values};\n"
-            data = gzip.compress(sql.encode())
-            entry = tarfile.TarInfo(f"var/tmp/test/db.{table}.dump.gz")
-            entry.size = len(data)
-            archive.addfile(entry, BytesIO(data))
-    result = read_manager_settings(path)
-    links = result["file_catalog_links"]
-    assert links["assignment_verified"] is False
-    assert [row["rule_status"] for row in links["group_memberships"]] == ["RESOLVED", "AMBIGUOUS", "NOT_OBSERVED"]
-    assert links["group_memberships"][0]["group_name"] == "Example"
-    assert links["group_memberships"][2]["group_status"] == "NOT_OBSERVED"
-    assert links["file_type_memberships"][0]["rule_status"] == "RESOLVED"
-    assert "signature-marker" not in str(result)

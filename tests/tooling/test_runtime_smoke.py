@@ -6,15 +6,13 @@ import pytest
 from openpyxl import load_workbook
 
 from fwmigrate.web import create_app
-from tests.web.source_reporting_fixtures import FORTIGATE_SOURCE, PALO_SOURCE
+from tests.web.source_reporting_fixtures import ALL_VENDOR_SOURCE_CASES
 
 
 @pytest.mark.parametrize(
     ("vendor", "filename", "source"),
-    [
-        ("fortigate", "sample.conf", FORTIGATE_SOURCE),
-        ("palo_alto", "sample.xml", PALO_SOURCE),
-    ],
+    ALL_VENDOR_SOURCE_CASES,
+    ids=[case[0] for case in ALL_VENDOR_SOURCE_CASES],
 )
 def test_configuration_runtime(vendor, filename, source):
     app = create_app({"TESTING": True, "WEB_MODE": "local", "LIFECYCLE_CATALOG_ONLINE": False})

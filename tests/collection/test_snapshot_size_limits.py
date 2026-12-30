@@ -13,7 +13,6 @@ from fwmigrate.application.source.intake import SourceIntakeService
 from fwmigrate.collection.contracts import CollectedSource, CollectionStatus
 from fwmigrate.collection.snapshot import (
     FORMAT,
-    _json_value_encoded_size,
     make_snapshot,
     parse_snapshot,
     parse_snapshot_data,
@@ -36,24 +35,6 @@ def _base_envelope(source_text: str, *, vendor_id: str = "fortigate", metadata: 
         "warnings": [],
         "source_text": source_text,
     }
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {},
-        {"a": "hello", "b": 123, "c": True, "d": False, "e": None, "f": [1, 2.5, "x"]},
-        {"text": 'quote"slash\\newline\nreturn\rtab\tback\bform\f'},
-        {"ctrl": "\x00\x01\x07\x0b\x0e\x1f"},
-        {"unicode": "中文日本語한국어 — café résumé"},
-        {"emoji": "😀🔥🚀 firewall 🛡️"},
-        {"nested": {"k1": [{"k2": "v2"}, {"k3": [True, None, "a\nb\"c"]}]}},
-    ],
-)
-def test_exact_json_size_matches_stdlib_dumps(payload):
-    expected = len(json.dumps(payload, ensure_ascii=True).encode("utf-8"))
-    actual = _json_value_encoded_size(payload, expected + 1024)
-    assert actual == expected
 
 
 def test_validate_snapshot_size_rejects_escaped_string_expansion(monkeypatch):

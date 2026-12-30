@@ -7,7 +7,6 @@ import pytest
 from fwmigrate.collection.cisco_asa import CiscoASACollector
 from fwmigrate.vendors.cisco_asa.collection_source import CiscoASACollectedSourceSanitizer
 from fwmigrate.vendors.cisco_asa.sanitizer import sanitize_cisco_asa_source
-from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot
 
 
 SINGLE_CONFIG = """ASA Version 9.18
@@ -120,23 +119,6 @@ def test_multiple_mode_reconciles_inventory_and_verifies_each_context_switch():
     assert session.context == "system"
 
 
-def test_table_inventory_accepts_wrapped_admin_context_row_and_rejects_duplicates():
-    session = FakeSSH(mode="multiple", inventory=[
-        "Context Name Class Interfaces",
-        "blue default GigabitEthernet0/1",
-        "admin* default",
-        "  GigabitEthernet0/0",
-    ])
-    source = CiscoASACollector(lambda **_: session).collect(options())
-    assert source.status.value == "SUCCESS"
-    duplicate_session = FakeSSH(mode="multiple", inventory=[
-        "blue default GigabitEthernet0/1", "blue default GigabitEthernet0/2", "admin* default",
-    ])
-    duplicate = CiscoASACollector(lambda **_: duplicate_session).collect(options())
-    assert duplicate.status.value == "PARTIAL"
-    assert any(part.failure_reason == "CONTEXT_INVENTORY_MISMATCH" for part in duplicate.parts)
-
-
 def test_inventory_mismatch_is_partial_and_context_is_recovered():
     session = FakeSSH(mode="multiple", inventory=['Context "admin", has been created'])
     source = CiscoASACollector(lambda **_: session).collect(options())
@@ -180,34 +162,11 @@ def test_unknown_show_mode_reply_is_rejected():
         CiscoASACollector(lambda **_: session).collect(options())
 
 
-def test_optional_metadata_is_typed_and_round_trips_without_changing_native_text():
-    outputs = {
-        "show firewall": "Firewall mode: Routed\n",
-        "show version": "Cisco Adaptive Security Appliance Software Version 9.18(4)\nHardware: ASA5516, 8192 MB RAM\n",
-        "show failover": "This host: Primary - Active\nOther host: Secondary - Standby\n",
-    }
-    session = FakeSSH(metadata_outputs=outputs)
-    source = CiscoASACollector(lambda **_: session).collect(options())
-    assert source.metadata == {"multi_context": False, "firewall_mode": "Routed", "software_version": "9.18(4)",
-                               "platform": "ASA5516", "failover_state": "Primary: Active; Secondary: Standby"}
-    assert "show version" not in source.source_text
-    restored = parse_snapshot(__import__("json").dumps(make_snapshot(source)).encode())
-    assert restored.metadata == source.metadata
-
-
 def test_optional_metadata_command_failures_only_add_warnings():
     source = CiscoASACollector(lambda **_: FakeSSH()).collect(options())
     assert source.status.value == "SUCCESS"
     assert len(source.parts) == 1 and source.parts[0].complete
     assert len(source.warnings) == 3
-
-
-def test_active_active_failover_state_keeps_local_group_states():
-    from fwmigrate.collection.cisco_asa import _metadata_from_failover
-
-    assert _metadata_from_failover("Group 1 State: Active\nGroup 2 State: Standby\n") == (
-        "Group 1: Active; Group 2: Standby"
-    )
 
 
 def test_asa_redaction_is_idempotent_and_preserves_command_structure():

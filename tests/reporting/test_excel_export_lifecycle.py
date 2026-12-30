@@ -243,3 +243,26 @@ def test_fortigate_excel_lifecycle_uses_cache_without_network(monkeypatch):
     assert 'Summary' in workbook.sheetnames
     workbook.close()
 
+
+def test_export_service_closes_output_on_failure(monkeypatch):
+    from fwmigrate.application.contracts import SourceInput
+    from fwmigrate.application.dependencies import build_application_dependencies
+    from fwmigrate.application.source.export import SourceExportService
+    from fwmigrate.application.source.intake import SourceIntakeService
+    from fwmigrate.source_reporting import ExcelExportProfile, source_reporters
+    from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
+
+    register_builtin_source_reporters()
+    deps = build_application_dependencies(source_reporters=source_reporters, use_cache=False)
+    entry = SourceIntakeService(deps).analyze(
+        SourceInput(vendor="fortigate", raw_bytes=SOURCE.encode(), filename="site.conf")
+    )
+
+    def fail_export(*args, **kwargs):
+        raise RuntimeError("write fail")
+
+    stream = BytesIO()
+    monkeypatch.setattr(source_reporters.get("fortigate"), "export_excel", fail_export)
+    with pytest.raises(RuntimeError, match="write fail"):
+        SourceExportService(deps).export_excel(entry, profile=ExcelExportProfile.FAST, output=stream)
+    assert stream.closed

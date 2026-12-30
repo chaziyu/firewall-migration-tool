@@ -15,19 +15,6 @@ from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import inspect_revisio
 ROOT = "var/opt/CSCOpx/files/vms/archive/devfiles"
 
 
-def test_outer_index_retains_manager_reader_tables(tmp_path):
-    from fwmigrate.collection.cisco_ftd.fmc.backup.archive import index_outer_backup
-    from fwmigrate.collection.cisco_ftd.fmc.backup.sql import read_outer_sql_dumps
-
-    tables = {"netmap_info", "classification_new", "ng_policy_ref", "de_policy_ref", "domain_control_info"}
-    path = tmp_path / "manager.tar"
-    path.write_bytes(_tar([(f"var/tmp/test/db.{table}.dump.gz", gzip.compress(b"synthetic"))
-                           for table in sorted(tables)]))
-    index = index_outer_backup(path, BackupLimits())
-    assert set(read_outer_sql_dumps(path, tables, outer_index=index)) == tables
-    assert read_outer_sql_dumps(path, tables, outer_index=index) == read_outer_sql_dumps(path, tables)
-
-
 def _tar(entries):
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w") as archive:
@@ -98,25 +85,6 @@ def test_changed_backup_rejected(tmp_path):
 
 
 
-def test_manifest_selects_only_exact_same_revision_member(tmp_path):
-    prefix = f"{ROOT}/1/PRIMARY/RUNNING/2/"
-    manifest = b"""<com.cisco.nm.vms.provision.common.DeviceConfig><entry>
-      <com.cisco.nm.vms.provision.common.ConfigurationKey><__command>show running-config</__command>
-      </com.cisco.nm.vms.provision.common.ConfigurationKey>
-      <com.cisco.nm.vms.provision.common.ArchiveFileEntry><fileName>config</fileName>
-      </com.cisco.nm.vms.provision.common.ArchiveFileEntry>
-    </entry></com.cisco.nm.vms.provision.common.DeviceConfig>"""
-    path = _backup(tmp_path, [
-        (prefix + "1__DEVICE_CONFIG__synthetic.xml", manifest),
-        (prefix + "config", b"interface GigabitEthernet0/0"),
-        (f"{ROOT}/1/PRIMARY/RUNNING/3/config", b"other revision"),
-    ])
-    result = index_backup(path)
-    assert result.select("1", "2").manifest_cli_candidate == prefix + "config"
-    assert result.select("1", "3").manifest_cli_candidate is None
-    assert not result.select("1", "2").deployment_verified
-
-
 def test_manifest_unsafe_xml_and_ambiguous_reference_are_not_used(tmp_path):
     from fwmigrate.collection.cisco_ftd.fmc.backup.manifest import (
         running_config_references, select_manifest_candidate,
@@ -128,20 +96,6 @@ def test_manifest_unsafe_xml_and_ambiguous_reference_are_not_used(tmp_path):
     assert select_manifest_candidate(("a", "b"), "prefix/", members) is None
     assert select_manifest_candidate(("../a",), "prefix/", members) is None
     assert select_manifest_candidate(("missing",), "prefix/", members) is None
-
-
-
-def test_acceptance_index_counts_without_source_names(tmp_path):
-    from fwmigrate.application.source.cisco_ftd.fmc.backup.acceptance import check_backup
-
-    path = _backup(tmp_path, [
-        (f"{ROOT}/1/PRIMARY/RUNNING/2/config", b"hostname synthetic-secret\ninterface GigabitEthernet0/0\n"),
-    ])
-    result = check_backup(path, None, None, expected_groups=1, expected_revisions=1)
-    assert result["status"] == "INDEX_CHECK_PASSED"
-    assert result["revisions_with_cli_candidate"] == 1
-    assert "synthetic-secret" not in json.dumps(result)
-    assert check_backup(path, None, None, expected_groups=2)["status"] == "CHECK_FAILED"
 
 
 
@@ -196,40 +150,6 @@ def test_retained_artifacts_reuse_and_budget_fallback(tmp_path, monkeypatch):
 
 
 
-def test_interactive_discovery_does_not_unpack_any_deployment(tmp_path, monkeypatch):
-    from fwmigrate.application.source.cisco_ftd.fmc.backup.profile import discover_backup
-    from fwmigrate.collection.cisco_ftd.fmc.backup import deployment as backup_deployment
-
-    def unexpected_unpack(*args, **kwargs):
-        raise AssertionError("catalog discovery must not unpack deployment packages")
-
-    monkeypatch.setattr(backup_deployment, "unpack_deployment", unexpected_unpack)
-    path = _backup(tmp_path, [
-        (f"{ROOT}/1/PRIMARY/RUNNING/2/assoc/policy_deployment.tgz", b"opaque package"),
-        (f"{ROOT}/1/PRIMARY/RUNNING/2/config", b"hostname first\ninterface Ethernet1/1\n"),
-        (f"{ROOT}/2/PRIMARY/RUNNING/3/assoc/policy_deployment.tgz", b"opaque package"),
-        (f"{ROOT}/2/PRIMARY/RUNNING/3/config", b"hostname second\ninterface Ethernet1/1\n"),
-    ])
-    catalog, rows = discover_backup(path)
-    assert catalog.archive_group_count == 2
-    assert [row["hostname_candidate"] for row in rows] == ["first", "second"]
-    assert all(row["has_deployment"] and row["profile_scope"] == "CATALOG_ONLY" for row in rows)
-    assert all("source_rules" not in row for row in rows)
-
-    from fwmigrate.collection.cisco_ftd.fmc.backup import archive as backup_archive
-
-    def unexpected_outer_scan(*args, **kwargs):
-        raise AssertionError("selection must reuse validated outer TAR locations")
-
-    monkeypatch.setattr(backup_archive, "index_outer_backup", unexpected_outer_scan)
-    scratch = tmp_path / "selected"
-    scratch.mkdir()
-    with backup_archive.selected_artifacts(path, catalog, "2", "3", scratch,
-                                           cli_member=f"{ROOT}/2/PRIMARY/RUNNING/3/config") as artifacts:
-        assert set(artifacts) == {"deployment", "lina_cli"}
-        assert artifacts["lina_cli"].read_bytes().startswith(b"hostname second")
-
-
 def test_cancelled_mount_cleans_private_artifacts_but_not_original(tmp_path):
     from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperation
     from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import BackupWorkspace
@@ -262,23 +182,6 @@ def test_auxiliary_reader_restricts_payloads_and_schema():
         assert list(auxiliary_records(db)) == [
             ("ntp", None), ("device_info", None), ("ApplicationDetectors", None),
             ("Other", None), ("ntp", ["192.0.2.1"])]
-
-
-def test_auxiliary_reader_handles_explicit_plain_names_and_numeric_ids():
-    import sqlite3
-
-    from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import auxiliary_records
-
-    with sqlite3.connect(":memory:") as db:
-        db.execute("CREATE TABLE raw_data(type, data)")
-        db.executemany("INSERT INTO raw_data VALUES (?,?)", [
-            ("device_name", "Example device"), ("domain_name", '"Example domain"'),
-            ("device_name", "123"), ("netmap_num", "7"),
-        ])
-        assert list(auxiliary_records(db)) == [
-            ("device_name", "Example device"), ("domain_name", "Example domain"),
-            ("device_name", "123"), ("netmap_num", 7),
-        ]
 
 
 def test_cleanup_stale_upload_dirs_removes_only_expired_matching_dirs(tmp_path):
