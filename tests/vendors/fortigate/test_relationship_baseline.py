@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 BASELINE = ROOT / "docs/baselines/fortigate_relationships_r1_snapshot.json"
 INVENTORY = ROOT / "docs/baselines/fortigate_relationships_r1_inventory.json"
 METRICS = ROOT / "docs/baselines/fortigate_relationships_r1_metrics.json"
+R8_METRICS = ROOT / "docs/baselines/fortigate_relationships_r8_metrics.json"
 
 
 def test_relationship_snapshot_matches_pinned_baseline():
@@ -146,6 +147,26 @@ def test_ipam_pool_resolution_uses_parent_scoped_analysis_index():
     assert resolve_ipam_pool(ipam, "pool-b", index=index) == "MATCHED"
     assert resolve_ipam_pool(ipam, "missing", index=index) == "Missing from source (backup may be incomplete)"
     assert resolve_ipam_pool(other_ipam, "pool-a", index=build_ipam_pool_index(other_ipam)) == "MATCHED"
+
+
+def test_r8_metrics_record_clean_repeated_workloads_and_index_effects():
+    metrics = json.loads(R8_METRICS.read_text(encoding="utf-8"))
+    expected_scales = {"1x", "2x", "4x", "8x"}
+    assert metrics["source_revision"].startswith("933a225")
+    assert metrics["working_tree_dirty"] is False
+    assert len(metrics["raw_clean_runs"]) == 2
+    assert all(not run["working_tree_dirty"] for run in metrics["raw_clean_runs"])
+    assert set(metrics["isolated_scaling"]) == {"address_policy", "sdwan", "switch"}
+    assert all(set(item["scales"]) == expected_scales for item in metrics["isolated_scaling"].values())
+    assert metrics["fsso_index_comparison"]["speedup_by_scale"]["8x"]["speedup"] > 15
+    assert metrics["ipam_index_comparison"]["8x"]["candidate_visits_linear"] == 4096
+    assert metrics["ipam_index_comparison"]["8x"]["candidate_visits_indexed"] == 64
+    assert metrics["managed_switch_vlan_cache_comparison"]["scales"]["8x"]["edge_count"] == 2816
+    assert all(
+        case["counts"]["where_used_graph_builds"] == 1
+        for run in metrics["raw_clean_runs"]
+        for case in run["cases"].values()
+    )
 
 
 def test_managed_switch_vlan_resolution_is_cached_per_vdom_and_name(monkeypatch):
