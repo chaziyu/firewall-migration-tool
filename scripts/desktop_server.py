@@ -203,6 +203,13 @@ def main(argv: list[str] | None = None) -> int:
         stop_event.set()
     finally:
         try:
+            app = flask_state.get("app")
+            backup_workspace = app.extensions.get("fmc_backup_workspace") if app is not None else None
+            if backup_workspace is not None:
+                backup_workspace.clear()
+        except Exception:
+            pass
+        try:
             from fwmigrate.web_support.chat_service import chat_store
 
             chat_store.clear_all()

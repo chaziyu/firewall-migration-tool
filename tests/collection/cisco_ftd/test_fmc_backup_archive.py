@@ -279,3 +279,55 @@ def test_auxiliary_reader_handles_explicit_plain_names_and_numeric_ids():
             ("device_name", "Example device"), ("domain_name", "Example domain"),
             ("device_name", "123"), ("netmap_num", 7),
         ]
+
+
+def test_cleanup_stale_upload_dirs_removes_only_expired_matching_dirs(tmp_path):
+    import os
+    import time
+
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import (
+        cleanup_stale_upload_dirs,
+    )
+
+    old_ts = time.time() - 3600
+    stale = tmp_path / "fwmigrate-fmc-upload-stale"
+    stale.mkdir()
+    (stale / "source.tar").write_bytes(b"old")
+    os.utime(stale, (old_ts, old_ts))
+
+    excluded = tmp_path / "fwmigrate-fmc-upload-excluded"
+    excluded.mkdir()
+    os.utime(excluded, (old_ts, old_ts))
+
+    fresh = tmp_path / "fwmigrate-fmc-upload-fresh"
+    fresh.mkdir()
+
+    unrelated = tmp_path / "other-dir"
+    unrelated.mkdir()
+    os.utime(unrelated, (old_ts, old_ts))
+
+    removed = cleanup_stale_upload_dirs(900, temp_dir=tmp_path, exclude=excluded)
+
+    assert removed == 1
+    assert not stale.exists()
+    assert excluded.exists()
+    assert fresh.exists()
+    assert unrelated.exists()
+
+
+def test_fmc_backup_registers_atexit_cleanup(monkeypatch):
+    import atexit
+    from flask import Flask
+
+    from fwmigrate.web_api.fmc_backup import register_fmc_backup_routes
+
+    registered = []
+    monkeypatch.setattr(atexit, "register", lambda fn, *a, **kw: registered.append((fn, a, kw)))
+
+    app = Flask(__name__)
+    app.config["WEB_MODE"] = "local"
+    app.config["BROWSER_RUNTIME"] = False
+    register_fmc_backup_routes(app)
+
+    workspace = app.extensions["fmc_backup_workspace"]
+    assert any(fn == workspace.clear for fn, _a, _kw in registered)

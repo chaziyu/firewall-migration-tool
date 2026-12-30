@@ -8,8 +8,10 @@ migration endpoints.
 from __future__ import annotations
 
 import hashlib
+import os
 import secrets
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -22,6 +24,39 @@ from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits, file
 MAX_ARCHIVE_BYTES = BackupLimits().archive_bytes
 _CHUNK = 1024 * 1024
 _TTL_SECONDS = 900
+_UPLOAD_DIR_PREFIX = "fwmigrate-fmc-upload-"
+
+
+def cleanup_stale_upload_dirs(max_age_seconds=_TTL_SECONDS, *, temp_dir=None, exclude=None):
+    """Best-effort removal of orphaned FMC upload temp directories older than max_age_seconds."""
+    root = Path(temp_dir) if temp_dir is not None else Path(tempfile.gettempdir())
+    excluded = Path(exclude).resolve() if exclude is not None else None
+    cutoff = time.time() - max(0, max_age_seconds)
+    removed = 0
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.name.startswith(_UPLOAD_DIR_PREFIX):
+            continue
+        try:
+            st = entry.stat(follow_symlinks=False)
+            if not stat.S_ISDIR(st.st_mode) or entry.is_symlink():
+                continue
+            if getattr(st, "st_file_attributes", 0) & 0x400:
+                continue
+            if st.st_mtime > cutoff:
+                continue
+            target = Path(entry.path)
+            if excluded is not None and target.resolve() == excluded:
+                continue
+            shutil.rmtree(target)
+            if not target.exists():
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 class BackupWorkspace:
@@ -51,8 +86,12 @@ class BackupWorkspace:
             self._timer.cancel()
             self._timer = None
         if self._directory is not None:
-            self._directory.cleanup()
+            directory = self._directory
             self._directory = None
+            try:
+                directory.cleanup()
+            except OSError:
+                pass
         self._owner = self._token = self._catalog = self._digest = self._entry = self._path = None
         self._selection = None
         self._search_index = None
@@ -114,7 +153,8 @@ class BackupWorkspace:
                 self._owner, self._token = owner, secrets.token_urlsafe(32)
             try:
                 if offset == 0:
-                    self._directory = tempfile.TemporaryDirectory(prefix="fwmigrate-fmc-upload-")
+                    cleanup_stale_upload_dirs(max(_TTL_SECONDS, self._ttl or 0))
+                    self._directory = tempfile.TemporaryDirectory(prefix=_UPLOAD_DIR_PREFIX)
                     if shutil.disk_usage(self._directory.name).free < total + 384 * 1024**2:
                         raise CollectionError("Insufficient temporary disk space for FMC backup.")
                     self._upload = (total, 0, hashlib.sha256())
