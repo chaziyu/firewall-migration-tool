@@ -9,7 +9,7 @@ from fwmigrate.vendors.cisco_ftd.export.excel import export_ftd_excel
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
 from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.adapter import add_snapshot_vpn
 from fwmigrate.vendors.cisco_ftd.web_report import build_ftd_preview
-from fwmigrate.vendors.cisco_ftd.fmc.backup import snapshot_objects
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot import objects as snapshot_objects
 
 
 def test_vms_objects_and_links_remain_separate_from_deployment(tmp_path):
