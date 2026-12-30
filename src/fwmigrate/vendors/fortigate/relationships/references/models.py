@@ -205,14 +205,23 @@ class ReferenceIndex:
         compare=False,
         metadata={"snapshot": False},
     )
+    _candidate_occurrences: list[tuple[ReferenceKey, ReferenceCandidate]] = dataclass_field(
+        default_factory=list,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata={"snapshot": False},
+    )
 
     def __post_init__(self) -> None:
         # These maps are the canonical resolution store. Their dataclass
         # metadata keeps them out of stable snapshot projections.
         for key, target in self.scoped_objects.items():
             candidate = ReferenceCandidate(target, _source_identity(target))
-            self._candidates_by_key.setdefault(ReferenceKey(key.scope, key.kind, key.name), []).append(candidate)
+            reference_key = ReferenceKey(key.scope, key.kind, key.name)
+            self._candidates_by_key.setdefault(reference_key, []).append(candidate)
             self._candidates_by_name.setdefault((key.scope, key.kind, key.name), []).append(candidate)
+            self._candidate_occurrences.append((reference_key, candidate))
 
     def add(
         self,
@@ -236,6 +245,7 @@ class ReferenceIndex:
         name_candidates = self._candidates_by_name.setdefault(name_key, [])
         is_duplicate = bool(name_candidates)
         name_candidates.append(candidate)
+        self._candidate_occurrences.append((key, candidate))
 
         scoped_key = ScopedReferenceKey(scope, kind, name)
         self.scoped_objects.setdefault(scoped_key, target)
@@ -248,6 +258,10 @@ class ReferenceIndex:
 
         if scope.kind == "vdom":
             self.objects.setdefault(kind, {}).setdefault((scope.vdom, name), target)
+
+    def iter_candidates(self):
+        """Iterate canonical candidate occurrences in registration order."""
+        return iter(self._candidate_occurrences)
 
     def _candidates_for(
         self,

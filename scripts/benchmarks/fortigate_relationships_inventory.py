@@ -32,19 +32,20 @@ def _call_name(node: ast.Call) -> str:
     return ""
 
 
-def _registration_inventory(index_path: Path) -> list[dict[str, Any]]:
-    source = index_path.read_text(encoding="utf-8")
+def _registration_inventory(registration_path: Path) -> list[dict[str, Any]]:
+    source = registration_path.read_text(encoding="utf-8")
     tree = ast.parse(source)
-    build = next(node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "build_reference_index")
     result = []
-    for node in ast.walk(build):
+    # Include helper functions called by the canonical builder, such as the
+    # parent-aware SD-WAN and managed-switch candidate registration routines.
+    for node in ast.walk(tree):
         if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name) or node.value.id != "ReferenceKind":
             continue
         result.append({
             "line": node.lineno,
             "kind": node.attr,
             "source": source.splitlines()[node.lineno - 1].strip(),
-            "operation": "reference candidate registration in build_reference_index",
+            "operation": "reference candidate registration in registration module",
         })
     unique = {(item["line"], item["kind"]): item for item in result}
     return sorted(unique.values(), key=lambda item: (item["line"], item["kind"]))
@@ -120,7 +121,7 @@ def build_inventory(root: Path) -> dict[str, Any]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (node.name.startswith("resolve_") or node.name.startswith("index_")):
                 special_resolvers.append({"path": f"src/fwmigrate/{relative}", "name": node.name, "line": node.lineno})
 
-    registrations = _registration_inventory(fortigate / "relationships/references/index.py")
+    registrations = _registration_inventory(fortigate / "relationships/references/registration.py")
     for item in kinds:
         item["registration_sites"] = [site for site in registrations if site["kind"] == item["name"]]
         item["registration_status"] = (
