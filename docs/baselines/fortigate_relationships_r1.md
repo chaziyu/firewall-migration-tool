@@ -1,35 +1,72 @@
-# FortiGate relationships R1 — partial static audit
+# FortiGate relationships R1 — architecture audit and baseline
 
-**Gate: HOLD.** No production changes. Pinned baseline: `4d899ccde5963e5feed37eec959d1dae5cddcc9b`. The adjacent inventory records 67 ReferenceKind declarations, rule/registration lines, definitions and reference access in six core files with blob SHAs and line numbers. It is not a complete semantic inventory.
+**R1 gate: PASS.** This closes inventory and baseline work only. No relationship implementation changed in R1; R2–R10 remain to be completed sequentially.
 
-## Findings verified against baseline
+## Pinned source and runtime
 
-- `relationships/references/models.py`: scoped first-target storage and duplicate sets coexist with legacy VDOM buckets. Unknown scope is skipped at registration. R3 must preserve ambiguity and legacy view behavior while retaining all candidate occurrences.
-- `relationships/references/index.py`: SD-WAN members and health checks are registered by VDOM and child name/ID; SLA resolution is specialized. Managed-switch ID/name/serial aliases and switch-ID-separated port keys need parent-aware parity.
-- `relationships/references/broken.py`: status cache keys are (scope, name, kinds). Failed resolve_any calls lookup again to distinguish ambiguity. Callback receives (VDOM, name) before resolution, without full source identity. Preserve special rules and ordering.
-- `source_report.py` and `derived.py`: parse, extract, derive once, validate with derived views. Preview and Excel retain the same result. DerivedViews shares its reference index with broken-reference detection, interface/switch topology, NAT and VPN. FSSO evidence independently scans groups and policies.
-- `relationships/address_bindings.py`: _CONFIG_CACHE strongly retains last config; conservative ambiguity/cycle/depth and policy interface proof must remain intact.
-- `where_used.py`: VDOM + NUL + name graph IDs, addrgrp_member/vipgrp_member edges, application-derived cache. Existing root fallback is current behavior, not a proposed scope policy.
-- `policy_lookup.py`: bare group names in VDOM-keyed bundles, group_membership/vip_membership edges and separate IP indexes. Graph semantics are not yet proven equivalent.
-- `src/fwmigrate/analysis/objects/reference_graph.py`: existing native graph supports forward/reverse access, traversal, cycles and memory reporting; reuse where appropriate.
+- Source implementation baseline: `4d899ccde5963e5feed37eec959d1dae5cddcc9b` (the parent of the branch's static R1 inventory commit).
+- Branch checkout audited: `9cfba5be5c68f4a14752d3f681b883a784b83216`.
+- Python: CPython 3.14.10, Linux x86_64, glibc 2.41.
+- C++ compiler: g++ 14.2.0. Built the repository's eight native extensions using `scripts/build/build_native_exts.py`; `scripts/build/verify_native_runtime.py --install-root src` returned `ok: true` for all eight.
+- Synthetic source generators are deterministic and use no random seed. The benchmark records per-extension binary SHA-256 values and exact commands in the metrics JSON.
 
-## Unclosed R1 requirements
-
-1. Complete repository-wide consumer, conditional rule, specialized resolver and source identity inventory.
-2. Record interpreter, native build fingerprint, deterministic synthetic fixtures and runtime fingerprints (scope/parent/alias/cycle, callback, topology, VIP/FSSO, Web/Excel, conversion).
-3. Add dedicated relationship benchmark, baseline tests and 1x/2x/4x/8x cold/warm stage timings, work/edge counts, cache/graph builds and peak memory.
-4. Reproduce baseline from pinned revision, record results and investigate failures before R2.
-
-Existing execution commands (not run in this session):
+Reproduce the environment and artifacts from the repository root with a Python 3.14 environment and the project's documented extras:
 
 ```bash
-python -m pip install -e ".[dev,collection]"
-python scripts/build/build_native_exts.py
-python scripts/build/verify_native_runtime.py --install-root src
-python -m pytest tests/vendors/fortigate -q
-python -m pytest tests/analysis/test_reference_graph.py -q
-python -m scripts.benchmarks.fortigate_extraction_snapshot --output /tmp/fortigate_extraction_snapshot.json
-python -m scripts.benchmarks.benchmark_fortigate_topology_scaling --warmup 2 --repeat 7 --output /tmp/fortigate_topology_metrics.json
+python3.14 -m venv .venv
+.venv/bin/pip install -e ".[dev,collection]"
+.venv/bin/python scripts/build/build_native_exts.py
+.venv/bin/python scripts/build/verify_native_runtime.py --install-root src
+.venv/bin/python -m scripts.benchmarks.fortigate_relationships_inventory --output docs/baselines/fortigate_relationships_r1_inventory.json
+.venv/bin/python -m scripts.benchmarks.fortigate_relationships_snapshot --output docs/baselines/fortigate_relationships_r1_snapshot.json
+.venv/bin/python -m scripts.benchmarks.benchmark_fortigate_relationships --warmup 2 --repeat 7 --output docs/baselines/fortigate_relationships_r1_metrics.json
+.venv/bin/python -m pytest tests/vendors/fortigate -q
 ```
 
-GitHub source reads/writes available; local checkout failed DNS resolution and full regression workflow dispatch is unavailable. Historical extraction acceptance is not a new relationship baseline. No runtime fingerprints, test results or metrics fabricated. R1 is incomplete; R2–R10 not started. Keep model/extraction and main unchanged.
+The R1 test run passed **555 tests and 21 subtests** in 38.99 seconds. The initial run had one test-only failure: `find_spec()` raised when asked for a retired module whose parent package was absent. The test now treats that `ModuleNotFoundError` as the expected absence. No production code changed to address it.
+
+## Inventory and current architecture
+
+`fortigate_relationships_r1_inventory.json` is generated by an AST walk plus repository-wide consumer search. It retains the original pinned blob/line inventory and adds:
+
+- all 67 `ReferenceKind` values, their observed registration evidence, use counts and use files;
+- 90 `check(...)` occurrence sites in `broken.py`, including source expressions and nearby `if` conditions;
+- 13 specialized resolver/index functions, 30 direct relationship-consumer files, 33 direct legacy index access sites and 11 `on_reference` sites;
+- source identity/scope files, graph edge contracts, cache ownership, and the synthetic fixture and targeted-test catalogs.
+
+`SDWAN_HEALTH_CHECK_SLA` is intentionally resolved by parent-aware `resolve_sdwan_service_sla()` scanning rather than registered as a global candidate. All other reference kinds have registration evidence. This remains an R4/R5 migration target if the parent-scoped canonical index can preserve the current semantics.
+
+The following current behavior is established from source and tests and is preserved as R3 parity input:
+
+- `ReferenceIndex` maintains `scoped_objects` plus legacy VDOM `objects`, `duplicates`, and `duplicate_keys`. It stores the first target and records later duplicates; unknown scope is not indexed.
+- `resolve_any_in_scope()` collapses several failure modes to `None`. Broken-reference collection performs an additional lookup to distinguish ambiguity. Its callback receives `(vdom, name)` before resolution and is called for resolved references too.
+- `index.py` mixes candidate registration with administrator, IPAM, SD-WAN SLA, authentication, switch, proxy, DNS and Internet Service resolution helpers. `broken.py` gates some occurrences on whether candidate buckets exist.
+- Interface/VPN topology, managed-switch topology and SD-WAN projection have separate traversal and indexing paths. SD-WAN formatting helpers share a module with relationship decisions.
+- `where_used.py` and `policy_lookup.py` use distinct native graph edge types: `addrgrp_member`/`vipgrp_member` vs `group_membership`/`vip_membership`. The latter also owns its own VDOM-keyed name dictionaries and IP interval indexes. These graph contracts are not interchangeable without parity evidence.
+- `source_report.py` parses, extracts, builds derived views and validates once; the result is reused by Web and Excel. `DerivedViews` passes one index to broken-reference collection, topology, NAT and VPN. FSSO, multicast and VIP consumer work still scans independently. Application analysis/preview caches are owned by `AnalysisCache`, outside the source-report adapter.
+- Standalone topology, NAT/VPN transform, Excel policy, and broken-reference entry points can rebuild an index when no one is supplied. `address_bindings.py` retains a strong module-global `_CONFIG_CACHE`.
+
+R1 static fixture/test coverage is distributed across `test_reference_visibility.py`, `test_reference_semantics.py`, `test_scope_propagation.py`, `test_ipv6_semantics.py`, `test_sdwan_membership.py`, `test_interface_topology.py`, `test_fortilink_topology.py`, `test_vpn.py`, and `tests/analysis/test_reference_graph.py`. Together they exercise same/different VDOM names, explicit global ownership and unknown scope, address-family collisions, duplicate aliases/candidates, nested and cyclic groups, SD-WAN membership, switch ancestry, and VPN attachment. The stable output snapshot uses four sanitized checked-in fixtures and contains only identities, structures, counts and hashes; it does not copy source text or raw reports.
+
+## Reproducible baseline artifacts
+
+- `fortigate_relationships_r1_snapshot.json` fingerprints target identities and candidate keys, duplicates, resolved outcomes, broken findings, interface and managed-switch topology, FSSO evidence, VIP policy consumers, address-group graph cycles, where-used output, source coverage, Web output, fast/full Excel cell grids, and FortiGate-to-PAN-OS plan decisions. It covers four checked-in sanitized fixtures and one generated managed-switch fixture with a duplicate alias and a two-group cycle. A second fresh-process generation matched exactly. The snapshot normalizes model `explicit_fields` sets and the workbook's labeled `Generated UTC` cell only.
+- `fortigate_relationships_r1_metrics.json` contains 1x/2x/4x/8x samples, two warmups and seven measured runs per point, separate first-analysis times, per-stage medians/p95, source/candidate/findings/edge counts, reverse-query graph memory/build counts, peak RSS, interpreter/platform, native binary fingerprints and the invoked command.
+- `benchmark_fortigate_topology_scaling.py` remains the focused dense managed-switch and reporting benchmark for before/after comparisons. R1's dedicated workload combines address/policy pairs, SD-WAN members and managed switches; the separate depth and fan-out sweeps are recorded in the metrics artifact.
+
+Baseline mixed-workload counts grew from 101 to 360 reference candidates and from 10 to 80 managed-switch ports across 1x to 8x. The native where-used group graph grew from 6,984 to 34,904 bytes and was built once per instrumented query. Baseline medians are recorded per stage in the JSON; they are host-specific and are not performance claims.
+
+## R1 exit review
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Pin revision, interpreter and native runtime | Inventory metadata, metrics metadata and native verifier output | Pass |
+| Inventory kinds, rules, special resolvers and consumers | AST inventory plus hand-reviewed architecture notes | Pass |
+| Trace entry points, fallback index builds and cache ownership | `entrypoint_lifecycle` in inventory and findings above | Pass |
+| Record graph schemas and distinct query semantics | `graph_contracts` in inventory | Pass |
+| Stable relationship and public-output fingerprints | Snapshot script, checked-in snapshot and reproducibility test | Pass |
+| Synthetic scope, family, group, SD-WAN, switch, VPN and cycle coverage | Existing focused tests plus four sanitized snapshot fixtures | Pass |
+| Cold/warm stages, 1x/2x/4x/8x and group stress | Checked-in metrics artifact; 2 warmups and 7 measured runs | Pass |
+| Existing regression failures investigated | Retired-module lookup test corrected; FortiGate suite green | Pass |
+
+The baseline is reproducible for this pinned host/native build. Desktop packaging, Static Web/WASM, Windows acceptance, frontend and full-repository regression remain R10 requirements and are not claimed here. No transformation, reporting, parser or relationship behavior was changed during R1.

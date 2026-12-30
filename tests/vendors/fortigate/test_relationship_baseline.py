@@ -1,0 +1,57 @@
+"""Deterministic R1 relationship and report fingerprints for synthetic fixtures."""
+
+import json
+from pathlib import Path
+
+from scripts.benchmarks.fortigate_relationships_snapshot import build_snapshot
+
+
+ROOT = Path(__file__).resolve().parents[3]
+BASELINE = ROOT / "docs/baselines/fortigate_relationships_r1_snapshot.json"
+INVENTORY = ROOT / "docs/baselines/fortigate_relationships_r1_inventory.json"
+METRICS = ROOT / "docs/baselines/fortigate_relationships_r1_metrics.json"
+
+
+def test_relationship_snapshot_matches_pinned_baseline():
+    expected = json.loads(BASELINE.read_text(encoding="utf-8"))
+    assert build_snapshot(ROOT) == expected
+
+
+def test_relationship_snapshot_covers_all_reference_kinds_and_public_surfaces():
+    snapshot = json.loads(BASELINE.read_text(encoding="utf-8"))
+    fixtures = snapshot["fixtures"]
+    assert len(fixtures) >= 4
+    assert all(len(item["reference_kinds"]) == 67 for item in fixtures.values())
+    assert any(item["broken_references"] for item in fixtures.values())
+    assert any(item["fsso_evidence"] for item in fixtures.values())
+    assert all(item["interface_topology"] is not None for item in fixtures.values())
+    assert all(item["source_coverage"] for item in fixtures.values())
+    assert all(item["web_report"]["fingerprint"] for item in fixtures.values())
+    assert all(item["excel"]["fast"]["sheets"] and item["excel"]["full"]["sheets"] for item in fixtures.values())
+    assert all(item["conversion_fingerprint"] for item in fixtures.values())
+
+
+def test_relationship_inventory_records_rules_consumers_and_special_resolution():
+    inventory = json.loads(INVENTORY.read_text(encoding="utf-8"))
+    assert inventory["status"] == "complete_source_inventory"
+    assert len(inventory["reference_kinds"]) == 67
+    assert all(item["registration_status"] != "unregistered" for item in inventory["reference_kinds"])
+    assert next(item for item in inventory["reference_kinds"] if item["name"] == "SDWAN_HEALTH_CHECK_SLA")["registration_status"] == "parent_scoped_special_resolver"
+    assert len(inventory["broken_reference_check_sites"]) == 90
+    assert len(inventory["reference_consumers"]) >= 30
+    assert "addrgrp_member" in inventory["graph_contracts"]["where_used"]["edge_types"]
+    assert "group_membership" in inventory["graph_contracts"]["policy_lookup"]["edge_types"]
+
+
+def test_relationship_benchmark_records_scale_and_graph_work_counts():
+    metrics = json.loads(METRICS.read_text(encoding="utf-8"))
+    expected_cases = {"1x", "2x", "4x", "8x"}
+    assert set(metrics["cases"]) == expected_cases
+    assert set(metrics["separate_group_depth_and_fanout_stress"]) == {"depth", "fanout"}
+    for cases in (metrics["cases"], *metrics["separate_group_depth_and_fanout_stress"].values()):
+        assert set(cases) == expected_cases
+        for case in cases.values():
+            assert case["warmups"] == 2
+            assert case["measured_runs"] == 7
+            assert case["counts"]["where_used_graph_builds"] == 1
+            assert case["native_graph_memory_bytes"] > 0

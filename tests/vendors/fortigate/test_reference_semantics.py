@@ -6,6 +6,7 @@ from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.objects.service import FGService
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
 from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPRealServer
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
@@ -19,6 +20,7 @@ from fwmigrate.vendors.fortigate.model.identity.user import FGLocalUser, FGUserG
 from fwmigrate.vendors.fortigate.model.identity.ldap import FGLDAPServer
 from fwmigrate.vendors.fortigate.model.identity.saml import FGSAMLServer
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
+from fwmigrate.vendors.fortigate.model.switching.managed_switch import FGManagedSwitch
 from fwmigrate.vendors.fortigate.relationships.references import (
     ReferenceKind,
     build_reference_index,
@@ -27,6 +29,31 @@ from fwmigrate.vendors.fortigate.relationships.references import (
 
 
 class ReferenceSemanticsTest(unittest.TestCase):
+    def test_managed_switch_aliases_and_sdwan_member_ids_remain_parent_scoped(self):
+        config = FortiGateConfig(
+            switching={"managed_switches": [
+                FGManagedSwitch(switch_id="SW-A", name="shared-alias", sn="SERIAL-A", owner_vdom="root"),
+                FGManagedSwitch(switch_id="SW-B", name="shared-alias", sn="SERIAL-B", owner_vdom="root"),
+                FGManagedSwitch(switch_id="SW-C", name="shared-alias", sn="SERIAL-C", owner_vdom="branch"),
+            ]},
+            network={"sdwan_settings": [
+                FGSDWANSettings(vdom="root", members=[
+                    {"seq_num": 1, "interface": "wan-a"},
+                    {"seq_num": 1, "interface": "wan-b"},
+                ]),
+                FGSDWANSettings(vdom="branch", members=[{"seq_num": 1, "interface": "wan-c"}]),
+            ]},
+        )
+        index = build_reference_index(config)
+        root = FGSourceScope(kind="vdom", vdom="root")
+        branch = FGSourceScope(kind="vdom", vdom="branch")
+
+        assert index.lookup(ReferenceKind.MANAGED_SWITCH, scope=root, name="shared-alias") == ("Ambiguous", None)
+        assert index.lookup(ReferenceKind.MANAGED_SWITCH, scope=branch, name="shared-alias")[0] == "Resolved"
+        assert index.lookup(ReferenceKind.MANAGED_SWITCH, scope=root, name="SERIAL-A")[0] == "Resolved"
+        assert index.lookup(ReferenceKind.SDWAN_MEMBER, scope=root, name="1") == ("Ambiguous", None)
+        assert index.lookup(ReferenceKind.SDWAN_MEMBER, scope=branch, name="1")[0] == "Resolved"
+
     def test_administrator_remote_groups_are_scoped_and_report_matches(self):
         config = FortiGateConfig(
             system={

@@ -42,9 +42,13 @@ def test_handlers_and_desktop_targets_use_canonical_modules():
     for module in TARGET_MODULES:
         if module.startswith("fwmigrate.vendors.fortigate.extraction."):
             assert find_spec(module) is not None, module
-    assert find_spec(
-        "fwmigrate.vendors.fortigate.extraction.selected_sections.registry"
-    ) is None
+    try:
+        obsolete_registry = find_spec(
+            "fwmigrate.vendors.fortigate.extraction.selected_sections.registry"
+        )
+    except ModuleNotFoundError:
+        obsolete_registry = None
+    assert obsolete_registry is None
 
 
 def test_dispatch_matches_accepted_order_and_arguments():
