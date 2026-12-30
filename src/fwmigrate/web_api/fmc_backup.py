@@ -27,8 +27,8 @@ def register_fmc_backup_routes(app):
         nonlocal workspace, operations
         if workspace is not None:
             return
-        from fwmigrate.application.source.fmc_backup_workspace import BackupWorkspace
-        from fwmigrate.application.source.fmc_backup_operation import BackupOperations
+        from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import BackupWorkspace
+        from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperations
 
         operations = BackupOperations()
         workspace = BackupWorkspace(threaded_expiry=not browser)
@@ -69,7 +69,7 @@ def register_fmc_backup_routes(app):
     def operation():
         progress = request.environ.get("fwmigrate.browser_progress")
         if app.config.get("BROWSER_RUNTIME") and progress is not None:
-            from fwmigrate.application.source.fmc_backup_operation import BackupOperation
+            from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperation
             return BackupOperation(_source_session_id(), progress=progress)
         token = request.headers.get("X-FMC-Operation")
         if token is None:
@@ -111,7 +111,7 @@ def register_fmc_backup_routes(app):
         if selected is None:
             raise CollectionError("Native FMC file selection expired or changed.")
         path, identity = selected
-        from fwmigrate.application.source.fmc_backup_workspace import MAX_ARCHIVE_BYTES
+        from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import MAX_ARCHIVE_BYTES
 
         return jsonify(success=True, **workspace.stage_mounted(
             _source_session_id(), path, max_bytes=MAX_ARCHIVE_BYTES,
@@ -120,7 +120,7 @@ def register_fmc_backup_routes(app):
     @app.post("/api/fmc-backup/upload")
     @local_only
     def upload():
-        from fwmigrate.application.source.fmc_backup_workspace import MAX_ARCHIVE_BYTES
+        from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import MAX_ARCHIVE_BYTES
 
         mounted = request.environ.get("fwmigrate.browser_mount") if app.config.get("BROWSER_RUNTIME") else None
         if mounted:

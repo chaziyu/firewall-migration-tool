@@ -15,6 +15,7 @@ from ...model import (
     CiscoFTDManagementSetting,
     CiscoFTDReference,
 )
+from .provenance import lina_source_provenance
 from .lina_vpn import VpnClauses
 
 _NAME = r"[A-Za-z0-9_.:/@+-]{1,128}"
@@ -34,7 +35,7 @@ _SAFE_AAA_CHILD = re.compile(
 )
 
 
-def _record_local_user(config, seen_users: set[str], name: str, rest: str, line_no: int) -> None:
+def _record_local_user(config, seen_users: set[str], name: str, rest: str, line_no: int, member: str | None) -> None:
     key = name.casefold()
     if key in seen_users:
         return
@@ -47,6 +48,11 @@ def _record_local_user(config, seen_users: set[str], name: str, rest: str, line_
     }
     if priv_match:
         attrs["privilege"] = int(priv_match[1])
+    if member:
+        attrs.update(lina_source_provenance(
+            config, member=member, source_path="lina/identity/users",
+            resource_kind="local-realm-user", line_start=line_no,
+        ))
     config.local_realm_users.append(CiscoFTDLocalRealmUser(
         name=name,
         username=name,
@@ -57,7 +63,7 @@ def _record_local_user(config, seen_users: set[str], name: str, rest: str, line_
     ))
 
 
-def _flush_aaa_servers(config, servers: dict[str, dict[str, Any]]) -> None:
+def _flush_aaa_servers(config, servers: dict[str, dict[str, Any]], member: str | None) -> None:
     for name, info in servers.items():
         values = []
         if info.get("protocol"):
@@ -81,6 +87,10 @@ def _flush_aaa_servers(config, servers: dict[str, dict[str, Any]]) -> None:
                 "hosts": info.get("hosts") or [],
                 "secret_configured": bool(info.get("secret_configured")),
                 **{k: v for k, v in (info.get("attributes") or {}).items()},
+                **(lina_source_provenance(
+                    config, member=member, source_path="lina/identity/aaa-servers",
+                    resource_kind="aaa-server", line_start=info["line"],
+                ) if member and info.get("line") else {}),
             },
         ))
 
@@ -125,6 +135,10 @@ def _flush_group_policies(config, policies: dict[str, dict[str, Any]], member: s
                 "source_line_number": info["line"],
                 "backup_member": member,
                 "backup_source_verified": False,
+                **(lina_source_provenance(
+                    config, member=member, source_path="lina/identity/group-policies",
+                    resource_kind="group-policy", line_start=info["line"],
+                ) if member else {}),
             },
         ))
 
@@ -184,13 +198,15 @@ def add_lina_identity(config, text: str, member: str | None = None) -> dict[str,
         if not indented:
             current_aaa = None
             if (match := _USERNAME.fullmatch(stripped)):
-                _record_local_user(config, seen_users, match[1], match[2], line_no)
+                _record_local_user(config, seen_users, match[1], match[2], line_no, member)
             elif (match := _AAA_PROTO.fullmatch(stripped)):
-                info = aaa_servers.setdefault(match[1], {"protocol": match[2].lower(), "hosts": [], "attributes": {}, "secret_configured": False})
+                info = aaa_servers.setdefault(match[1], {"protocol": match[2].lower(), "hosts": [],
+                                                         "attributes": {}, "secret_configured": False, "line": line_no})
                 info["protocol"] = match[2].lower()
             elif (match := _AAA_HOST.fullmatch(stripped)):
                 current_aaa = match[1]
-                info = aaa_servers.setdefault(current_aaa, {"protocol": None, "hosts": [], "attributes": {}, "secret_configured": False})
+                info = aaa_servers.setdefault(current_aaa, {"protocol": None, "hosts": [],
+                                                            "attributes": {}, "secret_configured": False, "line": line_no})
                 host_label = f"{match[3]} ({match[2]})" if match[2] else match[3]
                 if host_label not in info["hosts"]:
                     info["hosts"].append(host_label)
@@ -213,7 +229,7 @@ def add_lina_identity(config, text: str, member: str | None = None) -> dict[str,
               and record["name"] in group_policies and record.get("section") == "attributes"):
             _apply_group_policy_setting(group_policies[record["name"]], record)
 
-    _flush_aaa_servers(config, aaa_servers)
+    _flush_aaa_servers(config, aaa_servers, member)
     _flush_group_policies(config, group_policies, member)
     summary = {
         "local_users": len(config.local_realm_users) - user_count_before,

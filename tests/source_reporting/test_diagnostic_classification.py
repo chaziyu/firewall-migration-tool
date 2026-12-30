@@ -1,5 +1,4 @@
 from collections import Counter
-from types import SimpleNamespace
 
 import pytest
 
@@ -9,6 +8,7 @@ from fwmigrate.extraction.diagnostics import (
 )
 from fwmigrate.source_reporting.diagnostics import append_reference_findings
 from fwmigrate.vendors.cisco_ftd.diagnostics import fmc_coverage_rows, fmc_inventory_count, fmc_inventory_rows
+from fwmigrate.vendors.cisco_ftd.model.source import CiscoFTDConfig
 from fwmigrate.source_reporting.diagnostic_excel import write_diagnostic_coverage, write_diagnostic_inventory
 
 
@@ -54,15 +54,15 @@ def test_section_outcome_can_describe_mapping_without_a_typed_count():
 
 
 def test_fmc_field_buckets_and_safe_inventory_are_separate():
-    config = SimpleNamespace(source_plane="fmc-backup", snapshot_inventory=None, source_metadata={
-        "field_accounting": [
-            {"name": "Rule.enabled", "status": "Extracted", "count": 2, "source_plane": "vms", "target": None},
-            {"name": "Rule.enabled", "status": "Unverified", "count": 1, "source_plane": "vms", "target": None},
-            {"name": "CloudCategory.state", "status": "Validation only", "count": 4, "source_plane": "vms", "target": None},
-        ],
+    config = CiscoFTDConfig(source_plane="fmc-backup", source_metadata={
         "lina_acl_rows": [{"name": "acl", "line": 42, "source_plane": "fmc-backup-lina", "source_context": "rev:1",
                            "password": "secret-value", "raw_line": "password secret-value"}],
     })
+    config.set_field_accounting([
+        {"name": "Rule.enabled", "status": "Extracted", "count": 2, "source_plane": "vms", "target": None},
+        {"name": "Rule.enabled", "status": "Unverified", "count": 1, "source_plane": "vms", "target": None},
+        {"name": "CloudCategory.state", "status": "Validation only", "count": 4, "source_plane": "vms", "target": None},
+    ])
     coverage = list(fmc_coverage_rows(config))
     assert [(r["source_path"], r["status"], r["occurrences"]) for r in coverage] == [
         ("CloudCategory.state", "UNAVAILABLE", 4),
@@ -92,8 +92,12 @@ def test_fmc_mixed_path_buckets_match_leaf_distributions_and_are_order_independe
         {"name": "ServiceObject.protocol", "status": "Extracted", "count": 73, "source_plane": "fmc-backup", "target": None},
         {"name": "ServiceObject.protocol", "status": "Unavailable", "count": 1, "source_plane": "fmc-backup", "target": None},
     ]
-    forward = list(fmc_coverage_rows(SimpleNamespace(source_plane="fmc-backup", source_metadata={"field_accounting": entries})))
-    reverse = list(fmc_coverage_rows(SimpleNamespace(source_plane="fmc-backup", source_metadata={"field_accounting": list(reversed(entries))})))
+    forward_config = CiscoFTDConfig(source_plane="fmc-backup")
+    forward_config.set_field_accounting(entries)
+    reverse_config = CiscoFTDConfig(source_plane="fmc-backup")
+    reverse_config.set_field_accounting(list(reversed(entries)))
+    forward = list(fmc_coverage_rows(forward_config))
+    reverse = list(fmc_coverage_rows(reverse_config))
     assert forward == reverse
     by_path = {}
     for row in forward:

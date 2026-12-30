@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from ..model import CiscoFTDConfig
+from ..model import CiscoFTDConfig, CiscoFTDSourceCoverageArea
 from ..relationships.references import FTDReferenceIssue, FTDReferenceKind, FTDReferenceResolver
 from .objects import ANY_NETWORK_TOKENS, INTERFACE_OR_ZONE_KINDS, NETWORK_KINDS, SERVICE_KINDS
 
@@ -339,12 +339,12 @@ def resolve_zone_interfaces(resolver: FTDReferenceResolver, config: CiscoFTDConf
     incomplete_interfaces = any(
         part.name.endswith("/ftd_interfaces") and not part.complete for part in config.collection_metadata.parts
     )
-    archived = config.source_metadata.get("archived_device_evidence", {}) if config.source_plane == "fmc-backup" else {}
-    devices = set(archived.get("interface_device_uuids", ()))
-    devices.update(archived.get("policy_device_uuids", ()))
-    for ha in archived.get("ha_records", ()):
-        devices.update((ha["primary_uuid"], ha["original_primary_uuid"]))
-        devices.update(ha["secondary_uuids"] or ())
+    archived = config.archived_device_evidence if config.source_plane == "fmc-backup" else None
+    devices = set(archived.interface_device_uuids if archived else ())
+    devices.update(archived.policy_device_uuids if archived else ())
+    for ha in archived.ha_records if archived else ():
+        devices.update(uid for uid in (ha.primary_uuid, ha.original_primary_uuid) if uid)
+        devices.update(ha.secondary_uuids or ())
     interface_records = (*config.source_interfaces, *config.device_interfaces)
     for zone in config.security_zones:
         for ref in zone.interfaces or []:
@@ -372,7 +372,7 @@ def resolve_zone_interfaces(resolver: FTDReferenceResolver, config: CiscoFTDConf
             before = len(issues)
             resolve(zone, "interfaces", ref, (FTDReferenceKind.INTERFACE,), scope=str(device_id) if device_id else None)
             if (len(issues) > before and issues[-1].status == "UNRESOLVED"
-                    and archived.get("device_uuid_candidate") and device_id and device_id not in devices):
+                    and archived and archived.device_uuid_candidate and device_id and device_id not in devices):
                 issues[-1] = replace(issues[-1], status="OUT_OF_SCOPE", reason="outside-device-scope")
             elif len(issues) > before and incomplete_interfaces and issues[-1].status == "UNRESOLVED":
                 issues.pop()
@@ -474,12 +474,14 @@ def evaluate_source_plane_completeness(
     }
     if config.source_plane == "fmc-backup":
         result = {family: "unknown" for family in expected}
-        coverage = config.source_metadata.get("coverage", {})
+        coverage = config.source_coverage.root
         for family, area in (("network_objects", "objects"), ("security_zones", "zones"),
                              ("interfaces", "interfaces"), ("acp", "acp"), ("nat", "nat"),
                              ("routing", "routing"),
                              ("management", "management"), ("ha", "ha")):
-            result[family] = "partial" if coverage.get(area, {}).get("status") == "PARTIAL" else "unknown"
+            evidence = coverage.get(area)
+            result[family] = ("partial" if isinstance(evidence, CiscoFTDSourceCoverageArea)
+                              and evidence.status == "PARTIAL" else "unknown")
         for family in ("s2s_vpn", "ra_vpn", "dns", "intrusion", "acp_default_actions",
                        "acp_logging_settings", "acp_security_intelligence"):
             if expected[family] == "present":

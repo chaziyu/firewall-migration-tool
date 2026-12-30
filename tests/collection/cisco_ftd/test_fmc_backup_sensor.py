@@ -1,4 +1,4 @@
-from fwmigrate.collection.cisco_ftd.fmc.backup_sensor import parse_sensor_dump
+from fwmigrate.collection.cisco_ftd.fmc.backup.sensor import parse_sensor_dump
 import pytest
 
 

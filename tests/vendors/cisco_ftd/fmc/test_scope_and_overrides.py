@@ -1,5 +1,7 @@
 import json
 
+from fwmigrate.vendors.cisco_ftd.fmc.resolution.device_scope import _record_scope_values, resolve_device_scopes
+from fwmigrate.vendors.cisco_ftd.model import CiscoFTDConfig, CiscoFTDInterfaceSource
 from fwmigrate.vendors.cisco_ftd.source_analysis import extract_cisco_ftd_source
 
 
@@ -120,6 +122,39 @@ def test_device_scope_resolves_ha_cluster_inheritance_and_retains_source_invento
     assert scope.unassigned_nat_policy_ids == ("nat-unused",)
 
 
+def test_device_scope_reads_typed_record_ownership_when_legacy_fields_are_absent():
+    interface = CiscoFTDInterfaceSource(
+        name="GigabitEthernet0/0",
+        source_id="if-typed",
+        source_plane="fmc-rest",
+        source_attributes={
+            "source_provenance": {
+                "scope": {"ownership": "device", "device_id": "dev-typed"}
+            }
+        },
+    )
+    config = CiscoFTDConfig(
+        source_plane="fmc-rest-bundle",
+        source_interfaces=[interface],
+    )
+
+    scope = resolve_device_scopes(config)
+    assert scope.devices["dev-typed"].device_interface_ids == ("if-typed",)
+
+
+def test_explicit_global_scope_does_not_fall_back_to_legacy_domain_field():
+    record = CiscoFTDInterfaceSource(
+        name="Global interface",
+        source_plane="fmc-rest",
+        domain_id="legacy-domain",
+        source_attributes={
+            "source_provenance": {"scope": {"ownership": "global"}}
+        },
+    )
+
+    assert _record_scope_values(record) == (None, None)
+
+
 def test_unverified_assignments_mark_applicability_unknown():
     bundle = _domain_bundle()
     bundle["objects"]["policy_assignments"] = [
@@ -228,3 +263,108 @@ def test_incomplete_override_evidence_does_not_assume_base_is_effective():
     assert eff_dev1.status == "incomplete_override_evidence"
     assert eff_dev1.effective_value is None
     assert "override_collection_incomplete" in eff_dev1.evidence
+
+
+def test_override_parent_name_fallback_is_limited_to_matching_owner_scope():
+    bundle = _override_bundle()
+    bundle["objects"]["networkaddresses"] = [
+        {
+            "id": "net-a",
+            "name": "Shared-Net",
+            "type": "Network",
+            "value": "10.1.0.0/24",
+            "metadata": {"domain": {"id": "dom-a", "name": "Domain A"}},
+        },
+        {
+            "id": "net-b",
+            "name": "Shared-Net",
+            "type": "Network",
+            "value": "10.2.0.0/24",
+            "metadata": {"domain": {"id": "dom-b", "name": "Domain B"}},
+        },
+    ]
+    bundle["objects"]["network_address_overrides"] = [
+        {
+            "id": "ovr-a",
+            "type": "Network",
+            "value": "10.3.0.0/24",
+            "metadata": {"domain": {"id": "dom-a", "name": "Domain A"}},
+            "overrides": {
+                "parent": {"name": "Shared-Net"},
+                "target": {"id": "dom-a", "name": "Domain A", "type": "Domain"},
+            },
+        }
+    ]
+
+    result = extract_cisco_ftd_source(json.dumps(bundle))
+    overrides = result.derived.object_overrides
+    assert overrides is not None
+    assert len(overrides.objects["net-a"].domain_overrides) == 1
+    assert overrides.objects["net-b"].domain_overrides == ()
+    assert overrides.unlinked_overrides == ()
+
+
+def test_explicit_override_parent_id_preserves_cross_domain_hierarchy():
+    bundle = _override_bundle()
+    bundle["objects"]["networkaddresses"] = [
+        {
+            "id": "shared-parent",
+            "name": "Global Shared Net",
+            "type": "Network",
+            "value": "10.0.0.0/24",
+            "metadata": {"domain": {"id": "global-domain", "name": "Global"}},
+        }
+    ]
+    bundle["objects"]["network_address_overrides"] = [
+        {
+            "id": "child-override",
+            "type": "Network",
+            "value": "10.9.0.0/24",
+            "metadata": {"domain": {"id": "dom-child", "name": "Child"}},
+            "overrides": {
+                "parent": {"id": "shared-parent", "name": "Global Shared Net"},
+                "target": {"id": "dom-child", "name": "Child", "type": "Domain"},
+            },
+        }
+    ]
+
+    result = extract_cisco_ftd_source(json.dumps(bundle))
+    overrides = result.derived.object_overrides
+    assert overrides is not None
+    assert overrides.objects["shared-parent"].domain_overrides == (
+        {"target_id": "dom-child", "target_name": "Child", "value": "10.9.0.0/24"},
+    )
+    assert overrides.unlinked_overrides == ()
+
+
+def test_ambiguous_override_parent_name_is_reported_without_guessing():
+    bundle = _override_bundle()
+    bundle["objects"]["networkaddresses"] = [
+        {"id": "net-a", "name": "Shared-Net", "type": "Network", "value": "10.1.0.0/24"},
+        {"id": "net-b", "name": "Shared-Net", "type": "Network", "value": "10.2.0.0/24"},
+    ]
+    bundle["objects"]["network_address_overrides"] = [
+        {
+            "id": "ovr-ambiguous",
+            "type": "Network",
+            "value": "10.3.0.0/24",
+            "overrides": {
+                "parent": {"name": "Shared-Net"},
+                "target": {"id": "dom-1", "name": "Global", "type": "Domain"},
+            },
+        }
+    ]
+
+    result = extract_cisco_ftd_source(json.dumps(bundle))
+    overrides = result.derived.object_overrides
+    assert overrides is not None
+    assert overrides.objects["net-a"].domain_overrides == ()
+    assert overrides.objects["net-b"].domain_overrides == ()
+    assert overrides.unlinked_overrides == (
+        {
+            "override_id": "ovr-ambiguous",
+            "parent_id": None,
+            "parent_name": "Shared-Net",
+            "reason": "parent_object_ambiguous",
+        },
+    )

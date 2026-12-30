@@ -1,4 +1,4 @@
-from fwmigrate.application.source.fmc_backup_acceptance import _pool_link_identities
+from fwmigrate.application.source.cisco_ftd.fmc.backup.acceptance import _pool_link_identities
 from fwmigrate.vendors.cisco_ftd.model.base import CiscoFTDReference
 
 

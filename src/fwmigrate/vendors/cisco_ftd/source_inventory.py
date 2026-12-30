@@ -120,6 +120,8 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
             name_counts[explicit_name] = name_counts.get(explicit_name, 0) + 1
 
     def evidence_matches(record, evidence: dict) -> bool:
+        identity = getattr(record, "source_identity", None)
+        typed_scope = identity.scope if identity is not None else getattr(record, "source_scope", None)
         evidence_id = evidence.get("source_id") or evidence.get("id")
         if evidence_id is not None:
             if record.source_id is None or str(record.source_id) != str(evidence_id):
@@ -132,10 +134,26 @@ def build_ftd_source_inventory(config: CiscoFTDConfig) -> list[SourceInventoryIt
                 evidence.get(key) is not None for key in ("source_context", "domain_id", "device_id")
             ):
                 return False
+        if identity is not None:
+            if evidence.get("source_plane") is not None and evidence["source_plane"] != identity.source_plane:
+                return False
+            if evidence.get("source_path") is not None and evidence["source_path"] != identity.source_path:
+                return False
+            if evidence.get("parent_keys") is not None and tuple(evidence["parent_keys"]) != identity.parent_keys:
+                return False
+            if evidence.get("occurrence") is not None and evidence["occurrence"] != identity.occurrence:
+                return False
+            provenance = getattr(record, "source_provenance", None)
+            if (provenance is not None and evidence.get("archive_member") is not None
+                    and evidence["archive_member"] != provenance.archive_member):
+                return False
         for key, actual in (
-            ("source_context", getattr(record, "source_context", None)),
-            ("domain_id", getattr(record, "domain_id", None)),
-            ("device_id", getattr(record, "device_id", None) or record.source_attributes.get("device_id")),
+            ("source_context", getattr(typed_scope, "source_context", None)
+             or getattr(record, "source_context", None)),
+            ("domain_id", getattr(typed_scope, "domain_id", None) if typed_scope is not None
+             else getattr(record, "domain_id", None)),
+            ("device_id", getattr(typed_scope, "device_id", None) if typed_scope is not None
+             else getattr(record, "device_id", None) or record.source_attributes.get("device_id")),
         ):
             if evidence.get(key) is not None and str(evidence[key]) != str(actual):
                 return False

@@ -1,5 +1,29 @@
 from __future__ import annotations
 
+from dataclasses import asdict, is_dataclass
+
+
+def without_internal_source_provenance(value):
+    """Keep internal locator metadata out of the legacy report projection."""
+
+    if isinstance(value, dict):
+        attributes = value.get("source_attributes")
+        if isinstance(attributes, dict) and "source_provenance" in attributes:
+            value["source_attributes"] = {
+                key: item for key, item in attributes.items() if key != "source_provenance"
+            }
+        for item in value.values():
+            without_internal_source_provenance(item)
+        return value
+    if isinstance(value, list):
+        for item in value:
+            without_internal_source_provenance(item)
+        return value
+    if isinstance(value, tuple):
+        for item in value:
+            without_internal_source_provenance(item)
+    return value
+
 
 def _lina_dns_groups(config):
     """Retain DNS group identity and configured ordering, not DHCP DNS."""
@@ -26,12 +50,17 @@ def _lina_dns_groups(config):
     return {group: servers for group, servers in groups.items() if servers}
 
 
-def _public_source_metadata(config):
+def _public_source_metadata(config, result=None):
+    analysis_keys = {
+        "completeness_dimensions",
+        "extraction_accounting",
+        "processing_seconds",
+        "temporary_disk",
+    }
     metadata = {
         key: value
         for key, value in config.source_metadata.items()
-        if key
-        not in {
+        if key not in analysis_keys | {
             "field_accounting",
             "field_shapes",
             "lina_acl_rows",
@@ -43,16 +72,32 @@ def _public_source_metadata(config):
             "lina_interface_reconciliation",
         }
     }
+    for metadata_key, result_key in (
+        ("completeness_dimensions", "completeness_dimensions"),
+        ("extraction_accounting", "extraction_accounting"),
+        ("processing_seconds", "processing_seconds"),
+        ("temporary_disk", "temporary_disk"),
+    ):
+        value = getattr(result, result_key, None)
+        if value is not None and is_dataclass(value):
+            value = asdict(value)
+        if value:
+            metadata[metadata_key] = value
+        elif metadata_key in config.source_metadata:
+            # Keep the established wire shape for results created by older callers.
+            metadata[metadata_key] = config.source_metadata[metadata_key]
     if config.source_plane == "fmc-backup":
         metadata["lina_dns_groups"] = _lina_dns_groups(config)
-        links = metadata.get("revision_link_evidence")
-        if isinstance(links, dict) and "links" in links:
+        revision_evidence = config.revision_link_evidence
+        links = revision_evidence.model_dump(mode="python", exclude_unset=True) if revision_evidence else None
+        if links is not None and "links" in links:
             metadata["revision_link_evidence"] = {
                 key: value for key, value in links.items() if key != "links"
             }
             metadata["revision_link_evidence"]["link_count"] = len(links["links"])
-        manager = metadata.get("manager_link_evidence")
-        if isinstance(manager, dict) and "references" in manager:
+        manager_evidence = config.manager_link_evidence
+        manager = manager_evidence.model_dump(mode="python", exclude_unset=True) if manager_evidence else None
+        if manager is not None and "references" in manager:
             metadata["manager_link_evidence"] = {
                 key: value for key, value in manager.items() if key != "references"
             }

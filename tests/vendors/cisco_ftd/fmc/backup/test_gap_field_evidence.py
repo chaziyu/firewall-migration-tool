@@ -6,7 +6,7 @@ from uuid import UUID
 from openpyxl import load_workbook
 
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import auxiliary_records
+from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import auxiliary_records
 from fwmigrate.vendors.cisco_ftd.export.excel import export_ftd_excel
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import add_auxiliary_settings, map_deployment
 from fwmigrate.vendors.cisco_ftd.fmc.backup.metadata import interface_attribute_evidence

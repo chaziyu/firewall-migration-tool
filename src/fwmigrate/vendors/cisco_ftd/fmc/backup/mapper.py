@@ -15,6 +15,8 @@ from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
 from .field_coverage import FieldCoverage, SELECTORS
 from .metadata import DeploymentMetadata, safe_backup_description
 from .url_values import archived_url_literal
+from ...model.evidence.provenance import CiscoFTDSourceProvenance, source_provenance_attributes
+from ...model.scope import CiscoFTDSourceScope
 from ...model import (
     CiscoFTDAccessControlPolicy, CiscoFTDAccessControlRule, CiscoFTDAccessControlDefaultAction,
     CiscoFTDCollectionMetadata, CiscoFTDCollectionPart, CiscoFTDConfig,
@@ -74,7 +76,18 @@ def _identity(row_id, data):
     return payload_id or text_id
 
 
-def _base(row_id, data, table, context):
+def _base(
+    row_id,
+    data,
+    table,
+    context,
+    *,
+    archive_id: str | None = None,
+    revision: str | None = None,
+    archive_member: str | None = None,
+    resource_kind: str | None = None,
+    record_position: int | None = None,
+):
     payload_id, text_id = _uuid(data.get("uuid")), _uuid(row_id)
     if payload_id and text_id and payload_id != text_id:
         return None
@@ -85,12 +98,31 @@ def _base(row_id, data, table, context):
     attributes = data.get("attributes")
     domain = attributes.get("domain") if isinstance(attributes, dict) else None
     domain = domain if isinstance(domain, dict) else {}
+    domain_id = (_uuid(data.get("domainUuid")) or _uuid(data.get("domainUUID"))
+                 or _uuid(data.get("domainId")) or _uuid(domain.get("uuid")))
+    source_attributes = {
+        "backup_table": table,
+        "source_name_explicit": name is not None,
+        "domain_name": _text(domain.get("literal")),
+    }
+    scope = CiscoFTDSourceScope(
+        ownership="domain" if domain_id else "unknown",
+        domain_id=domain_id,
+        archive_id=archive_id,
+        revision=revision,
+        source_context=context,
+    )
+    provenance = CiscoFTDSourceProvenance(
+        source_plane=PLANE,
+        source_path=f"deployment.db/{table}",
+        table_or_resource_kind=resource_kind or table,
+        archive_member=archive_member,
+        record_position=record_position,
+        scope=scope,
+    )
+    source_attributes.update(source_provenance_attributes(provenance))
     return dict(name=name, source_id=identity, source_plane=PLANE,
-                domain_id=(_uuid(data.get("domainUuid")) or _uuid(data.get("domainUUID"))
-                           or _uuid(data.get("domainId")) or _uuid(domain.get("uuid"))),
-                source_context=context,
-                source_attributes={"backup_table": table, "source_name_explicit": name is not None,
-                                   "domain_name": _text(domain.get("literal"))})
+                domain_id=domain_id, source_context=context, source_attributes=source_attributes)
 
 
 _HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -164,8 +196,8 @@ def add_auxiliary_settings(config, records):
                                    "reference_uuid": reference}, raw_extra=evidence))
             info["partial"] += 1
             info["entries"] += len(evidence["entries"])
-            metadata["coverage"]["security_intelligence"] = {
-                "status": "PARTIAL", "reason": "Archived list payloads; assignment and matching unverified"}
+            config.set_coverage_area("security_intelligence", {
+                "status": "PARTIAL", "reason": "Archived list payloads; assignment and matching unverified"})
             continue
         if kind == "ApplicationDetectors":
             info["separate_projection"] += 1
@@ -176,8 +208,11 @@ def add_auxiliary_settings(config, records):
             typed = device_info_values(payload)
             device_fields.update(typed.keys())
             values = [f"{key}={value}" for key, value in typed.items()]
-            evidence = metadata.get("archived_device_evidence", {})
-            observed = set(evidence.get("policy_device_uuids", ())) | set(evidence.get("interface_device_uuids", ()))
+            evidence = config.archived_device_evidence
+            observed = (
+                set(evidence.policy_device_uuids) | set(evidence.interface_device_uuids)
+                if evidence else set()
+            )
             metadata.setdefault("auxiliary_device_evidence", []).append({
                 "record_position": index,
                 "identity_candidates": [{"field": key, "uuid": typed[key],
@@ -218,8 +253,8 @@ def add_auxiliary_settings(config, records):
             name="raw_data." + kind, setting=kind, values=values, typed_values=typed,
             source_attributes={"source_plane": PLANE, "source_context": context, "backup_table": "raw_data",
                                "record_position": index, "backup_source_verified": False}))
-        metadata["coverage"]["management"] = {
-            "status": "PARTIAL", "reason": "Archived settings only; device state unverified"}
+        config.set_coverage_area("management", {
+            "status": "PARTIAL", "reason": "Archived settings only; device state unverified"})
     metadata["auxiliary_accounting"] = dict(counts)
     metadata["auxiliary_device_field_counts"] = dict(device_fields)
 
@@ -543,8 +578,19 @@ def _selector_states(data):
 def _rule(base, data, policy, section, order, category=None):
     from .policy_evidence import rule_settings
 
+    attributes = dict(base.get("source_attributes") or {})
     if (identifier := _native_rule_id(data)) is not None:
-        base = {**base, "source_attributes": {**base["source_attributes"], "native_rule_id": identifier}}
+        attributes["native_rule_id"] = identifier
+        base = {**base, "source_attributes": attributes}
+    policy_id = getattr(policy, "source_id", None) if policy is not None else None
+    if policy_id is not None:
+        provenance = attributes.get("source_provenance")
+        if isinstance(provenance, dict):
+            attributes["source_provenance"] = {
+                **provenance,
+                "parent_keys": [str(policy_id)],
+            }
+            base = {**base, "source_attributes": attributes}
     fields = {}
     disabled = _bool(data.get("disabled"))
     if disabled is not None:
@@ -809,13 +855,21 @@ def profile_deployment_identity(rows, archive_id, revision):
     metadata = DeploymentMetadata()
     context = f"archive:{archive_id}/revision:{revision}"
     for table, row_id, kind, data in rows:
-        if data is not None and (base := _base(row_id, data, table, context)) is not None:
+        if data is not None and (base := _base(
+            row_id,
+            data,
+            table,
+            context,
+            archive_id=archive_id,
+            revision=revision,
+            resource_kind=kind,
+        )) is not None:
             metadata.observe(kind, data, base["source_id"])
     return metadata.project()
 
 
 def map_deployment(rows, archive_id: str, revision: str, *, deployment_accounting=None,
-                   intrusion_layer_rows=None, link_candidates=None) -> CiscoFTDConfig:
+                   intrusion_layer_rows=None, link_candidates=None, archive_member: str | None = None) -> CiscoFTDConfig:
     from .inspection import link_prefilter_rules, project_inspection
 
     context = f"archive:{archive_id}/revision:{revision}"
@@ -826,6 +880,7 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                             "reason": "Archived snapshot; native field and deployment semantics not yet verified"}
                      for area in ("objects", "acp", "zones", "interfaces", "routing", "nat", "vpn", "management", "ha")}
     })
+    config.set_source_coverage(config.source_metadata["coverage"])
     counts = Counter()
     coverage = FieldCoverage()
     accounting = {}
@@ -840,12 +895,24 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
 
     policies = []
     rules = defaultdict(list)
+    record_positions = Counter()
     metadata = DeploymentMetadata()
     for table, row_id, kind, data in rows:
+        record_positions[table] += 1
         entry = accounting.setdefault(kind, {"discovered": 0, "mapped": 0, "rejected": 0,
                                              "unsupported": 0, "reasons": {}})
         entry["discovered"] += 1
-        if data is None or (base := _base(row_id, data, table, context)) is None:
+        if data is None or (base := _base(
+            row_id,
+            data,
+            table,
+            context,
+            archive_id=archive_id,
+            revision=revision,
+            archive_member=archive_member,
+            resource_kind=kind,
+            record_position=record_positions[table],
+        )) is None:
             counts["invalid_or_unidentified_record"] += 1
             account(kind, "rejected", "invalid_or_unidentified_record", payload=data)
             continue
@@ -995,7 +1062,7 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                 entry["unsupported"] += remaining
                 entry["reasons"]["type_not_mapped"] = remaining
     metadata_result = metadata.project()
-    config.source_metadata["archived_device_evidence"] = metadata_result
+    config.set_archived_device_evidence(metadata_result)
     for area, records in (
         ("inspection", (*config.intrusion_policies, *config.network_analysis_policies,
                         *config.dns_policies, *config.prefilter_policies, *config.variable_sets)),
@@ -1008,18 +1075,18 @@ def map_deployment(rows, archive_id: str, revision: str, *, deployment_accountin
                          if item.source_attributes.get("resource_type") == "URLObject"]),
     ):
         if records:
-            config.source_metadata["coverage"][area] = {
+            config.set_coverage_area(area, {
                 "status": "PARTIAL",
                 "reason": "Recognized archived records only; assignments and operational state unverified",
-            }
+            })
     if metadata_result["ha_records"]:
-        config.source_metadata["coverage"]["ha"] = {
+        config.set_coverage_area("ha", {
             "status": "PARTIAL", "reason": "Archived HA records; membership and operational state unverified"
-        }
+        })
     config.source_metadata["mapping_issues"] = {key: count for key, count in counts.items() if count}
-    config.source_metadata["field_shapes"] = dict(coverage.shapes)
-    config.source_metadata["field_accounting"] = coverage.rows()
-    config.source_metadata["record_accounting"] = accounting
+    config.set_field_shapes(dict(coverage.shapes))
+    config.set_field_accounting(coverage.rows())
+    config.set_record_accounting(accounting)
     config.collection_metadata = CiscoFTDCollectionMetadata(
         status="PARTIAL", provided=True, parts=[
             CiscoFTDCollectionPart(name=name, status="PARTIAL", complete=False)

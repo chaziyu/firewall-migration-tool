@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from fwmigrate.application.source import fmc_backup_cli
-from fwmigrate.application.source.fmc_backup_reference import compare_backup_reference, load_reference_bundle
+from fwmigrate.application.source.cisco_ftd.fmc.backup.reference import compare_backup_reference, load_reference_bundle
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
-from fwmigrate.vendors.cisco_ftd.fmc.fmc_adapter import CiscoFMCBundleParser, FMC_BUNDLE_FORMAT
+from fwmigrate.vendors.cisco_ftd.fmc.rest.adapter import CiscoFMCBundleParser, FMC_BUNDLE_FORMAT
 
 POLICY = "11111111-1111-4111-8111-111111111111"
 RULE = "22222222-2222-4222-8222-222222222222"
@@ -112,7 +112,7 @@ def test_reference_loader_rejects_invalid_and_oversized(tmp_path, monkeypatch):
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(bundle()), encoding="utf-8")
     assert load_reference_bundle(path).access_control_policies[0].source_id == POLICY
-    monkeypatch.setattr("fwmigrate.application.source.fmc_backup_reference._MAX_BUNDLE_BYTES", 8)
+    monkeypatch.setattr("fwmigrate.application.source.cisco_ftd.fmc.backup.reference._MAX_BUNDLE_BYTES", 8)
     with pytest.raises(CollectionError, match="oversized"):
         load_reference_bundle(path)
     path.write_text("{", encoding="utf-8")
@@ -124,7 +124,7 @@ def test_cli_reference_mode(tmp_path, monkeypatch, capsys):
     path = tmp_path / "bundle.json"
     path.write_text(json.dumps(bundle()), encoding="utf-8")
     monkeypatch.setattr(fmc_backup_cli, "index_backup", lambda _: object())
-    monkeypatch.setattr("fwmigrate.application.source.fmc_backup.analyze_backup_revision",
+    monkeypatch.setattr("fwmigrate.application.source.cisco_ftd.fmc.backup.workflow.analyze_backup_revision",
                         lambda *args, **kwargs: SimpleNamespace(config=archived()))
     monkeypatch.setattr(sys, "argv", ["inspect", "backup.tar", "--device", "1", "--revision", "2",
                                       "--reference-bundle", str(path)])

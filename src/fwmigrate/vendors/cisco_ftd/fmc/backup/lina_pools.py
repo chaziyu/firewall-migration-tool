@@ -6,6 +6,7 @@ from ipaddress import IPv4Address, IPv4Network, IPv6Interface
 import re
 
 from ...model import CiscoFTDAddressPool
+from .provenance import lina_source_provenance
 
 _NAME = re.compile(r"[A-Za-z0-9_.:/@+-]{1,128}")
 
@@ -55,8 +56,17 @@ def add_lina_pools(config, text, member):
         config.address_pools.append(CiscoFTDAddressPool(
             name=words[3], source_id=f"ftd-cli:{member_key}:pool:{number}",
             source_plane="fmc-backup-lina", source_context=member,
-            source_attributes={"backup_member": member, "source_line_number": number,
-                               "backup_source_verified": False, "origin": "lina_cli.local-pool"},
+            source_attributes={
+                "backup_member": member, "source_line_number": number,
+                "backup_source_verified": False, "origin": "lina_cli.local-pool",
+                **lina_source_provenance(
+                    config,
+                    member=member,
+                    source_path="lina/address-pools",
+                    resource_kind="local-address-pool",
+                    line_start=number,
+                ),
+            },
             **values,
         ))
         counts["projected"] += 1

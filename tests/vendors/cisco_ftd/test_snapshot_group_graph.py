@@ -2,7 +2,7 @@ import xml.etree.ElementTree as ET
 
 from fwmigrate.vendors.cisco_ftd.derived import build_ftd_derived_views
 from fwmigrate.vendors.cisco_ftd.fmc.backup.mapper import map_deployment
-from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot_objects import add_snapshot_objects
+from fwmigrate.vendors.cisco_ftd.fmc.backup.snapshot.objects import add_snapshot_objects
 from fwmigrate.vendors.cisco_ftd.snapshot_reporting import (
     snapshot_group_bindings, snapshot_object_count, snapshot_object_rows,
 )

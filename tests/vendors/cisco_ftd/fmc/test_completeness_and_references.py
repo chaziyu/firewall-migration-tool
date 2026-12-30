@@ -34,18 +34,18 @@ def test_independent_accounting_four_dimensions_and_unsupported_diagnostics():
     }
 
     result = extract_cisco_ftd_source(json.dumps(bundle))
-    dims = result.config.source_metadata["completeness_dimensions"]
-    acct = result.config.source_metadata["extraction_accounting"]
+    dims = result.completeness_dimensions
+    acct = result.extraction_accounting
 
-    assert dims["collection_completeness"] == "success"
+    assert dims.collection_completeness == "success"
     # Even though collection succeeded, unsupported customsiurllists prevents "complete" extraction.
-    assert dims["extraction_completeness"] == "partial"
-    assert dims["device_applicability"] == "applicable"
-    assert dims["configuration_state"] == "deployment_evidence_available"
+    assert dims.extraction_completeness == "partial"
+    assert dims.device_applicability == "applicable"
+    assert dims.configuration_state == "deployment_evidence_available"
 
-    assert acct["source_count"] == 5
-    assert acct["unsupported_count"] >= 1
-    assert acct["failed_count"] == 0
+    assert acct.source_count == 5
+    assert acct.unsupported_count >= 1
+    assert acct.failed_count == 0
 
     categories = {issue.category for issue in result.validation.issues}
     assert "unsupported-native-resource" in categories

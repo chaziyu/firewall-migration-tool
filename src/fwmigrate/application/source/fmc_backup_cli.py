@@ -5,8 +5,8 @@ import argparse
 import json
 
 from fwmigrate.collection.contracts import CollectionError
-from fwmigrate.collection.cisco_ftd.fmc.backup_archive import index_backup
-from fwmigrate.collection.cisco_ftd.fmc.backup_deployment import inspect_revision
+from fwmigrate.collection.cisco_ftd.fmc.backup.archive import index_backup
+from fwmigrate.collection.cisco_ftd.fmc.backup.deployment import inspect_revision
 
 
 def main() -> int:
@@ -49,7 +49,7 @@ def main() -> int:
     try:
         if args.layer_states_csv:
             from pathlib import Path
-            from .fmc_backup_layer_export import export_layer_states
+            from .cisco_ftd.fmc.backup.layer_export import export_layer_states
 
             output = Path(args.layer_states_csv)
             if output.suffix.lower() != ".csv" or output.exists():
@@ -58,8 +58,8 @@ def main() -> int:
             print(json.dumps(export_layer_states(args.backup, catalog, args.device, args.revision, output), indent=2))
             return 0
         if args.reference_bundle:
-            from .fmc_backup import analyze_backup_revision
-            from .fmc_backup_reference import compare_backup_reference, load_reference_bundle
+            from .cisco_ftd.fmc.backup.workflow import analyze_backup_revision
+            from .cisco_ftd.fmc.backup.reference import compare_backup_reference, load_reference_bundle
 
             reference = load_reference_bundle(args.reference_bundle)
             catalog = index_backup(args.backup)
@@ -68,13 +68,13 @@ def main() -> int:
             print(json.dumps(compare_backup_reference(analysis.config, reference), indent=2))
             return 0
         if args.benchmark:
-            from .fmc_backup_benchmark import benchmark_backup
+            from .cisco_ftd.fmc.backup.benchmark import benchmark_backup
 
             print(json.dumps(benchmark_backup(args.backup, args.device, args.revision,
                                               retain_artifacts=not args.no_artifact_cache), indent=2))
             return 0
         if args.acceptance:
-            from .fmc_backup_acceptance import check_backup
+            from .cisco_ftd.fmc.backup.acceptance import check_backup
 
             result = check_backup(args.backup, args.device, args.revision, cli_member=args.lina_member,
                                   expected_groups=args.expected_groups, expected_revisions=args.expected_revisions)
@@ -90,7 +90,7 @@ def main() -> int:
                                   for member in selected.members]}
         elif args.excel:
             from pathlib import Path
-            from fwmigrate.application.source.fmc_backup import analyze_backup_revision
+            from fwmigrate.application.source.cisco_ftd.fmc.backup.workflow import analyze_backup_revision
             from fwmigrate.vendors.cisco_ftd.source_report import CiscoFTDSourceReporter
 
             output = Path(args.excel)
