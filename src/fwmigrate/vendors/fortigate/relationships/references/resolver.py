@@ -56,23 +56,18 @@ def resolve_reference(
 
 
 def resolve_scoped_reference(index, *, kind, vdom: str | None, name: str | None):
-    """Compatibility status adapter over the typed exact-scope resolver."""
+    """Return the exact-kind status through the canonical candidate lookup."""
     if not name:
         return "Not configured", None
     if vdom is None:
         return "Scope unverified", None
     if not vdom:
         return "Missing", None
-    result = index.resolve(
+    return index.lookup(
+        kind,
         scope=source_scope("vdom", vdom),
         name=name,
-        kinds=(kind,),
     )
-    # These report helpers historically describe configured source targets;
-    # implicit FortiOS built-ins remain handled by the feature-specific rules.
-    if result.predefined:
-        return "Missing", None
-    return result.status.value, result.target if result.status.value == "Resolved" else None
 
 
 __all__ = ["resolve_reference", "resolve_scoped_reference"]

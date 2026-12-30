@@ -212,9 +212,9 @@ end
             def iter_duplicates(self):
                 return self.wrapped.iter_duplicates()
 
-            def resolve(self, **kwargs):
+            def lookup(self, *args, **kwargs):
                 self.get_calls += 1
-                return self.wrapped.resolve(**kwargs)
+                return self.wrapped.lookup(*args, **kwargs)
 
             def get(self, kind, *, vdom, name):
                 self.get_calls += 1
