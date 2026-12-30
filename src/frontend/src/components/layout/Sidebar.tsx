@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { getDesktopApi } from '../../platform/desktop/bridge'
 import { Button } from '../common/Button'
 import { BrandMark } from './BrandMark'
-import { ThemeColorPicker } from './ThemeColorPicker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
 import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
@@ -245,7 +244,6 @@ function renderSidebarBody({
         )}
         {!collapsed && theme && onToggleTheme && (
           <div className={styles.sidebarThemeRow}>
-            <ThemeColorPicker theme={theme} />
             <Button
               variant="secondary"
               className={`theme-toggle ${styles.sidebarThemeToggle}`}

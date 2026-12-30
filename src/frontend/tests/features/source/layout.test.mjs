@@ -104,7 +104,7 @@ test('QuickSearchModal opens once, handles native dismiss and backdrop, and rest
   }
 })
 
-test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColorPicker', async () => {
+test('PageHeader renders slim topbar actions and omits ZoomControl', async () => {
   const { PageHeader } = await vite.load('/src/components/layout/PageHeader.tsx')
   const html = renderToStaticMarkup(createElement(PageHeader, {
     page: { title: 'Firewall Migration Tool', description: '' },
@@ -133,7 +133,6 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
   assert.ok(html.includes('>Excel<'))
   assert.ok(html.includes('FAST'))
   assert.ok(html.includes('FULL'))
-  assert.ok(!html.includes('color-picker-toggle'))
   assert.ok(!html.includes('zoom-control'))
   assert.ok(!html.includes('sidebar-collapse-toggle'))
   assert.ok(!html.includes('Collapse sidebar'))
@@ -144,7 +143,6 @@ test('PageHeader renders slim topbar actions and omits ZoomControl and ThemeColo
     workspaceMeta: null,
     workspaceActions: null,
   }))
-  assert.ok(!landingHtml.includes('color-picker-toggle'))
   assert.ok(!landingHtml.includes('theme-toggle'))
   assert.match(landingHtml, /<h1 class="fw-crumb-section">Read Config<\/h1>/)
   assert.ok(!landingHtml.includes('fw-workspace-bar-empty'))
@@ -207,9 +205,7 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
   assert.ok(!html.includes('13,856'))
   assert.ok(!html.includes('fw-mode-selector'))
   assert.ok(!html.includes('📊'))
-  assert.ok(html.includes('color-picker-toggle'))
   assert.ok(html.includes('theme-toggle'))
-  assert.ok(html.indexOf('color-picker-toggle') < html.indexOf('zoom-control'))
   assert.ok(html.indexOf('theme-toggle') < html.indexOf('zoom-control'))
   assert.ok(html.includes('zoom-control'))
   assert.ok(html.includes('100%'))
@@ -228,7 +224,6 @@ test('Sidebar renders unified monochrome section navigation and hides zero-recor
       activeSection: 'Overview',
     },
   }))
-  assert.ok(!collapsedHtml.includes('color-picker-toggle'))
   assert.ok(!collapsedHtml.includes('theme-toggle'))
   assert.ok(!collapsedHtml.includes('zoom-control'))
   assert.ok(collapsedHtml.includes('aria-label="Expand sidebar"'))
@@ -325,21 +320,6 @@ test('AppLayout uses the sidebar mode labels as shared landing page headings', a
     assert.equal((html.match(/<h1\b/g) ?? []).length, 1)
     assert.ok(!html.includes('fw-workspace-bar-empty'))
   }
-})
-
-
-test('workspace color picker uses a closed native dialog and accessible actions', async () => {
-  const { ThemeColorPicker } = await vite.load('/src/components/layout/ThemeColorPicker.tsx')
-  const html = renderToStaticMarkup(createElement(ThemeColorPicker, { theme: 'dark' }))
-  assert.match(html, /aria-haspopup="dialog"/)
-  assert.match(html, /aria-expanded="false"/)
-  assert.match(html, /<dialog[^>]*class="color-picker-panel"/)
-  assert.doesNotMatch(html, /<dialog[^>]*\sopen(?:\s|=|>)/)
-  assert.match(html, /Workspace color/)
-  assert.match(html, /Close color picker/)
-  assert.match(html, /Reset palette/)
-  assert.match(html, />Done<\/button>/)
-  assert.doesNotMatch(html, /<details/)
 })
 
 

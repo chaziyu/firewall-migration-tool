@@ -157,16 +157,10 @@
 
 .sidebarThemeRow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-1);
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
 }
 
-.sidebarThemeRow :global(.theme-picker) {
-  width: 100%;
-}
-
-.sidebarThemeRow :global(.color-picker-toggle),
 .sidebarThemeToggle {
   width: 100%;
   min-height: var(--control-height-compact);
@@ -176,11 +170,5 @@
   justify-content: center;
   gap: 6px;
   border-radius: var(--radius-sm);
-}
-
-.sidebarThemeRow :global(.color-picker-swatch) {
-  width: 13px;
-  height: 13px;
-  flex-shrink: 0;
 }
 
