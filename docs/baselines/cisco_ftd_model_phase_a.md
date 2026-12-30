@@ -1,11 +1,24 @@
 # Cisco FTD model refactor — Phase A
 
-## Status: evidence collection pending
+## Status: Phase A CI and synthetic baseline gate accepted
 
 - Original production baseline: `37c0196c8d820de2dc06145935e33befacd7810c` (rebased PR #234).
 - The existing lightweight CI run [52639842764](https://github.com/chaziyu/firewall-migration-tool/actions/runs/52639842764) passed compile and repository-format validation only. It does not establish targeted test or reporting parity.
 - This change adds synthetic baseline tooling, not production model changes. The new phase gate checks the actual PR head, using the configured Python 3.14 and native build.
 - Prior `reporting_parity.py` measures an FMC REST bundle but does not cover all four Cisco FTD input planes. Its canonical value and workbook projection are reused by the dedicated capture.
+
+The Phase A gate passed on commit `0128f1af10bc60bb4fbccacf96ec021c1331d303` in [FTD model phase gate run 52643846669](https://github.com/chaziyu/firewall-migration-tool/actions/runs/52643846669). The regular [CI run](https://github.com/chaziyu/firewall-migration-tool/actions/runs/52643846697) and [static web build](https://github.com/chaziyu/firewall-migration-tool/actions/runs/52643846649) also passed. The phase gate used Python 3.14.11 with native modules enabled. It passed 311 Cisco FTD/collection tests, 23 application/web tests and 137 FortiGate/reporting tests, plus compilation, Ruff, architecture and documentation checks.
+
+The first gate run failed during test collection because `test_snapshot_objects.py` still imported the pre-move module. The test now imports `backup.snapshot.objects`; the rerun passed. All four baseline captures reported `repeat_stable: true` and these semantic digests:
+
+| Plane | Semantic digest |
+| --- | --- |
+| REST | `2632f78813cb36fe7ea62edaab37070e5ddeab2e070976de6df04cabd852fc6a` |
+| TAR | `63296c8f32cd3b37b86675a3a305fc51bea710e2675a41d413cd773b294a189d` |
+| FDM | `04a676d9ba67c0d3510a53f8f1a3bd1d00ef4c3d90c96977a32bc40c5596b4f3` |
+| CLI | `8b320e0b79d4f8f3b774533b64822dca2cc098404eaa3ca2fe9ed828aa37cec5` |
+
+The complete JSON, JUnit, environment and architecture evidence is retained as the `ftd-model-baseline-0128f1af10bc60bb4fbccacf96ec021c1331d303` artifact on the phase gate run. These values are the baseline for subsequent same-environment comparisons; they do not claim parity with the pre-refactor commit. The C7 cross-vendor reporting comparison remains diagnostic and reports differences for Cisco FTD, Check Point, Palo Alto, Juniper SRX and Cisco ASA, with FortiGate absent from that older baseline.
 
 ## Workloads and evidence
 
@@ -30,6 +43,6 @@ Save the complete four-plane baseline artifact outside source directories. Subse
 
 ## Gate
 
-Phase A is **not accepted** until the actual regression results, stable four-plane snapshots and measurements are inspected and recorded. Existing failures must be identified and addressed or documented as unrelated. Synthetic TAR is a scaling smoke workload, not representative customer archive memory acceptance; authorized local representative archive measurement and full native/browser/desktop verification remain required before final acceptance. No customer archive or secrets may be committed or uploaded.
+Phase A's CI and synthetic evidence gate is accepted. The synthetic TAR is a scaling smoke workload, not representative customer archive memory acceptance. Authorized local representative archive measurement and full backend/native/browser/WASM/desktop verification remain required before final PR acceptance. No customer archive or secrets may be committed or uploaded.
 
-Phase B must not begin until Phase A evidence is reviewed. Keep PR #234 draft and unmerged.
+Phase A evidence was reviewed before Phase B. Keep PR #234 draft and unmerged until the remaining phases and final acceptance gates pass.
