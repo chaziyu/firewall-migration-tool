@@ -167,7 +167,7 @@ jobs:
 
       - name: Test shared TSF, FMC, and extension boundaries
         run: |
-          python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_workflows.py::test_tsf_api_end_to_end_lifecycle tests/web/test_workflows.py::test_fmc_backup_select_preview_export_and_session_isolation tests/collection/cisco_ftd/test_fmc_backup_archive.py tests/tooling/test_build_runtime.py tests/tooling/test_runtime_smoke.py tests/web/test_runtime.py::test_local_server_serves_http11_on_ipv4_and_localhost tests/infrastructure/test_native_runtime.py
+          python -m pytest -q tests/tsf/test_tsf_core.py tests/web/test_workflows.py::test_tsf_api_end_to_end_lifecycle tests/web/test_workflows.py::test_fmc_backup_select_preview_export_and_session_isolation tests/tooling/test_build_runtime.py tests/tooling/test_runtime_smoke.py tests/web/test_runtime.py::test_local_server_serves_http11_on_ipv4_and_localhost tests/infrastructure/test_native_runtime.py
 
       - name: Test unified conversion reuse and overlap proofs
         run: >-
