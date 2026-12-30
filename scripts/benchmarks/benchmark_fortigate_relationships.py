@@ -52,6 +52,45 @@ def make_source(root: Path, scale: int, group_shape: str = "mixed") -> str:
     )
     lines = [base]
     object_count = 8 * scale
+    if group_shape == "vdom":
+        lines = ["config vdom"]
+        for index in range(object_count):
+            vdom = f"tenant-{index:04d}"
+            lines.extend(
+                (
+                    f'    edit "{vdom}"',
+                    "        config system interface",
+                    '            edit "port1"',
+                    "                set type physical",
+                    "                set status up",
+                    "            next",
+                    "        end",
+                    "        config firewall address",
+                    '            edit "shared-address"',
+                    "                set subnet 10.0.0.1 255.255.255.255",
+                    "            next",
+                    "        end",
+                    "        config firewall addrgrp",
+                    '            edit "shared-group"',
+                    '                set member "shared-address"',
+                    "            next",
+                    "        end",
+                    "        config firewall policy",
+                    "            edit 1",
+                    '                set srcintf "port1"',
+                    '                set dstintf "port1"',
+                    '                set srcaddr "shared-group"',
+                    '                set dstaddr "shared-address"',
+                    '                set service "ALL"',
+                    '                set schedule "always"',
+                    "                set action accept",
+                    "            next",
+                    "        end",
+                    "    next",
+                )
+            )
+        lines.append("end")
+        return "\n".join(lines) + "\n"
     lines.append("config firewall address")
     for index in range(object_count):
         lines.extend(
@@ -204,6 +243,8 @@ def _worker(
         "graph_memory_bytes",
         "web_projection",
         "fsso_evidence_projection",
+        "source_analysis",
+        "analysis_plus_web_projection",
     )
     samples: dict[str, list[float]] = {name: [] for name in names}
     cold: dict[str, float] = {}
@@ -235,7 +276,10 @@ def _worker(
             fsso_context,
             work_counts=fsso_work_counts,
         )
-        measurements = {"fsso_evidence_projection": perf_counter() - started}
+        measurements = {
+            "fsso_evidence_projection": perf_counter() - started,
+            "source_analysis": analysis_seconds,
+        }
         if iteration == 0:
             cold["fsso_evidence_projection_seconds"] = measurements[
                 "fsso_evidence_projection"
@@ -292,6 +336,9 @@ def _worker(
         started = perf_counter()
         preview = reporter.build_preview(analysis)
         measurements["web_projection"] = perf_counter() - started
+        measurements["analysis_plus_web_projection"] = (
+            measurements["source_analysis"] + measurements["web_projection"]
+        )
 
         counts = {
             "reference_candidates": len(references.scoped_objects),
@@ -301,6 +348,13 @@ def _worker(
             ),
             "generated_group_depth": 1 if group_shape == "fanout" else 8 * scale,
             "generated_group_max_fanout": 8 * scale if group_shape == "fanout" else 2,
+            "generated_vdoms": len(
+                {
+                    address.vdom
+                    for address in config.objects.addresses
+                    if address.vdom is not None
+                }
+            ),
             "duplicate_occurrences": len(references.duplicates),
             "direct_queries": len(keys),
             "broken_findings": len(broken),
@@ -409,7 +463,7 @@ def main() -> None:
     parser.add_argument("--scale", type=int, help=argparse.SUPPRESS)
     parser.add_argument(
         "--group-shape",
-        choices=("mixed", "depth", "fanout"),
+        choices=("mixed", "depth", "fanout", "vdom"),
         default="mixed",
         help=argparse.SUPPRESS,
     )
@@ -438,6 +492,10 @@ def main() -> None:
         }
         for shape in ("depth", "fanout")
     }
+    vdom_scaling = {
+        f"{scale}x": _run_worker(root, scale, args.warmup, args.repeat, "vdom")
+        for scale in args.scales
+    }
     result = {
         "schema_version": 1,
         "workload": "p0_migration_critical plus fixed-shape address/group/policy/SD-WAN/switch workloads and a separate scaled FSSO projection",
@@ -465,6 +523,7 @@ def main() -> None:
         "command": [sys.executable, *sys.argv],
         "cases": cases,
         "separate_group_depth_and_fanout_stress": group_stress,
+        "separate_vdom_scaling": vdom_scaling,
     }
     payload = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     if args.output:

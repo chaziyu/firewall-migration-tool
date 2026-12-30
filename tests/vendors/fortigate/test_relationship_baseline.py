@@ -27,7 +27,10 @@ def test_relationship_snapshot_covers_all_reference_kinds_and_public_surfaces():
     assert all(item["interface_topology"] is not None for item in fixtures.values())
     assert all(item["source_coverage"] for item in fixtures.values())
     assert all(item["web_report"]["fingerprint"] for item in fixtures.values())
-    assert all(item["excel"]["fast"]["sheets"] and item["excel"]["full"]["sheets"] for item in fixtures.values())
+    assert all(
+        item["excel"]["fast"]["sheets"] and item["excel"]["full"]["sheets"]
+        for item in fixtures.values()
+    )
     assert all(item["conversion_fingerprint"] for item in fixtures.values())
 
 
@@ -35,12 +38,25 @@ def test_relationship_inventory_records_rules_consumers_and_special_resolution()
     inventory = json.loads(INVENTORY.read_text(encoding="utf-8"))
     assert inventory["status"] == "complete_source_inventory"
     assert len(inventory["reference_kinds"]) == 67
-    assert all(item["registration_status"] != "unregistered" for item in inventory["reference_kinds"])
-    assert next(item for item in inventory["reference_kinds"] if item["name"] == "SDWAN_HEALTH_CHECK_SLA")["registration_status"] == "parent_scoped_special_resolver"
+    assert all(
+        item["registration_status"] != "unregistered"
+        for item in inventory["reference_kinds"]
+    )
+    assert (
+        next(
+            item
+            for item in inventory["reference_kinds"]
+            if item["name"] == "SDWAN_HEALTH_CHECK_SLA"
+        )["registration_status"]
+        == "parent_scoped_special_resolver"
+    )
     assert len(inventory["broken_reference_check_sites"]) == 90
     assert len(inventory["reference_consumers"]) >= 30
     assert "addrgrp_member" in inventory["graph_contracts"]["where_used"]["edge_types"]
-    assert "group_membership" in inventory["graph_contracts"]["policy_lookup"]["edge_types"]
+    assert (
+        "group_membership"
+        in inventory["graph_contracts"]["policy_lookup"]["edge_types"]
+    )
 
 
 def test_relationship_benchmark_records_scale_and_graph_work_counts():
@@ -48,7 +64,10 @@ def test_relationship_benchmark_records_scale_and_graph_work_counts():
     expected_cases = {"1x", "2x", "4x", "8x"}
     assert set(metrics["cases"]) == expected_cases
     assert set(metrics["separate_group_depth_and_fanout_stress"]) == {"depth", "fanout"}
-    for cases in (metrics["cases"], *metrics["separate_group_depth_and_fanout_stress"].values()):
+    for cases in (
+        metrics["cases"],
+        *metrics["separate_group_depth_and_fanout_stress"].values(),
+    ):
         assert set(cases) == expected_cases
         for case in cases.values():
             assert case["warmups"] == 2
@@ -57,9 +76,29 @@ def test_relationship_benchmark_records_scale_and_graph_work_counts():
             assert case["native_graph_memory_bytes"] > 0
 
 
+def test_relationship_benchmark_builds_exact_scope_vdom_workload():
+    from scripts.benchmarks.benchmark_fortigate_relationships import make_source
+    from fwmigrate.vendors.fortigate.extraction.extractor import (
+        extract_fortigate_config,
+    )
+    from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+
+    source = make_source(ROOT, 2, group_shape="vdom")
+    config = extract_fortigate_config(parse_fortigate_config(source)).config
+    assert {item.vdom for item in config.objects.addresses} == {
+        f"tenant-{index:04d}" for index in range(16)
+    }
+    assert len(config.firewall.firewall_policies) == 16
+
+
 def test_r2_canonical_topology_modules_share_compatibility_exports():
-    from fwmigrate.vendors.fortigate.derived import FSSOGroupEvidence as DerivedFSSOGroupEvidence
-    from fwmigrate.vendors.fortigate.relationships.identity import FSSOGroupEvidence, build_fsso_group_evidence
+    from fwmigrate.vendors.fortigate.derived import (
+        FSSOGroupEvidence as DerivedFSSOGroupEvidence,
+    )
+    from fwmigrate.vendors.fortigate.relationships.identity import (
+        FSSOGroupEvidence,
+        build_fsso_group_evidence,
+    )
     from fwmigrate.vendors.fortigate.relationships.interface_topology import (
         build_interface_topology as legacy_interface_builder,
     )
@@ -72,7 +111,9 @@ def test_r2_canonical_topology_modules_share_compatibility_exports():
     from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import (
         build_managed_switch_topology as switch_builder,
     )
-    from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdwan_member_zone
+    from fwmigrate.vendors.fortigate.relationships.topology.sdwan import (
+        resolve_sdwan_member_zone,
+    )
     from fwmigrate.vendors.fortigate.relationships.sdwan import (
         resolve_sdwan_member_zone as legacy_sdwan_resolver,
     )
