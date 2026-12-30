@@ -231,6 +231,7 @@ class BackupWorkspace:
                 analysis = analyze_backup_revision(
                     path, self._catalog, archive_id, revision, cli_member=cli_member,
                     archive_metadata=self._archive_metadata, timings=timings,
+                    attach_device_inventory_candidate=True,
                     progress=operation.update if operation else None,
                     checkpoint=operation.check if operation else None,
                 )

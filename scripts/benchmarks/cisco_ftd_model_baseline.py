@@ -162,7 +162,7 @@ def _capture(reporter, analysis, plane):
     config = analysis.config.model_dump(mode="json")
     disk = analysis.temporary_disk or None
     provenance = _source_provenance_projection(config)
-    semantic_config = _legacy_semantic_config(config)
+    semantic_config = _native_config_semantics(config)
     before = _digest(analysis.config)
     full, preview_ms = _timed(lambda: reporter.build_preview(analysis))
     initial = reporter.build_preview(analysis, defer_details=True)
@@ -227,6 +227,24 @@ def _legacy_semantic_config(value):
     if isinstance(value, list):
         return [_legacy_semantic_config(item) for item in value]
     return value
+
+
+def _native_config_semantics(value):
+    """Exclude analysis outputs from native source facts while retaining report parity."""
+    projected = _legacy_semantic_config(value)
+    metadata = projected.get("source_metadata") if isinstance(projected, dict) else None
+    if isinstance(metadata, dict):
+        for key in ("completeness_dimensions", "extraction_accounting", "processing_seconds"):
+            metadata.pop(key, None)
+    return projected
+
+
+def _comparable_semantics(value):
+    """Normalize native source facts without dropping public preview accounting."""
+    projected = _legacy_semantic_config(value)
+    if isinstance(projected, dict) and isinstance(projected.get("config"), dict):
+        projected["config"] = _native_config_semantics(projected["config"])
+    return projected
 
 
 def _source_provenance_projection(config):
@@ -353,8 +371,8 @@ def main():
                 "Comparison requires the same baseline environment; changed fields: "
                 + ", ".join(environment_differences)
             )
-        current = _legacy_semantic_config(result["semantic"])
-        previous = _legacy_semantic_config(baseline["semantic"])
+        current = _comparable_semantics(result["semantic"])
+        previous = _comparable_semantics(baseline["semantic"])
         changed = [key for key in sorted(current.keys() | previous.keys())
                    if key not in current or key not in previous or
                    _digest(current[key]) != _digest(previous[key])]

@@ -18,7 +18,9 @@ from fwmigrate.vendors.cisco_ftd.model import (
     CiscoFTDSourceRecord,
 )
 from fwmigrate.vendors.cisco_ftd.model.evidence.provenance import source_provenance_attributes
-from scripts.benchmarks.cisco_ftd_model_baseline import _legacy_semantic_config
+from scripts.benchmarks.cisco_ftd_model_baseline import (
+    _comparable_semantics, _legacy_semantic_config, _native_config_semantics,
+)
 from fwmigrate.vendors.cisco_ftd.web_report.shared import without_internal_source_provenance
 
 
@@ -396,6 +398,46 @@ def test_phase_a_semantic_projection_excludes_only_operation_disk_metrics() -> N
         "source_metadata": {"archive_id": "archive-1"},
         "source_attributes": {"temporary_disk": "source-owned field"},
         "diagnostics": {"temporary_disk": "ordinary report field"},
+    }
+
+
+def test_native_baseline_projection_excludes_analysis_outputs_from_source_facts() -> None:
+    value = {
+        "source_metadata": {
+            "archive_id": "archive-1",
+            "completeness_dimensions": {"collection_completeness": "success"},
+            "extraction_accounting": {"source_count": 4},
+            "processing_seconds": {"analysis": 0.2},
+            "temporary_disk": {"bytes": 123},
+        },
+    }
+
+    assert _native_config_semantics(value) == {"source_metadata": {"archive_id": "archive-1"}}
+    assert _legacy_semantic_config(value)["source_metadata"] == {
+        "archive_id": "archive-1",
+        "completeness_dimensions": {"collection_completeness": "success"},
+        "extraction_accounting": {"source_count": 4},
+        "processing_seconds": {"analysis": 0.2},
+    }
+
+
+def test_phase_a_comparison_keeps_public_accounting_but_excludes_native_analysis_outputs() -> None:
+    value = {
+        "config": {"source_metadata": {
+            "archive_id": "archive-1",
+            "completeness_dimensions": {"collection_completeness": "success"},
+        }},
+        "full_preview": {"source_metadata": {
+            "archive_id": "archive-1",
+            "completeness_dimensions": {"collection_completeness": "success"},
+        }},
+    }
+
+    projected = _comparable_semantics(value)
+
+    assert projected["config"]["source_metadata"] == {"archive_id": "archive-1"}
+    assert projected["full_preview"]["source_metadata"]["completeness_dimensions"] == {
+        "collection_completeness": "success"
     }
 
 
