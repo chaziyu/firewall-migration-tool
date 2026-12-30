@@ -28,9 +28,7 @@ def test_unique_export_path_avoids_collisions(tmp_path: Path):
 def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, monkeypatch):
     public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
     cloud_check = public_client.get("/api/update/check")
-    assert cloud_check.status_code == 200
-    assert cloud_check.get_json()["mode"] == "cloud"
-    assert cloud_check.get_json()["update_available"] is False
+    assert cloud_check.status_code == 403
     assert public_client.post("/api/update/install").status_code == 403
 
     release_json = {
@@ -155,15 +153,8 @@ def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, 
 
     local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
     monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: False)
-    monkeypatch.setattr(update_service, "is_local_git_checkout", lambda: True)
-    monkeypatch.setattr(
-        update_service.subprocess,
-        "run",
-        lambda *a, **kw: SimpleNamespace(returncode=0, stdout="Already up to date.\n", stderr=""),
-    )
-    res = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert res.status_code == 200
-    assert res.get_json()["method"] == "git_pull"
+    assert local_client.get("/api/update/check", base_url="http://127.0.0.1:5000").status_code == 403
+    assert local_client.post("/api/update/install", base_url="http://127.0.0.1:5000").status_code == 403
 
 
 def test_update_shutdown_gate_blocks_and_resumes_loopback_api_work():

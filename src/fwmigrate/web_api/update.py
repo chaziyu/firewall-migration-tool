@@ -1,4 +1,4 @@
-"""HTTP endpoints for desktop/local update checking and automatic installation."""
+"""HTTP endpoints for desktop update coordination and legacy desktop compatibility."""
 
 from __future__ import annotations
 
@@ -13,14 +13,11 @@ _SAFE_UPDATE_PREFIXES = (
     "Already on the latest version",
     "Unable to reach the update service",
     "Update service returned HTTP",
-    "Running from unpacked source without git",
     "No Windows executable asset found",
     "Downloaded executable is invalid or corrupted",
     "Release is missing required SHA256SUMS.txt",
     "SHA-256 checksum verification failed",
     "Update executable failed Authenticode signature check",
-    "Local directory is not a git repository",
-    "git pull failed",
     "Refusing to download update from untrusted host",
     "An update is already being staged",
     "A previous update attempt could not be recovered safely",
@@ -57,17 +54,20 @@ def register_update_routes(app) -> None:
 
     @app.route("/api/update/check", methods=["GET"])
     def check_update():
-        from fwmigrate.web_support.update_service import check_for_updates
+        from fwmigrate.web_support.update_service import check_for_updates, is_frozen_desktop_exe
 
-        is_loopback = live_device_access_allowed(app)
-        return jsonify(check_for_updates(is_loopback=is_loopback))
+        if not live_device_access_allowed(app) or not is_frozen_desktop_exe():
+            return jsonify({"success": False, "error": "Self-update is only supported by the desktop executable."}), 403
+        return jsonify(check_for_updates(is_loopback=True))
 
     @app.route("/api/update/install", methods=["POST"])
     def install_update():
-        if not live_device_access_allowed(app):
+        from fwmigrate.web_support.update_service import is_frozen_desktop_exe
+
+        if not live_device_access_allowed(app) or not is_frozen_desktop_exe():
             return jsonify({
                 "success": False,
-                "error": "Self-update is only allowed from local loopback desktop or source sessions.",
+                "error": "Self-update is only supported by the desktop executable.",
             }), 403
         try:
             from fwmigrate.web_support.update_service import download_and_trigger_install
