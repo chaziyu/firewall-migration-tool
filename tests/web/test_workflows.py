@@ -18,7 +18,7 @@ from fwmigrate.web_support import chat_providers
 from fwmigrate.web_support import chat_service
 from openpyxl import load_workbook
 from pathlib import Path
-from tests.conversion.checkpoint_to_fortigate.test_conversion import _cp_bundle
+from tests.support.conversion import cp_bundle
 from tests.support.analysis import FG_PM_PASS_CONF
 from tests.support.analysis import FG_WHERE_USED_SAMPLE
 from tests.support.analysis import PA_PM_PASS_XML
@@ -666,7 +666,7 @@ def test_preview_auto_rejects_unsupported_extension():
         ),
         (
             "checkpoint_to_fortigate",
-            lambda: {"vendor": "checkpoint", "source_text": json.dumps(complete_checkpoint_scope(_cp_bundle())), "source_name": "cp.json"},
+            lambda: {"vendor": "checkpoint", "source_text": json.dumps(complete_checkpoint_scope(cp_bundle())), "source_name": "cp.json"},
             {
                 "policy_package": "Standard",
                 "access_layer": "Network",
@@ -677,7 +677,7 @@ def test_preview_auto_rejects_unsupported_extension():
         ),
         (
             "checkpoint_to_palo_alto",
-            lambda: {"vendor": "checkpoint", "source_text": json.dumps(complete_checkpoint_scope(_cp_bundle())), "source_name": "cp.json"},
+            lambda: {"vendor": "checkpoint", "source_text": json.dumps(complete_checkpoint_scope(cp_bundle())), "source_name": "cp.json"},
             {
                 "policy_package": "Standard",
                 "access_layer": "Network",

@@ -13,15 +13,16 @@ from fwmigrate.conversion.cache import ConversionCache
 from fwmigrate.conversion.engine import ConversionEngine
 from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from tests.conversion.test_all_six_pairs_production import (
-    FIXTURES, FG_VALID_MAPPINGS, SAMPLE_ASA, _cp_bundle, _entry, complete_checkpoint_scope,
+from tests.support.conversion import (
+    FIXTURES, FG_VALID_MAPPINGS, SAMPLE_ASA, cp_bundle, conversion_entry,
 )
+from tests.support.web import complete_checkpoint_scope
 
 
 def main():
     register_builtin_conversion_pairs()
     register_builtin_source_reporters()
-    cp = json.dumps(complete_checkpoint_scope(_cp_bundle())).encode()
+    cp = json.dumps(complete_checkpoint_scope(cp_bundle())).encode()
     cases = [
         ("fortigate_to_palo_alto", "fortigate", (FIXTURES / "fortigate/palo_alto_mvp.conf").read_bytes(),
          FG_VALID_MAPPINGS, {next(iter(FG_VALID_MAPPINGS)): "vsys2"}),
@@ -40,7 +41,7 @@ def main():
          {"interface_mapping": {"eth0": "ethernet1/9"}}),
     ]
     for pair, vendor, raw, opts, edit in cases:
-        entry = _entry(vendor, raw, "synthetic")
+        entry = conversion_entry(vendor, raw, "synthetic")
         engine = ConversionEngine(cache=ConversionCache())
         provider = engine.registry.get_pair(pair).load_provider()
         counts = {"resolve": 0, "finalize": 0, "handlers": 0}

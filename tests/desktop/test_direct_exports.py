@@ -14,7 +14,7 @@ from fwmigrate.web import create_app
 from scripts.desktop_runtime.file_store import _DesktopTransferStore
 from scripts.desktop_runtime.middleware import _LazyFlaskWSGI
 from tests.support.analysis import SAMPLE_TSF_LOG, SAMPLE_TSF_TECHSUPPORT, make_zip_bytes
-from tests.conversion.test_all_six_pairs_production import FIXTURES, FG_VALID_MAPPINGS
+from tests.support.conversion import FIXTURES, FG_VALID_MAPPINGS
 
 FIXTURE = FIXTURES / "fortigate/palo_alto_mvp.conf"
 

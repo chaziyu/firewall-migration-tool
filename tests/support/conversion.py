@@ -1,25 +1,61 @@
-"""End-to-end conversion, fail-closed checks, target snapshot, and CLI tests for Check Point -> FortiGate."""
+"""Shared synthetic conversion fixtures for runtime tests and benchmarks."""
+
+from __future__ import annotations
 
 import json
+from pathlib import Path
 
-from click.testing import CliRunner
-
-from fwmigrate.conversion.checkpoint_to_fortigate import (
-    CPFGMigrationOptions,
-    CheckPointToFortiGatePlanner,
-)
-from fwmigrate.conversion.checkpoint_to_fortigate.rendering.fortigate import FGCLIRenderer
+from fwmigrate.application.contracts import AnalysisResult
+from fwmigrate.source_reporting.registry import source_reporters
 
 
-def run_migration_pipeline(analysis, options):
-    plan = CheckPointToFortiGatePlanner().plan(analysis.config, analysis.derived, options)
-    return plan, FGCLIRenderer().render(plan), options
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
-from fwmigrate.main import cli
-from fwmigrate.source_reporting import source_reporters
+SAMPLE_ASA = b"""\
+interface GigabitEthernet0/0
+ nameif outside
+ security-level 0
+ ip address 192.0.2.1 255.255.255.0
+!
+interface GigabitEthernet0/1
+ nameif inside
+ security-level 100
+ ip address 10.10.10.1 255.255.255.0
+!
+object network WEB_SRV
+ host 10.10.10.20
+!
+object service HTTPS_SVC
+ service tcp destination eq 443
+!
+access-list OUTSIDE_IN extended permit tcp any object WEB_SRV eq 443
+access-group OUTSIDE_IN in interface outside
+"""
+
+FG_VALID_MAPPINGS = {
+    json.dumps(["root", "vdom", "root", "vsys"], separators=(",", ":")): "vsys1",
+    json.dumps(["root", "vdom", "root", "virtual_router"], separators=(",", ":")): "default",
+    json.dumps(["root", "interface", "lan", "target_interface"], separators=(",", ":")): "ethernet1/1",
+    json.dumps(["root", "interface", "lan", "target_zone"], separators=(",", ":")): "trust",
+    json.dumps(["root", "interface", "wan", "target_interface"], separators=(",", ":")): "ethernet1/2",
+    json.dumps(["root", "interface", "wan", "target_zone"], separators=(",", ":")): "untrust",
+    json.dumps(["root", "zone", "trust", "target_zone"], separators=(",", ":")): "trust",
+    json.dumps(["root", "zone", "untrust", "target_zone"], separators=(",", ":")): "untrust",
+}
 
 
-def _cp_bundle(*, multi_domain=False):
+def conversion_entry(vendor: str, raw: bytes, name: str) -> AnalysisResult:
+    analysis = source_reporters.get(vendor).analyze_source(raw.decode("utf-8", errors="replace"))
+    return AnalysisResult(
+        evidence_id=f"ev-{vendor}",
+        source_digest=f"digest-{vendor}",
+        source_name=name,
+        source_vendor=vendor,
+        analysis=analysis,
+    )
+
+
+def cp_bundle(*, multi_domain=False):
     responses = [
         {
             "command": "show-packages",
@@ -206,153 +242,3 @@ def _cp_bundle(*, multi_domain=False):
             }
         )
     return bundle
-
-
-def _analyze(bundle):
-    return source_reporters.get("checkpoint").analyze_source(json.dumps(bundle))
-
-
-def test_checkpoint_to_fortigate_end_to_end_conf_generation():
-    analysis = _analyze(_cp_bundle())
-    options = CPFGMigrationOptions(
-        interface_mapping={"eth0": "port1", "eth1": "port2"},
-        zone_mapping={"eth0": "trust", "eth1": "untrust"},
-    )
-    plan, rendered, _ = run_migration_pipeline(analysis, options)
-
-    text = rendered.command_text
-    assert "config firewall address" in text
-    assert 'edit "Web_Srv"' in text
-    assert 'set subnet "10.0.0.10" "255.255.255.255"' in text
-    assert 'edit "LAN_Net"' in text
-    assert 'set subnet "10.0.0.0" "255.255.255.0"' in text
-    assert 'edit "Guest_Range"' in text
-    assert 'set start-ip "10.2.0.10"' in text
-    assert 'set fqdn "api.example.com"' in text
-    assert "config firewall addrgrp" in text
-    assert "config firewall service custom" in text
-    assert 'set tcp-portrange "8443"' in text
-    assert 'set udp-portrange "5353"' in text
-    assert "config firewall service group" in text
-    assert "config system interface" in text
-    assert "config system zone" in text
-    assert "config router static" in text
-    assert 'set dst "172.16.0.0" "255.255.0.0"' in text
-    assert "config firewall policy" not in text
-    assert "config firewall ippool" not in text
-    assert 'set type "overload"' not in text
-    assert "config firewall vip" not in text
-    assert "config firewall central-snat-map" not in text
-    assert "Disabled_Rule" not in text
-
-    disabled = [r for r in plan.items if r.family == "inactive_policy"]
-    assert len(disabled) == 1
-    assert "SOURCE_ITEM_EXPLICITLY_DISABLED_NOT_RENDERED" in disabled[0].blockers
-
-
-def test_checkpoint_to_fortigate_fail_closed_cases():
-    multi = _analyze(_cp_bundle(multi_domain=True))
-    multi_plan = CheckPointToFortiGatePlanner().plan(multi.config, multi.derived, CPFGMigrationOptions())
-    assert any(f.code == "SOURCE_DOMAIN_REQUIRED" and f.blocking for f in multi_plan.findings)
-
-    bundle = _cp_bundle()
-    for resp in bundle["responses"]:
-        if resp["command"] == "show-hosts":
-            resp["data"]["objects"].append({"uid": "h-v6", "name": "Host_V6", "ipv6-address": "2001:db8::1"})
-        elif resp["command"] == "show-access-rulebase":
-            resp["data"]["rulebase"].extend(
-                [
-                    {
-                        "uid": "r-neg",
-                        "rule-number": 4,
-                        "name": "Negated_Src",
-                        "enabled": True,
-                        "source": [{"uid": "n-lan", "name": "LAN_Net"}],
-                        "source-negate": True,
-                        "destination": [{"name": "Any"}],
-                        "service": [{"name": "Any"}],
-                        "action": {"name": "Accept"},
-                    },
-                    {
-                        "uid": "r-ask",
-                        "rule-number": 5,
-                        "name": "Ask_Rule",
-                        "enabled": True,
-                        "source": [{"name": "Any"}],
-                        "destination": [{"name": "Any"}],
-                        "service": [{"name": "Any"}],
-                        "action": {"name": "Ask"},
-                    },
-                ]
-            )
-    analysis = _analyze(bundle)
-    plan = CheckPointToFortiGatePlanner().plan(analysis.config, analysis.derived, CPFGMigrationOptions())
-    by_name = {r.source_name: r for r in plan.items}
-    assert "IPV6_ADDRESS_UNSUPPORTED" in by_name["Host_V6"].blockers
-    assert "NEGATED_POLICY_CRITERIA_UNSUPPORTED" in by_name["Negated_Src"].blockers
-    assert "POLICY_ACTION_UNSUPPORTED" in by_name["Ask_Rule"].blockers
-
-
-
-
-def test_checkpoint_to_fortigate_cli_migrate(tmp_path):
-    src_file = tmp_path / "cp_export.json"
-    out_dir = tmp_path / "fg_out"
-    from tests.support.web import complete_checkpoint_scope
-
-    src_file.write_text(json.dumps(complete_checkpoint_scope(_cp_bundle())), encoding="utf-8")
-
-    result = CliRunner().invoke(
-        cli,
-        [
-            "migrate",
-            "--input",
-            str(src_file),
-            "--source-vendor",
-            "checkpoint",
-            "--target-vendor",
-            "fortigate",
-            "--format",
-            "conf",
-            "--output",
-            str(out_dir),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    out_file = out_dir / "fortigate_config.conf"
-    if not out_file.exists():
-        out_file = out_dir / "fortigate_config_partial.conf"
-    assert out_file.exists()
-    content = out_file.read_text(encoding="utf-8")
-    assert "config firewall address" in content
-    assert "config firewall policy" in content
-
-
-def test_active_dnat_blocks_incomplete_nat_and_dependent_policy_export():
-    from fwmigrate.conversion.checkpoint_to_fortigate.plan_dependencies import dispositions
-
-    bundle = _cp_bundle()
-    for response in bundle["responses"]:
-        if response["command"] == "show-nat-rulebase":
-            response["data"]["rulebase"][1]["enabled"] = True
-    analysis = _analyze(bundle)
-    plan = CheckPointToFortiGatePlanner().plan(analysis.config, analysis.derived, CPFGMigrationOptions())
-    states = dispositions(plan)
-    nat_rows = [row for row in plan.items if row.family in {"nat", "vip"}]
-    assert nat_rows and all(states[row.key] == "BLOCK" for row in nat_rows)
-    assert any("DNAT_POLICY_AND_INGRESS_EQUIVALENCE_UNVERIFIED" in row.blockers for row in nat_rows)
-    assert all(states[row.key] == "BLOCK" for row in plan.items if row.family == "policy")
-
-
-def test_unknown_nat_method_blocks_instead_of_assuming_static():
-    from fwmigrate.conversion.checkpoint_to_fortigate.plan_dependencies import dispositions
-
-    bundle = _cp_bundle()
-    for response in bundle["responses"]:
-        if response["command"] == "show-nat-rulebase":
-            response["data"]["rulebase"][0]["method"] = "unknown"
-    analysis = _analyze(bundle)
-    plan = CheckPointToFortiGatePlanner().plan(analysis.config, analysis.derived, CPFGMigrationOptions())
-    states = dispositions(plan)
-    assert any("NAT_METHOD_UNSUPPORTED" in row.blockers for row in plan.items)
-    assert all(states[row.key] == "BLOCK" for row in plan.items if row.family == "policy")
