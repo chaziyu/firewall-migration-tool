@@ -12071,5 +12071,9 @@
       "semantic_digest": "2632f78813cb36fe7ea62edaab37070e5ddeab2e070976de6df04cabd852fc6a"
     }
   ],
-  "warm_analysis_median_ms": 5.069000000000001
+  "warm_analysis_median_ms": 5.069000000000001,
+  "host_diagnostics": {
+    "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "kernel": "7.0.0-1024-azure"
+  }
 }
