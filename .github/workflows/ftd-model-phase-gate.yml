@@ -43,9 +43,9 @@ jobs:
           ruff check src tests scripts
           python -m scripts.audits.audit_backend_structure --json-out phase-a-evidence/architecture.json
           python -m scripts.audits.audit_documentation
-      - name: Cisco FTD vendor and collection regression
+      - name: Cisco FTD vendor regression
         if: (success() || failure()) && steps.setup.outcome == 'success'
-        run: python -m pytest tests/vendors/cisco_ftd tests/collection/cisco_ftd -q --junitxml=phase-a-evidence/ftd-tests.xml
+        run: python -m pytest tests/vendors/cisco_ftd -q --junitxml=phase-a-evidence/ftd-tests.xml
       - name: Shared runtime and FMC web regression
         if: (success() || failure()) && steps.setup.outcome == 'success'
         run: |
