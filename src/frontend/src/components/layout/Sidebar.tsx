@@ -5,6 +5,8 @@ import { BrandMark } from './BrandMark'
 import { ThemeColorPicker } from './ThemeColorPicker'
 import { ZoomControl } from './ZoomControl'
 import styles from './Sidebar.module.css'
+import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
+export type { WorkspaceMode } from './workspaceModes'
 
 const UpdateChecker = lazy(() => import('../../platform/desktop/updater/UpdateChecker').then((m) => ({ default: m.UpdateChecker })))
 
@@ -18,9 +20,6 @@ function DesktopUpdateFooter({ collapsed }: { collapsed: boolean }) {
   }, [])
   return available ? <Suspense fallback={null}><UpdateChecker collapsed={collapsed} /></Suspense> : null
 }
-
-import { WORKSPACE_MODES, type WorkspaceMode } from './workspaceModes'
-export type { WorkspaceMode } from './workspaceModes'
 
 export type SidebarReportSection = {
   label: string

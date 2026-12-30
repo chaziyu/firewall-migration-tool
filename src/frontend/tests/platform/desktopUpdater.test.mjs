@@ -95,3 +95,26 @@ test('failed handoff reopens admission and preserves verified attempt for retry'
     assert.ok(button(ctx.render(), 'Install Update'))
   } finally { ctx.close() }
 })
+
+test('download progress and cancellation use only the native bridge', async () => {
+  let complete
+  let cancellations = 0
+  const ctx = setup({
+    update_check: async () => release,
+    update_download: () => new Promise(resolve => { complete = resolve }),
+    update_cancel: async () => { cancellations += 1; complete({ ok: false, error: 'Download cancelled.' }); return true },
+  })
+  globalThis.fetch = async () => { throw new Error('Unexpected HTTP request') }
+  try {
+    button(ctx.render(), 'Check update').props.onClick(); await settle()
+    button(ctx.render(), 'Download Update').props.onClick(); await settle()
+    ctx.win.dispatchEvent(new CustomEvent('fw-native-event', {
+      detail: { name: 'update_progress', payload: { received: 25, total: 100 } },
+    }))
+    assert.ok(ctx.render().some(n => n.props?.children === '25% downloaded'))
+    button(ctx.render(), 'Cancel Download').props.onClick(); await settle()
+    assert.equal(cancellations, 1)
+    assert.ok(button(ctx.render(), 'Retry Update'))
+    assert.ok(!button(ctx.render(), 'Install Update'))
+  } finally { ctx.close() }
+})

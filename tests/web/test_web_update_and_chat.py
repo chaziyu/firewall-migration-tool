@@ -6,7 +6,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -25,11 +24,14 @@ def test_unique_export_path_avoids_collisions(tmp_path: Path):
     assert third == tmp_path / "edge_report-2.xlsx"
 
 
-def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, monkeypatch):
-    public_client = create_app({"TESTING": True, "WEB_MODE": "public"}).test_client()
-    cloud_check = public_client.get("/api/update/check")
-    assert cloud_check.status_code == 403
-    assert public_client.post("/api/update/install").status_code == 403
+def test_retired_update_endpoints_and_parse_release(tmp_path: Path, monkeypatch):
+    for mode in ("local", "public"):
+        app = create_app({"TESTING": True, "WEB_MODE": mode})
+        routes = {rule.rule for rule in app.url_map.iter_rules()}
+        assert "/api/update/check" not in routes
+        assert "/api/update/install" not in routes
+        assert "/api/update/prepare-shutdown" in routes
+        assert "/api/update/cancel-shutdown" in routes
 
     release_json = {
         "tag_name": "v9.9.9",
@@ -151,10 +153,9 @@ def test_update_endpoints_enforce_cloud_guard_and_parse_release(tmp_path: Path, 
     assert no_sums_info["can_auto_install"] is False
     assert no_sums_info["install_method"] is None
 
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
     monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: False)
-    assert local_client.get("/api/update/check", base_url="http://127.0.0.1:5000").status_code == 403
-    assert local_client.post("/api/update/install", base_url="http://127.0.0.1:5000").status_code == 403
+    with pytest.raises(RuntimeError, match="only supported by the desktop executable"):
+        update_service.download_and_trigger_install()
 
 
 def test_update_shutdown_gate_blocks_and_resumes_loopback_api_work():
@@ -239,8 +240,7 @@ def test_chat_session_store_ttl_and_clear_all(monkeypatch):
     assert store.get(sess2.session_id) is None
 
 
-def test_update_install_requires_checksums_and_sanitizes_unexpected_errors(monkeypatch):
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
+def test_update_install_requires_checksums(monkeypatch):
     monkeypatch.setattr(update_service, "is_frozen_desktop_exe", lambda: True)
     monkeypatch.setattr(
         update_service,
@@ -264,20 +264,9 @@ def test_update_install_requires_checksums_and_sanitizes_unexpected_errors(monke
 
     monkeypatch.setattr(update_service, "_download_bytes", fake_download)
 
-    missing_sums = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert missing_sums.status_code == 400
-    assert "SHA256SUMS.txt" in missing_sums.get_json()["error"]
+    with pytest.raises(RuntimeError, match="SHA256SUMS.txt"):
+        update_service.download_and_trigger_install()
     assert download_calls == []
-
-    monkeypatch.setattr(
-        update_service,
-        "check_for_updates",
-        lambda **_kw: (_ for _ in ()).throw(OSError("C:\\secret\\internal\\path")),
-    )
-    unexpected = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert unexpected.status_code == 500
-    assert unexpected.get_json()["error"] == "Update installation failed."
-    assert "secret" not in unexpected.get_json()["error"]
 
 
 def test_installer_update_restarts_native_launcher(tmp_path, monkeypatch):
@@ -375,10 +364,7 @@ def test_native_installer_update_stages_and_safely_resumes_after_reopen(tmp_path
         record["target_version"] = "9.9.8"
         (attempt / "handoff.json").write_text(json.dumps(record), encoding="utf-8")
 
-    local_client = create_app({"TESTING": True, "WEB_MODE": "local"}).test_client()
-    retry = local_client.post("/api/update/install", base_url="http://127.0.0.1:5000")
-    assert retry.status_code == 200
-    resumed = retry.get_json()
+    resumed = update_service.download_and_trigger_install()
     assert resumed["staged"] is True
     assert (resumed["attempt_id"] == result["attempt_id"]) == (staged_change is None)
     assert len(downloads) == (1 if staged_change is None else 2)

@@ -24,6 +24,7 @@ export function useUpdater() {
   const current = useRef<State>(state)
   const mounted = useRef(true)
   const startupTimer = useRef<number | null>(null)
+  const manualCheck = useRef(false)
 
   const transition = useCallback((next: State) => {
     current.current = next
@@ -36,7 +37,12 @@ export function useUpdater() {
       startupTimer.current = null
     }
     const previous = current.current
-    if (['checking', 'downloading', 'ready', 'installing'].includes(previous.phase)) return
+    if (previous.phase === 'checking') {
+      if (manual) manualCheck.current = true
+      return
+    }
+    if (['downloading', 'ready', 'installing'].includes(previous.phase)) return
+    manualCheck.current = manual
     transition({ phase: 'checking', release: previous.release })
     try {
       const api = getDesktopApi()
@@ -45,7 +51,7 @@ export function useUpdater() {
       if (!release.checked) throw new Error(release.error || 'Update check failed')
       transition(release.update_available ? { phase: 'available', release } : { phase: 'up-to-date', release })
     } catch (error) {
-      transition(manual ? { phase: 'error', release: previous.release, error: checkError(error) } : previous)
+      transition(manualCheck.current ? { phase: 'error', release: previous.release, error: checkError(error) } : previous)
     }
   }, [transition])
 
