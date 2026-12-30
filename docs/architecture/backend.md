@@ -98,7 +98,7 @@ for command context.
 
 ## Backend Consolidation Standards
 
-Run `python -m scripts.audits.audit_backend_structure` and `python -m pytest tests/tooling/test_audit_backend_structure.py tests/architecture -q` for structural checks; use `scripts/benchmarks/` for comparable performance measurements.
+Run `python -m scripts.audits.audit_backend_structure` and `python -m pytest tests/architecture -q` for structural checks; use `scripts/benchmarks/` for comparable performance measurements.
 
 - Keep the modular monolith, top-level packages and entry points. Do not add layers for symmetry.
 - Vendor reference layout: model/, extraction/, transform/, relationships/, validation/, export/, web_report/ as needed. Keep cohesive small modules as files; preserve CLI, XML and API ingestion differences.
