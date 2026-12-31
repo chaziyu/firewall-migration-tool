@@ -12,7 +12,7 @@ dependencies = [
     "pydantic>=2.14.4,<3.0",
     "click>=8.0",
     "pyyaml>=6.0",
-    "flask>=3.0.0",
+    "fastapi>=0.136.0,<1.0",
     "orjson>=3.13.0",
     "openpyxl>=3.1.5",
     "python-docx>=1.2.0",
@@ -31,12 +31,10 @@ dev = [
     "requests>=2.28",
     "ruff>=0.16.10,<0.18",
     "psutil>=7.2.2",
-    "waitress==3.0.2",
     "uvicorn>=0.30",
     "httpx>=0.28",
 ]
 desktop = [
-    "waitress==3.0.2",
     "uvicorn>=0.30",
 ]
 collection = [

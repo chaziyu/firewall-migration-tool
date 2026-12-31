@@ -33,9 +33,9 @@ def start_flask_boot_thread(
         if record_event is not None:
             record_event("flask_factory_started")
         try:
-            from fwmigrate.web import create_app
+            from fwmigrate.web_asgi import create_asgi_app
 
-            flask_state["app"] = create_app()
+            flask_state["app"] = create_asgi_app()
             if record_event is not None:
                 record_event("flask_factory_complete")
         except BaseException as exc:  # pragma: no cover - surfaced on request
