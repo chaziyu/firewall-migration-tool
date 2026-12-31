@@ -9,9 +9,12 @@ from collections import OrderedDict
 from functools import wraps
 from urllib.parse import urlsplit
 
-from flask import current_app, g, jsonify, make_response, request
-from werkzeug.wsgi import ClosingIterator
-from werkzeug.wsgi import get_host
+try:
+    from flask import current_app, g, jsonify, make_response, request
+    from werkzeug.wsgi import ClosingIterator, get_host
+except ImportError:  # pragma: no cover - Static Web runs FastAPI without Flask/Werkzeug
+    current_app = g = jsonify = make_response = request = None  # type: ignore[assignment]
+    ClosingIterator = get_host = None  # type: ignore[assignment]
 
 from fwmigrate.infrastructure.artifact_storage import (
     ArtifactStorageBudget,

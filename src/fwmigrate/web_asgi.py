@@ -76,7 +76,15 @@ def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id:
         DEFAULT_MAX_EXPORT_ARTIFACT_BYTES,
         DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES,
     )
-    from fwmigrate.infrastructure.cache import AnalysisCache, SealedSourceStore, SourceSessionStore
+    from fwmigrate.infrastructure.cache import (
+        AnalysisCache,
+        SealedSourceStore,
+        SourceSessionStore,
+        cache_byte_limits_from_app,
+        cache_concurrency_limit_from_app,
+        cache_estimate_object_limit_from_app,
+        cache_settings_from_app,
+    )
     from fwmigrate.source_reporting import source_reporters
     from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
     from fwmigrate.web_support.request_controls import ApiShutdownGate, IPRateLimiter
@@ -94,17 +102,24 @@ def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id:
     resolved.setdefault("MAX_EXPORT_ARTIFACT_STORAGE_BYTES", DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES)
     resolved.setdefault("EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES", DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES)
 
+    holder = SimpleNamespace(config=resolved)
+    cache_max, cache_ttl = cache_settings_from_app(holder)
+    analysis_max_bytes, source_max_bytes = cache_byte_limits_from_app(holder)
+    max_concurrent_loads = cache_concurrency_limit_from_app(holder)
+    max_estimate_objects = cache_estimate_object_limit_from_app(holder)
     analysis_cache = AnalysisCache(
-        max_entries=int(resolved["ANALYSIS_CACHE_MAX_ENTRIES"]),
-        max_bytes=int(resolved["ANALYSIS_CACHE_MAX_BYTES"]),
-        ttl_seconds=int(resolved["ANALYSIS_CACHE_TTL_SECONDS"]),
+        max_entries=cache_max,
+        max_bytes=analysis_max_bytes,
+        ttl_seconds=cache_ttl,
+        max_concurrent_loads=max_concurrent_loads,
+        max_estimate_objects=max_estimate_objects,
     )
     sealed_store = SealedSourceStore(
-        max_entries=int(resolved["ANALYSIS_CACHE_MAX_ENTRIES"]),
-        max_bytes=int(resolved["SEALED_SOURCE_CACHE_MAX_BYTES"]),
-        ttl_seconds=int(resolved["ANALYSIS_CACHE_TTL_SECONDS"]),
+        max_entries=cache_max,
+        max_bytes=source_max_bytes,
+        ttl_seconds=cache_ttl,
     )
-    session_store = SourceSessionStore(ttl_seconds=int(resolved["ANALYSIS_CACHE_TTL_SECONDS"]))
+    session_store = SourceSessionStore(ttl_seconds=cache_ttl)
     coordinator = SourceSessionCoordinator(
         analysis_cache=analysis_cache,
         sealed_source_store=sealed_store,
@@ -141,8 +156,189 @@ def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id:
     app.state.host_app = host
     app.state.config = resolved
     app.state.controls = controls
-    app.state.tsf_bridge = None
+    app.state.tsf_bridge = _create_tsf_bridge(host)
     app.state.get_session_id = get_session_id
+
+
+def _create_tsf_bridge(host: Any) -> dict[str, Any]:
+    """Create lazy standalone TSF state shared by all /api/tsf/* FastAPI routes."""
+    import atexit
+    import threading
+    from contextlib import ExitStack
+
+    from fwmigrate.application.errors import AccessDeniedError, SourceLimitError
+
+    browser = bool(host.config.get("BROWSER_RUNTIME"))
+    lock = threading.Lock()
+    job_tracker = sessions = log_service = ingestion = None
+    job_owners: dict[str, str] = {}
+    session_owners: dict[str, str] = {}
+    session_info: dict[str, dict[str, Any]] = {}
+    scan_owners: dict[str, str] = {}
+
+    def _on_deleted(sid: str) -> None:
+        session_owners.pop(sid, None)
+        session_info.pop(sid, None)
+        if log_service is not None:
+            log_service.drop_session_scans(sid)
+
+    def _on_cleanup() -> None:
+        job_owners.clear()
+        session_owners.clear()
+        session_info.clear()
+        scan_owners.clear()
+        if browser and job_tracker is not None:
+            job_tracker.jobs.clear()
+        if log_service is not None:
+            log_service.clear()
+
+    def ensure_initialized() -> None:
+        nonlocal job_tracker, sessions, log_service, ingestion
+        if sessions is not None:
+            return
+        from fwmigrate.application.tsf import TsfIngestionService, TsfJobTracker, TsfLogService, TsfSessionManager
+
+        job_tracker = TsfJobTracker(lock=lock)
+        sessions = TsfSessionManager(
+            sessions_root_provider=lambda: host.config.get("TSF_SESSIONS_DIR"),
+            lock=lock,
+            on_session_deleted=_on_deleted,
+            on_cleanup_all=_on_cleanup,
+        )
+        log_service = TsfLogService(sessions, lock=lock)
+        ingestion = TsfIngestionService(
+            sessions,
+            job_tracker,
+            max_concurrent_jobs=int(host.config["MAX_CONCURRENT_TSF_JOBS"]),
+            threaded=(host.config["EXECUTION_MODE"] == "threaded"),
+            parallel_search=bool(host.config["PARALLEL_PROCESSING"]),
+            extraction_limits=host.config["TSF_EXTRACTION_LIMITS"],
+        )
+        host.extensions["tsf_jobs"] = job_tracker.jobs
+        host.extensions["tsf_job_tracker"] = job_tracker
+        host.extensions["tsf_session_manager"] = sessions
+        host.extensions["tsf_jobs_lock"] = lock
+        host.extensions["tsf_active_sessions"] = sessions.active_sessions
+        host.extensions["tsf_log_scans"] = log_service.log_scans
+        host.extensions["tsf_cleanup_all"] = sessions.cleanup_all
+        atexit.register(sessions.cleanup_all)
+
+    def start_upload(filename, *, owner, mounted_path=None, stream=None, progress=None):
+        ensure_initialized()
+        from fwmigrate.application.tsf.ingestion import TsfBusyError
+
+        extract_budget = None
+        max_active = host.config.get("TSF_MAX_ACTIVE_SESSIONS")
+        retained_budget = host.config.get("TSF_RETAINED_BYTES_BUDGET")
+        if max_active is not None or retained_budget is not None:
+            sessions.prune_missing_sessions()
+            if max_active is not None and len(sessions.active_sessions) >= int(max_active):
+                raise TsfBusyError("Close an existing TSF archive before opening another.")
+            if retained_budget is not None:
+                remaining = int(retained_budget) - sessions.retained_bytes()
+                if remaining <= 0:
+                    raise SourceLimitError("TSF extraction budget exhausted. Close an archive first.")
+                extract_budget = min(int(host.config["TSF_MAX_EXTRACT_BYTES"]), remaining)
+        payload = ingestion.start_upload(
+            filename=filename, stream=stream, mounted_path=mounted_path, progress=progress,
+            extract_budget=extract_budget,
+            max_zip_mb=int(host.config["TSF_MAX_ZIP_MB"]),
+            ttl_hours=float(host.config.get("TSF_SESSION_TTL_HOURS", 6)),
+        )
+        if owner and payload.get("job_id"):
+            with lock:
+                job_owners[payload["job_id"]] = owner
+        if browser:
+            prog = job_tracker.get_job(payload["job_id"])
+            sid = prog.get("session_id")
+            if sid:
+                with lock:
+                    session_owners[sid] = owner
+                    session_info[sid] = {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)}
+                sessions.set_owner(sid, owner)
+        return payload
+
+    def resolve_download(session_id: str, path: str, *, caller: str | None):
+        ensure_initialized()
+        if session_id:
+            with lock:
+                owner = session_owners.get(session_id)
+            if owner is not None and owner != caller:
+                raise AccessDeniedError("Access denied for this TSF session.")
+            sessions.touch_session(session_id, owner=owner)
+        readers = ExitStack()
+        try:
+            if session_id:
+                readers.enter_context(sessions.pin_session(session_id))
+            resolved, download_name = sessions.resolve_download_file(session_id, path)
+            return resolved, download_name, readers
+        except BaseException:
+            readers.close()
+            raise
+
+    def context():
+        ensure_initialized()
+        return {
+            "lock": lock,
+            "job_tracker": job_tracker,
+            "sessions": sessions,
+            "log_service": log_service,
+            "job_owners": job_owners,
+            "session_owners": session_owners,
+            "session_info": session_info,
+            "scan_owners": scan_owners,
+        }
+
+    return {
+        "ensure_initialized": ensure_initialized,
+        "start_upload": start_upload,
+        "resolve_download": resolve_download,
+        "context": context,
+    }
+
+
+def clear_temporary_state(host: Any) -> None:
+    """Release all session-scoped caches and temporary resources without importing Flask."""
+    if host is None:
+        return
+    coordinator = host.extensions.get("source_session_coordinator")
+    if coordinator is not None:
+        coordinator.clear_all()
+    else:
+        for key in ("analysis_cache", "sealed_source_store", "source_session_store"):
+            store = host.extensions.get(key)
+            if store is not None:
+                store.clear()
+    workspace = host.extensions.get("fmc_backup_workspace")
+    if workspace is not None:
+        workspace.clear()
+    engine = host.extensions.get("conversion_engine")
+    if engine is not None:
+        engine.clear_all()
+    cleanup = host.extensions.get("tsf_cleanup_all")
+    if callable(cleanup):
+        cleanup()
+
+
+def touch_temporary_state(host: Any, owner_id: str | None) -> bool:
+    """Refresh idle deadlines for live resources owned by ``owner_id`` without importing Flask."""
+    if host is None or not owner_id:
+        return False
+    touched = False
+    coordinator = host.extensions.get("source_session_coordinator")
+    if coordinator is not None and hasattr(coordinator, "touch_session"):
+        touched = bool(coordinator.touch_session(owner_id)) or touched
+    engine = host.extensions.get("conversion_engine")
+    conv_cache = getattr(engine, "cache", None)
+    if conv_cache is not None and hasattr(conv_cache, "touch_session"):
+        touched = bool(conv_cache.touch_session(owner_id)) or touched
+    workspace = host.extensions.get("fmc_backup_workspace")
+    if workspace is not None and hasattr(workspace, "touch"):
+        touched = bool(workspace.touch(owner_id)) or touched
+    tsf_manager = host.extensions.get("tsf_session_manager")
+    if tsf_manager is not None and hasattr(tsf_manager, "touch_owner"):
+        touched = bool(tsf_manager.touch_owner(owner_id)) or touched
+    return touched
 
 
 def _bind_shared_state(app: FastAPI, host_app: Any, get_session_id: Any) -> None:
@@ -311,10 +507,9 @@ def create_asgi_app(
     @app.post("/api/session/touch")
     async def session_touch(request: Request):
         from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS
-        from fwmigrate.web import touch_workspace
 
         owner_id = session_id_from(request)
-        if not owner_id or not touch_workspace(request.app.state.host_app, owner_id):
+        if not owner_id or not touch_temporary_state(request.app.state.host_app, owner_id):
             return error_json(410, "Cached source expired; please re-send configuration.", error_code="source_expired")
         return {"success": True, "idle_ttl_seconds": int(SESSION_IDLE_TTL_SECONDS)}
 
@@ -322,9 +517,7 @@ def create_asgi_app(
     async def session_reset(request: Request):
         if not request.app.state.config.get("BROWSER_RUNTIME", False):
             return error_json(403, "Session reset is only allowed in local/desktop mode.")
-        from fwmigrate.web import clear_app_temporary_state
-
-        clear_app_temporary_state(request.app.state.host_app)
+        clear_temporary_state(request.app.state.host_app)
         gc.collect()
         return {"success": True}
 
@@ -332,9 +525,7 @@ def create_asgi_app(
     async def session_close(request: Request):
         if not request.app.state.config.get("BROWSER_RUNTIME", False):
             return error_json(403, "Session close is only allowed in local/desktop mode.")
-        from fwmigrate.web import clear_app_temporary_state
-
-        clear_app_temporary_state(request.app.state.host_app)
+        clear_temporary_state(request.app.state.host_app)
         gc.collect()
         return {"success": True}
 

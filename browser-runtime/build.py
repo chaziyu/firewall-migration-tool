@@ -44,12 +44,8 @@ BUILT = [
 # Pure-Python dependencies required by shared runtime and reporting imports.
 # Optional document exporters are packaged separately and loaded on first use.
 PURE_CORE = [
-    "flask",
     "fastapi==0.136.1",
     "tzdata",
-    "werkzeug>=3.1",
-    "blinker>=1.9",
-    "itsdangerous>=2.2",
 ]
 PURE_EXCEL = ["openpyxl", "et-xmlfile>=2"]
 DOCUMENT_PACKAGES = {
@@ -68,7 +64,6 @@ PYODIDE_CORE_FILES = [
 ENGINE_SCRIPTS = [
     "bootstrap.js",
     "python-worker.mjs",
-    "wsgi_adapter.py",
     "asgi_adapter.py",
 ]
 

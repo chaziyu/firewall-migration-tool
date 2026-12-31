@@ -1,7 +1,6 @@
 let python;
 let manifest;
 let excelPackageLoaded = false;
-let asgiAdapterInitialized = false;
 const cancelledIds = new Set();
 const loadedDocumentPackages = new Set();
 const completedWasmPackages = new Set();
@@ -59,7 +58,6 @@ const init = async () => {
   const archives = Promise.all([
     asset('application.zip').then(r => r.arrayBuffer()),
     asset(corePackagesUrl).then(r => r.arrayBuffer()),
-    asset('wsgi_adapter.py').then(r => r.text()),
     asset('asgi_adapter.py').then(r => r.text()),
   ]).then(values => ({values, assetsReadyMs: elapsed()}));
   archives.catch(() => {});
@@ -74,12 +72,11 @@ const init = async () => {
   python.globals.set('browser_wasm_modules', JSON.stringify(manifest.wasmExtensions || []));
   python.globals.set('browser_export_formats', JSON.stringify(['text', 'excel', 'word', 'pdf']));
   const packagesReadyMs = elapsed();
-  const [appArchive, coreArchive, adapter, asgiAdapter] = archiveResult.values;
+  const [appArchive, coreArchive, asgiAdapter] = archiveResult.values;
   python.FS.mkdirTree('/app');
   python.FS.mkdirTree('/pure-packages');
   python.unpackArchive(appArchive, 'zip', {extractDir: '/app'});
   python.unpackArchive(coreArchive, 'zip', {extractDir: '/pure-packages'});
-  python.FS.writeFile('/app/wsgi_adapter.py', adapter);
   python.FS.writeFile('/app/asgi_adapter.py', asgiAdapter);
   const archivesExtractedMs = elapsed();
   python.globals.set('browser_origin', self.location.origin);
@@ -122,7 +119,7 @@ sys.meta_path.insert(0, _LazyExcelPackages())
   }
   // Do not enable pyodide-http or bridge Python sockets to browser networking.
   const pythonStartedMs = elapsed();
-  const backendTimings = JSON.parse(await python.runPythonAsync("import sys; sys.path[:0] = ['/app', '/pure-packages']; import wsgi_adapter; wsgi_adapter.initialize(browser_origin, wasm_enabled=browser_wasm_enabled, wasm_modules=browser_wasm_modules, export_formats=browser_export_formats)"));
+  const backendTimings = JSON.parse(await python.runPythonAsync("import sys; sys.path[:0] = ['/app', '/pure-packages']; import asgi_adapter; asgi_adapter.initialize(browser_origin, wasm_enabled=browser_wasm_enabled, wasm_modules=browser_wasm_modules, export_formats=browser_export_formats)"));
   self.postMessage({type: 'ready', metrics: {elapsedMs: elapsed(), manifestReadyMs, runtimeModuleReadyMs, wasmReadyMs,
     assetsReadyMs: archiveResult.assetsReadyMs, builtPackagesReadyMs, packagesReadyMs, archivesExtractedMs,
     archiveExtractionMs: archivesExtractedMs - packagesReadyMs, pythonInitializationMs: elapsed() - pythonStartedMs,
@@ -169,7 +166,7 @@ async function prepareWasm(request, target) {
     python.globals.set('wasm_package_modules', JSON.stringify(pkg.modules));
     python.globals.set('wasm_package_loaded', loaded);
     try {
-      python.runPython('wsgi_adapter.complete_wasm_package(wasm_package_modules, wasm_package_loaded)');
+      python.runPython('asgi_adapter.complete_wasm_package(wasm_package_modules, wasm_package_loaded)');
       completedWasmPackages.add(pkg.name);
     } finally {
       python.globals.delete('wasm_package_modules');
@@ -303,14 +300,6 @@ self.onmessage = ({data}) => {
         self.postMessage({type: 'archive-progress', id, stage: 'indexing', fraction: null});
       }
       stage = 'dispatch';
-      // All Static Web API routes now dispatch directly through FastAPI/ASGI.
-      // Blocked Desktop/live-device routes still return 403 via wsgi_adapter guard.
-      const isBlockedRoute = target.route.startsWith('/api/update') ||
-        target.route === '/api/collection/test' ||
-        target.route === '/api/collection/discover' ||
-        target.route === '/api/collection/collect';
-      const isAsgi = !isBlockedRoute;
-      let asgiInitMs = null;
       setGlobal('browser_request', JSON.stringify(request));
       setGlobal('browser_body', new Uint8Array(body));
       setGlobal('browser_mount', mountPath);
@@ -318,16 +307,7 @@ self.onmessage = ({data}) => {
         self.postMessage({type: 'archive-progress', id, stage: String(stage),
           fraction: typeof fraction === 'number' ? fraction : null});
       });
-      if (isAsgi) {
-        if (!asgiAdapterInitialized) {
-          const initMeta = JSON.parse(python.runPython("import asgi_adapter; asgi_adapter.initialize()"));
-          asgiInitMs = initMeta.asgiInitMs;
-          asgiAdapterInitialized = true;
-        }
-        result = await python.runPythonAsync("await asgi_adapter.dispatch(browser_request, bytes(browser_body.to_py()), browser_mount, browser_progress)");
-      } else {
-        result = python.runPython("wsgi_adapter.dispatch(browser_request, bytes(browser_body.to_py()), browser_mount, browser_progress)");
-      }
+      result = await python.runPythonAsync("await asgi_adapter.dispatch(browser_request, bytes(browser_body.to_py()), browser_mount, browser_progress)");
       stage = 'response';
       const [status, headers, payload] = result.toJs({create_pyproxies: false});
       // toJs already copies Python bytes to a JS typed array. Transfer its
@@ -337,9 +317,7 @@ self.onmessage = ({data}) => {
         payload.buffer !== python?._module?.HEAPU8?.buffer ? payload : Uint8Array.from(payload);
       const metrics = { elapsedMs: Math.round(performance.now() - started),
         wasmBeforeBytes: before, wasmAfterBytes: heapBytes(), responseBytes: bytes.byteLength,
-        excelPackageLoaded, wasmGroupsLoaded: [...loadedWasmPackages],
-        dispatchEngine: isAsgi ? 'asgi' : 'wsgi',
-        ...(asgiInitMs !== null ? { asgiInitMs } : {}) };
+        excelPackageLoaded, wasmGroupsLoaded: [...loadedWasmPackages], dispatchEngine: 'asgi' };
       response = {id, status, headers: JSON.parse(headers), body: bytes.buffer, metrics};
     } catch (error) {
       const code = error instanceof WebAssembly.RuntimeError ? 'runtime' : stage;
@@ -351,7 +329,7 @@ self.onmessage = ({data}) => {
       try {
         result?.destroy();
         for (const name of globals) python.globals.delete(name);
-        releaseMounts(JSON.parse(python.runPython('wsgi_adapter.finish_archive_request()')));
+        releaseMounts(JSON.parse(python.runPython('asgi_adapter.finish_archive_request()')));
       } catch {
         console.error('Local worker operation failed: cleanup');
         if (!response?.error) response = {id, error: 'cleanup'};

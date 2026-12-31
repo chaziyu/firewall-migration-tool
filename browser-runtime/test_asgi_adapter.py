@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import asgi_adapter
-import wsgi_adapter
 
 SAMPLE_FGT = (
     "#config-version=FGT60F-7.2.0-FW-build1157-220331:opmode=0:vdom=0\n"
@@ -27,9 +26,8 @@ def _synthetic_tsf_zip() -> bytes:
 
 class AsgiPocAdapterTests(unittest.TestCase):
     def setUp(self):
-        wsgi_adapter.initialize("http://localhost", wasm_enabled=True, wasm_modules="[]")
         asgi_adapter._app = None
-        asgi_adapter.initialize()
+        asgi_adapter.initialize("http://localhost", wasm_enabled=True, wasm_modules="[]")
 
     def _asgi(self, path: str, method: str, body: bytes = b"", headers=None, mounted=None, form=None):
         meta = json.dumps({"path": path, "method": method, "headers": headers or [], "form": form or {}})
@@ -46,12 +44,12 @@ class AsgiPocAdapterTests(unittest.TestCase):
                 "/api/source/sanitize", "POST", mounted=str(small),
                 form={"filename": "fg.conf", "source_vendor": "fortigate", "mode": "secrets_only"},
             )
-            wsgi_status, _, wsgi_body = wsgi_adapter.dispatch(
-                json.dumps({"path": "/api/preview", "method": "POST", "headers": [], "form": {"filename": "fg.conf", "source_vendor": "fortigate", "defer_details": "true"}}),
-                b"", str(small),
+            prev_status, _, prev_body = self._asgi(
+                "/api/preview", "POST", mounted=str(small),
+                form={"filename": "fg.conf", "source_vendor": "fortigate", "defer_details": "true"},
             )
             self.assertEqual(asgi_status, 200)
-            self.assertEqual(wsgi_status, 200)
+            self.assertEqual(prev_status, 200)
             self.assertEqual({k.lower(): v for k, v in json.loads(asgi_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
             self.assertTrue(json.loads(asgi_body)["success"])
 
@@ -62,7 +60,7 @@ class AsgiPocAdapterTests(unittest.TestCase):
             self.assertEqual(big_status, 200)
             self.assertTrue(json.loads(big_body)["success"])
 
-            digest = json.loads(wsgi_body)["source_digest"]
+            digest = json.loads(prev_body)["source_digest"]
             loaded_req = json.dumps({
                 "source_vendor": "fortigate", "source_digest": digest,
                 "source_name": "fg.conf", "mode": "secrets_only",
@@ -79,7 +77,7 @@ class AsgiPocAdapterTests(unittest.TestCase):
                 400,
             )
 
-            # Session reset via ASGI clears shared caches for both WSGI and ASGI.
+            # Session reset via ASGI clears shared caches.
             reset_status, _, _ = self._asgi("/api/session/reset", "POST")
             self.assertEqual(reset_status, 200)
             self.assertEqual(
@@ -167,9 +165,7 @@ class AsgiPocAdapterTests(unittest.TestCase):
             self.assertEqual(up_status, 202)
             self.assertEqual({k.lower(): v for k, v in json.loads(up_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
             job_id = json.loads(up_body)["job_id"]
-            prog_status, _, prog_body = wsgi_adapter.dispatch(
-                json.dumps({"path": f"/api/tsf/progress/{job_id}", "method": "GET", "headers": []}), b"",
-            )
+            prog_status, _, prog_body = self._asgi(f"/api/tsf/progress/{job_id}", "GET")
             self.assertEqual(prog_status, 200)
             sid = json.loads(prog_body)["session_id"]
 
@@ -187,20 +183,12 @@ class AsgiPocAdapterTests(unittest.TestCase):
                 (400, 404),
             )
 
-    def test_domain1_capabilities_vendors_and_reference_parity(self):
-        for route in ("/api/capabilities", "/api/vendors"):
-            asgi_status, asgi_hdrs_json, asgi_body = self._asgi(route, "GET")
-            wsgi_status, _, wsgi_body = wsgi_adapter.dispatch(
-                json.dumps({"path": route, "method": "GET", "headers": []}), b"",
-            )
-            self.assertEqual(asgi_status, 200)
-            self.assertEqual(wsgi_status, 200)
-            self.assertEqual({k.lower(): v for k, v in json.loads(asgi_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
-            self.assertEqual(json.loads(asgi_body), json.loads(wsgi_body))
-
-        asgi_status, _, asgi_body = self._asgi("/api/reference/cves", "GET")
-        self.assertEqual(asgi_status, 200)
-        self.assertIsInstance(json.loads(asgi_body), dict)
+    def test_domain1_capabilities_vendors_and_reference(self):
+        for route in ("/api/capabilities", "/api/vendors", "/api/reference/cves"):
+            st, hdrs, body = self._asgi(route, "GET")
+            self.assertEqual(st, 200)
+            self.assertEqual({k.lower(): v for k, v in json.loads(hdrs)}.get("x-fmt-dispatch"), "asgi")
+            self.assertIsInstance(json.loads(body), dict)
 
     def test_domain2_preview_section_analysis_and_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:

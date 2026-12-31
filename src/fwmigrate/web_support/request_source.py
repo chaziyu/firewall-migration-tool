@@ -9,7 +9,11 @@ import secrets
 from time import perf_counter
 from typing import Any
 
-from flask import current_app, has_app_context, has_request_context, request, session
+try:
+    from flask import current_app, has_app_context, has_request_context, request, session
+except ImportError:  # pragma: no cover - Static Web runs FastAPI without Flask
+    current_app = request = session = None  # type: ignore[assignment]
+    has_app_context = has_request_context = lambda: False  # type: ignore[assignment]
 
 from fwmigrate.application.contracts import AnalysisResult, SourceInput
 from fwmigrate.application.dependencies import ApplicationDependencies, build_application_dependencies
