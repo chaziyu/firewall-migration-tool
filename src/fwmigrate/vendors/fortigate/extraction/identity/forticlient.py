@@ -4,9 +4,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
 )
@@ -19,7 +17,7 @@ def extract_forticlient_ems_servers(index: SectionIndex, config: FGIdentityConfi
     path = "endpoint-control fctems"
     for source in iter_section_edits(index, path):
         values = source_model_kwargs(
-            evaluate_edit(path, source.edit), model_type=FGFCTEMSEntry,
+            evaluate_nodes(path, (source.edit,)), model_type=FGFCTEMSEntry,
             source_scope=source.source_scope, source_key=source.edit.name, source_parents=source.parent_objects,
             secret_flags={"cloud-authentication-access-key": "access_key_configured"},
         )

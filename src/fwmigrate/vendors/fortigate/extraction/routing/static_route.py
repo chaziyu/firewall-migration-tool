@@ -6,9 +6,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.routing.static_route import FGStaticRoute
 
@@ -46,7 +44,7 @@ def _extract_static_routes(
         index,
         section_path,
     ):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,

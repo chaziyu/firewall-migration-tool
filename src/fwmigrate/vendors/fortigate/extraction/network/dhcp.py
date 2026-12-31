@@ -5,9 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     extract_numbered_children,
@@ -40,9 +38,9 @@ def extract_dhcp_servers(
         index,
         section_path,
     ):
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            source.edit,
+            (source.edit,),
         )
 
         attributes = source_model_kwargs(
@@ -72,7 +70,7 @@ def extract_dhcp6_servers(index: SectionIndex, config: FGNetworkConfig) -> None:
     path = "system dhcp6 server"
     for source in iter_section_edits(index, path):
         values = source_model_kwargs(
-            evaluate_edit(path, source.edit), model_type=FGDHCPv6Server, vdom=source.vdom,
+            evaluate_nodes(path, (source.edit,)), model_type=FGDHCPv6Server, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         assign_numeric_id(values, source.edit.name)
         for child_name, field, model_type in (

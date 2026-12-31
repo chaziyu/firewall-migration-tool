@@ -4,9 +4,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.model.objects.external_resource import (
@@ -24,9 +22,9 @@ def extract_external_resources(
         index,
         section_path,
     ):
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            source.edit,
+            (source.edit,),
         )
 
         attributes = source_model_kwargs(

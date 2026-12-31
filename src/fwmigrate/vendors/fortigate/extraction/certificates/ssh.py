@@ -5,10 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     secret_present,
 )
@@ -23,7 +20,7 @@ from fwmigrate.vendors.fortigate.model.certificates.ssh import (
 def extract_ssh_configuration(index: SectionIndex, config: FGCertificateConfig) -> None:
     for source in iter_section_configs(index, "firewall ssh setting"):
         values = source_model_kwargs(
-            evaluate_config("firewall ssh setting", source.config), model_type=FGSSHSetting,
+            evaluate_nodes("firewall ssh setting", (source.config,)), model_type=FGSSHSetting,
             source_scope=source.source_scope, source_parents=source.parent_objects,
         )
         config.ssh_settings.append(FGSSHSetting(vdom=source.vdom, **values))
@@ -33,7 +30,7 @@ def extract_ssh_configuration(index: SectionIndex, config: FGCertificateConfig) 
     ):
         for source in iter_section_edits(index, path):
             values = source_model_kwargs(
-                evaluate_edit(path, source.edit), model_type=FGSSHLocalCredential,
+                evaluate_nodes(path, (source.edit,)), model_type=FGSSHLocalCredential,
                 name=source.edit.name,
                 secret_flags={"private-key": "private_key_configured", "password": "password_configured"},
                 source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)

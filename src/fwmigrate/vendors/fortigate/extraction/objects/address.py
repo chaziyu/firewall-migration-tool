@@ -9,9 +9,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.objects.address import (
     FGAddress,
@@ -21,7 +19,7 @@ from fwmigrate.vendors.fortigate.model.objects.address import (
     FGWildcardFQDN,
 )
 from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
-from fwmigrate.vendors.fortigate.nodes import EditNode
+from fwmigrate.vendors.fortigate.compact_ast import CompactEditNode
 
 _Tag = TypeVar("_Tag", bound=BaseModel)
 
@@ -74,7 +72,7 @@ def _extract_address_family(
     address_family: str,
 ) -> None:
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,
@@ -107,14 +105,14 @@ def _extract_address_family(
 
 
 def _extract_tagging(
-    edits: Iterable[EditNode], *, section_path: str, model_type: type[_Tag],
+    edits: Iterable[CompactEditNode], *, section_path: str, model_type: type[_Tag],
 ) -> list[_Tag]:
-    grouped: dict[str, list[EditNode]] = {}
+    grouped: dict[str, list[CompactEditNode]] = {}
     for edit in edits:
         grouped.setdefault(edit.name, []).append(edit)
     return [
         model_type(**source_model_kwargs(
-            evaluate_edit_sequence(section_path, matching_edits),
+            evaluate_nodes(section_path, matching_edits),
             model_type=model_type, name=name,
         ))
         for name, matching_edits in grouped.items()
@@ -129,7 +127,7 @@ def _extract_address_groups(
     address_family: str,
 ) -> None:
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,
@@ -163,7 +161,7 @@ def _extract_wildcard_fqdns(
     section_path = "firewall wildcard-fqdn custom"
 
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,

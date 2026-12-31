@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from .nodes import CommandNode, CommentNode, ConfigNode, EditNode, FortiGateConfigTree, UnknownCommandNode
+from .nodes import CommandNode, CommentNode, UnknownCommandNode
 
 _T = TypeVar("_T")
 
@@ -46,6 +46,17 @@ class _Node:
                       else self._storage.native.compact_get_config_info)
             self._info = getter(self._storage.capsule, self._id)
         return self._info
+
+    @property
+    def node_id(self) -> int:
+        """Native ID, unique within this node kind and tree."""
+        self._storage.check()
+        return self._id
+
+    @property
+    def kind(self) -> str:
+        self._storage.check()
+        return "edit" if isinstance(self, CompactEditNode) else "config"
 
     @property
     def name(self) -> str:
@@ -125,6 +136,13 @@ class CompactFortiGateTree:
             return 0
         return int(self._storage.native.compact_memory_usage_bytes(self._storage.capsule))
 
+    def __enter__(self) -> CompactFortiGateTree:
+        self._storage.check()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.release()
+
     def release(self) -> None:
         if self._storage.released:
             return
@@ -132,35 +150,5 @@ class CompactFortiGateTree:
         self._storage.released = True
         self._cache.clear()
         self._top_info = None
-
-    def materialize(self) -> FortiGateConfigTree:
-        """Copy the structural tree into independent Python nodes."""
-        self._storage.check()
-        root = FortiGateConfigTree(comments=list(self.comments), unknown_commands=list(self.unknown_commands))
-        native, capsule = self._storage.native, self._storage.capsule
-        pending: list[tuple[bool, int, list[Any]]] = [
-            (False, cid, root.configs) for cid in reversed(self._top_info[0])
-        ]
-        while pending:
-            edit, node_id, target = pending.pop()
-            info = (native.compact_get_edit_info if edit else native.compact_get_config_info)(capsule, node_id)
-            name, start, end = info[:3]
-            comment_ids = info[4] if edit else info[5]
-            commands = (native.compact_get_commands(capsule, edit, node_id, CommandNode, UnknownCommandNode)
-                        if edit or info[6] else [])
-            comments = native.compact_get_comments(capsule, edit, node_id, CommentNode) if comment_ids else []
-            if edit:
-                result = EditNode(name, commands=commands, comments=comments,
-                                  start_line_number=start, end_line_number=end)
-                children = info[3]
-            else:
-                result = ConfigNode(name, commands=commands, comments=comments,
-                                    start_line_number=start, end_line_number=end)
-                pending.extend((True, eid, result.edits) for eid in reversed(info[3]))
-                children = info[4]
-            target.append(result)
-            pending.extend((False, cid, result.children) for cid in reversed(children))
-        return root
-
 
 __all__ = ["CompactConfigNode", "CompactEditNode", "CompactFortiGateTree"]

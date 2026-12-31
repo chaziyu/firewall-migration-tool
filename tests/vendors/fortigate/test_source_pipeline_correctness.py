@@ -395,9 +395,9 @@ end
 
 
 def test_global_unknown_ownership_and_malformed_values_reach_web_and_excel():
-    from fwmigrate.web import create_app
+    from tests.support.web import make_client
 
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
     source = b'''config global
     config system interface
         edit unknown
@@ -417,11 +417,10 @@ end
     for route in ("/api/preview", "/api/extract/excel"):
         response = client.post(route, data={
             "source_vendor": "fortigate", "excel_profile": "full",
-            "file": (io.BytesIO(source), "scope.conf"),
-        }, content_type="multipart/form-data")
+        }, files={"file": ("scope.conf", source)})
         assert response.status_code == 200
         if route.endswith("excel"):
-            workbook = load_workbook(io.BytesIO(response.data))
+            workbook = load_workbook(io.BytesIO(response.content))
             assert "Source Inventory" in workbook.sheetnames
             assert "Config Findings" in workbook.sheetnames
 

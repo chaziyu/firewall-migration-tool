@@ -5,13 +5,11 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.zone import FGZone, FGZoneTaggingEntry
-from fwmigrate.vendors.fortigate.nodes import ConfigNode
+from fwmigrate.vendors.fortigate.compact_ast import CompactConfigNode
 
 
 def extract_zones(
@@ -26,9 +24,9 @@ def extract_zones(
         index,
         section_path,
     ):
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            source.edit,
+            (source.edit,),
         )
 
         attributes = source_model_kwargs(
@@ -57,16 +55,16 @@ def extract_zones(
 
 
 def _extract_tagging(
-    section: ConfigNode,
+    section: CompactConfigNode,
 ) -> list[FGZoneTaggingEntry]:
     result: list[FGZoneTaggingEntry] = []
 
     section_path = "system zone tagging"
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(

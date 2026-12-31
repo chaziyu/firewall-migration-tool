@@ -4,9 +4,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import secret_presence
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.vpn.config import FGVPNConfig
@@ -55,7 +53,7 @@ def _extract_phase1(
     destination: str = "ipsec_phase1",
 ) -> None:
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,
@@ -118,7 +116,7 @@ def _extract_phase2(
     destination: str = "ipsec_phase2",
 ) -> None:
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,

@@ -5,10 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     extract_named_or_numbered_edits,
@@ -35,7 +32,7 @@ def extract_ldap_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
 def extract_radius_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
     path = "user radius"
     for source, edits in iter_grouped_section_edits(index, path):
-        evaluation = evaluate_edit_sequence(path, edits)
+        evaluation = evaluate_nodes(path, edits)
         values = source_model_kwargs(
             evaluation, model_type=FGRADIUSServer, name=source.edit.name, vdom=source.vdom,
             field_map={"class": "radius_class"},
@@ -49,7 +46,7 @@ def extract_radius_servers(index: SectionIndex, config: FGIdentityConfig) -> Non
 def extract_tacacs_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
     path = "user tacacs+"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGTACACSServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["secret_configured"] = secret_present(source.edit, "key")
         values["secondary_secret_configured"] = secret_present(source.edit, "secondary-key")
@@ -62,7 +59,7 @@ def extract_tacacs_servers(index: SectionIndex, config: FGIdentityConfig) -> Non
 def extract_fsso_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
     path = "user fsso"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGFSSOServer, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["password_configured"] = any(
             secret_present(source.edit, key)
@@ -76,7 +73,7 @@ def extract_fsso_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
 def extract_fsso_pollings(index: SectionIndex, config: FGIdentityConfig) -> None:
     path = "user fsso-polling"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGFSSOPollingEntry, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         assign_numeric_id(values, source.edit.name)
         values["password_configured"] = secret_present(source.edit, "password")

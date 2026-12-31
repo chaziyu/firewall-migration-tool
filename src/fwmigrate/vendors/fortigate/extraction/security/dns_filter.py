@@ -5,10 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     extract_numbered_children,
@@ -28,7 +25,7 @@ from fwmigrate.vendors.fortigate.model.security.dns_filter import (
 def extract_dns_domain_filter_tables(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "dnsfilter domain-filter"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGDNSDomainFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         assign_numeric_id(values, source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
@@ -42,18 +39,18 @@ def extract_dns_domain_filter_tables(index: SectionIndex, config: FGSecurityConf
 def extract_dns_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "dnsfilter profile"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGDNSFilterProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         dom_child = get_child_config(source.edit, "domain-filter")
         if dom_child is not None:
-            dom_eval = evaluate_config(f"{path} domain-filter", dom_child)
+            dom_eval = evaluate_nodes(f"{path} domain-filter", (dom_child,))
             values["domain_filter"] = FGDNSDomainSettings(**source_model_kwargs(dom_eval, model_type=FGDNSDomainSettings))
             if "domain-filter-table" in dom_eval.values:
                 values["domain_filter_table"] = dom_eval.values["domain-filter-table"]
                 values["explicit_fields"].add("domain_filter_table")
         ftgd_child = get_child_config(source.edit, "ftgd-dns")
         if ftgd_child is not None:
-            ftgd_eval = evaluate_config(f"{path} ftgd-dns", ftgd_child)
+            ftgd_eval = evaluate_nodes(f"{path} ftgd-dns", (ftgd_child,))
             # A filters-only container has no settings record of its own.
             if ftgd_child.commands:
                 values["ftgd_dns"] = FGDNSFortiGuardSettings(**source_model_kwargs(

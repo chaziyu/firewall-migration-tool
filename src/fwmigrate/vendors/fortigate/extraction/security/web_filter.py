@@ -5,10 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     extract_named_or_numbered_edits,
@@ -33,11 +30,11 @@ from fwmigrate.vendors.fortigate.model.security.web_filter import (
 def extract_web_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "webfilter profile"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGWebFilterProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         web_child = get_child_config(source.edit, "web")
         if web_child is not None:
-            web_eval = evaluate_config(f"{path} web", web_child)
+            web_eval = evaluate_nodes(f"{path} web", (web_child,))
             values["web_settings"] = FGWebFilterWebSettings(**source_model_kwargs(
                 web_eval, model_type=FGWebFilterWebSettings, vdom=source.vdom,
                 source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name))
@@ -53,11 +50,11 @@ def extract_web_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -
         override = get_child_config(source.edit, "override")
         if override is not None:
             values["override_settings"] = FGWebFilterOverrideSettings(**source_model_kwargs(
-                evaluate_config(f"{path} override", override), model_type=FGWebFilterOverrideSettings,
+                evaluate_nodes(f"{path} override", (override,)), model_type=FGWebFilterOverrideSettings,
             ))
         ftgd_child = get_child_config(source.edit, "ftgd-wf")
         if ftgd_child is not None:
-            ftgd_eval = evaluate_config(f"{path} ftgd-wf", ftgd_child)
+            ftgd_eval = evaluate_nodes(f"{path} ftgd-wf", (ftgd_child,))
             settings = source_model_kwargs(
                 ftgd_eval,
                 model_type=FGWebFilterFTGDSettings,
@@ -72,7 +69,7 @@ def extract_web_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -
             if filters_child is not None:
                 values["ftgd_filters"] = []
                 for edit in filters_child.edits:
-                    child_eval = evaluate_edit(f"{path} ftgd-wf filters", edit)
+                    child_eval = evaluate_nodes(f"{path} ftgd-wf filters", (edit,))
                     child_values = source_model_kwargs(child_eval, model_type=FGWebFilterFTGDFilter)
                     assign_numeric_id(child_values, edit.name)
                     values["ftgd_filters"].append(FGWebFilterFTGDFilter(**child_values))
@@ -82,14 +79,14 @@ def extract_web_filter_profiles(index: SectionIndex, config: FGSecurityConfig) -
 def extract_url_filter_tables(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "webfilter urlfilter"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGURLFilterTable, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         assign_numeric_id(values, source.edit.name)
         entries_cfg = get_child_config(source.edit, "entries")
         if entries_cfg is not None:
             values["entries"] = []
             for edit in entries_cfg.edits:
-                child_eval = evaluate_edit(f"{path} entries", edit)
+                child_eval = evaluate_nodes(f"{path} entries", (edit,))
                 child_values = source_model_kwargs(child_eval, model_type=FGURLFilterEntry)
                 assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGURLFilterEntry(**child_values))

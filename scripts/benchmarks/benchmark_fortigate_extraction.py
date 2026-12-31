@@ -37,7 +37,6 @@ from fwmigrate.vendors.fortigate.extraction.coverage import (
 )
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
-from fwmigrate.vendors.fortigate.nodes import ConfigNode, EditNode, FortiGateConfigTree
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
@@ -127,26 +126,21 @@ def _instrument(source: str) -> dict:
     active = {}
     methods = {
         SectionIndex.build.__func__.__code__: "index_build",
-        evaluation._evaluate_section_commands.__code__: "section_evaluation",
+        evaluation.evaluate_nodes.__code__: "section_evaluation",
         command_evaluator.evaluate_commands.__code__: "command_evaluation",
         common.source_model_kwargs.__code__: "field_mapping",
         source_inventory.capture_source_objects.__code__: "source_inventory",
         source_metadata.capture_source_metadata.__code__: "source_metadata",
         BaseModel.__init__.__code__: "model_constructor",
     }
-    cache_codes = {
-        evaluation.CommandEvaluationCache.get.__code__, evaluation.CommandEvaluationCache.get_sequence.__code__,
-    }
-    cache_write_codes = {
-        evaluation.CommandEvaluationCache.put.__code__, evaluation.CommandEvaluationCache.put_sequence.__code__,
-    }
-
     def profile(frame, event, value):
         code = frame.f_code
-        if code in cache_codes and event == "return":
-            counts["cache_miss" if value is None else "cache_hit"] += 1
-        if code in cache_write_codes and event == "call":
-            counts["cache_entries_written"] += 1
+        if code is evaluation.evaluate_nodes.__code__ and event == "return":
+            cache = frame.f_locals.get("cache")
+            if cache is not None:
+                counts["cache_hit" if "result" not in frame.f_locals else "cache_miss"] += 1
+                if "result" in frame.f_locals:
+                    counts["cache_entries_written"] += 1
         name = methods.get(code)
         if name is None:
             return
@@ -162,7 +156,7 @@ def _instrument(source: str) -> dict:
 
     def lookup_wrapper(original):
         def lookup(index, path):
-            candidates = index.by_name.get(path, ())
+            candidates = index.get(path)
             counts["index_lookups"] += 1
             counts["index_candidates"] += len(candidates)
             counts["non_exact_path_candidates"] += sum(item.source_path != path for item in candidates)
@@ -239,25 +233,27 @@ def measure(shape: str, count: int, samples: int, instrument: bool) -> dict:
 
 def measure_index_depth(depth: int, samples: int) -> dict:
     """Measure index construction for alternating nested config and edit blocks."""
-    node = ConfigNode("leaf")
-    for level in range(depth):
-        node = ConfigNode(f"level-{level}", children=[node],
-                          edits=[EditNode("item", children=[ConfigNode("sibling")])])
-    tree = FortiGateConfigTree(configs=[node])
+    source = "".join(f"config level-{level}\n" for level in reversed(range(depth)))
+    source += "config leaf\nend\n" + "edit item\nconfig sibling\nend\nnext\nend\n" * depth
     elapsed = []
-    for sample in range(samples + 1):
-        start = time.perf_counter()
-        index = SectionIndex.build(tree)
-        duration = (time.perf_counter() - start) * 1000
-        if sample:
-            elapsed.append(duration)
+    with parse_fortigate_config(source) as tree:
+        for sample in range(samples + 1):
+            start = time.perf_counter()
+            index = SectionIndex.build(tree)
+            duration = (time.perf_counter() - start) * 1000
+            if sample:
+                elapsed.append(duration)
     return {"depth": depth, "entries": len(index.entries), "samples_ms": elapsed,
             "median_ms": statistics.median(elapsed), "min_ms": min(elapsed), "max_ms": max(elapsed)}
 
 
 def measure_metadata_scopes(count: int, samples: int) -> dict:
     """Time native-backup evidence lookup independently of index construction."""
-    tree = parse_fortigate_config(synthetic_source("native-vdom", count))
+    with parse_fortigate_config(synthetic_source("native-vdom", count)) as tree:
+        return _measure_metadata_scopes(tree, count, samples)
+
+
+def _measure_metadata_scopes(tree, count: int, samples: int) -> dict:
     index = SectionIndex.build(tree)
     elapsed = []
     for sample in range(samples + 1):
@@ -297,7 +293,7 @@ def main():
         return
     result = {"python": platform.python_version(), "platform": platform.platform(), "pid": os.getpid(),
               "native_mode": os.environ.get("FWMIGRATE_NATIVE_MODE", "auto"),
-              "native_evaluator_available": command_evaluator._NATIVE_EVALUATE_COMMANDS is not None,
+              "command_evaluator": "python",
               "measurement": measure(args.shape, args.count, args.samples, args.instrument)}
     output = json.dumps(result, indent=2) + "\n"
     if args.output:

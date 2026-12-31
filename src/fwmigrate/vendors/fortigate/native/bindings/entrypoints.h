@@ -14,6 +14,5 @@ PyObject* PyCompactGetComments(PyObject* self, PyObject* args);
 PyObject* PyCompactGetUnknownCommands(PyObject* self, PyObject* args);
 PyObject* PyCompactMemoryUsageBytes(PyObject* self, PyObject* capsule);
 PyObject* PyCompactRelease(PyObject* self, PyObject* capsule);
-PyObject* PyEvaluateCommands(PyObject* self, PyObject* args);
 
 }  // namespace fwmigrate::fortigate::bindings

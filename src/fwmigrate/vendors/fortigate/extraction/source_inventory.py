@@ -4,10 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 
 from ..model.common.scope import source_scope
 from ..model.common.source_identity import FGSourceIdentity
@@ -79,15 +76,15 @@ def capture_source_objects(
 
     records: list[SourceObjectRecord] = []
 
-    for entry in index.source_entries:
+    for entry in index.entries:
         node = entry.node
         source_path = entry.source_path
         vdom = entry.vdom
         parent_objects = entry.parent_objects
         if node.commands or (not node.edits and not node.children):
-            evaluation = evaluate_config(
+            evaluation = evaluate_nodes(
                 source_path,
-                node,
+                (node,),
             )
             records.append(
                 _make_record(
@@ -105,9 +102,9 @@ def capture_source_objects(
             )
 
         for edit in node.edits:
-            evaluation = evaluate_edit(
+            evaluation = evaluate_nodes(
                 source_path,
-                edit,
+                (edit,),
             )
             records.append(
                 _make_record(

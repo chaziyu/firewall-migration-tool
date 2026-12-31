@@ -65,7 +65,6 @@ _REQUIRED_CALLABLES = {
         "compact_get_unknown_commands",
         "compact_memory_usage_bytes",
         "compact_release",
-        "evaluate_commands",
     ),
     "fwmigrate.vendors.juniper_srx._juniper_native": (
         "tokenize_display_set",

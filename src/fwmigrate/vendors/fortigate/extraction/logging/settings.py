@@ -4,9 +4,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     extract_settings,
     secret_present,
@@ -34,7 +32,7 @@ def extract_syslog_settings(index: SectionIndex, config: FGLoggingConfig, path: 
 def extract_log_disk_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
     path = "log disk setting"
     for source in iter_section_configs(index, path):
-        evaluation = evaluate_config(path, source.config)
+        evaluation = evaluate_nodes(path, (source.config,))
         values = source_model_kwargs(evaluation, model_type=FGLogDiskSettings, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
         values["upload_password_configured"] = secret_present(source.config, "uploadpass")
         values["raw_extra"].pop("uploadpass", None)

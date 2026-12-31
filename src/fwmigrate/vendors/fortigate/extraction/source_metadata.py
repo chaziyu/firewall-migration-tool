@@ -4,7 +4,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from ..nodes import CommandNode, FortiGateConfigTree
+from ..compact_ast import CompactFortiGateTree
+from ..nodes import CommandNode
 from .section_index import SectionIndex
 
 _CONFIG_VERSION = re.compile(
@@ -42,7 +43,7 @@ def _native_backup_evidence(tree, index, firmware_build):
         return rejected("missing or invalid firmware header")
     if not tree.configs:
         return rejected("no configuration sections")
-    if getattr(tree, "has_top_level_unknown_commands", False) or tree.unknown_commands:
+    if tree.has_top_level_unknown_commands:
         return rejected("top-level commands outside native configuration sections")
     first_line = min(node.start_line_number or 0 for node in tree.configs)
     headers = {}
@@ -80,12 +81,11 @@ def _native_backup_evidence(tree, index, firmware_build):
     elif scope == "0" or wrappers & {"global", "vdom"}:
         return rejected("single-VDOM backup has conflicting scope")
 
-    index = index if index is not None else SectionIndex.build(tree)
     context_names = ("firewall address", "firewall policy", "system settings", "router static")
     evidence_names = (*context_names, "system interface", "system global", *(name for name, _ in _VPN_TABLES))
     by_cli_path: dict[tuple[str, tuple[str, ...]], list] = {}
     for name in evidence_names:
-        for entry in index.by_name.get(name, ()):
+        for entry in index.get(name):
             if not entry.parent_objects:
                 by_cli_path.setdefault((name, entry.cli_path), []).append(entry.node)
 
@@ -108,7 +108,7 @@ def _native_backup_evidence(tree, index, firmware_build):
             return rejected("duplicate or unclosed system global section")
 
     scopes = {entry.vdom for name, _ in _VPN_TABLES
-              for entry in index.by_name.get(name, ()) if entry.vdom is not None}
+              for entry in index.get(name) if entry.vdom is not None}
     if not scopes:
         return rejected("no scoped route-based VPN tables")
     inferred, records, issues = [], [], []
@@ -146,7 +146,7 @@ def _native_backup_evidence(tree, index, firmware_build):
     return tuple(inferred), tuple(records), tuple(issues)
 
 
-def capture_source_metadata(tree: FortiGateConfigTree, *, index=None) -> FortiGateSourceMetadata:
+def capture_source_metadata(tree: CompactFortiGateTree, *, index: SectionIndex) -> FortiGateSourceMetadata:
     fortios_version: str | None = None
     hardware_model: str | None = None
     firmware_build: str | None = None

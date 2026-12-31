@@ -508,6 +508,7 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
     identity_rewrites: dict[int, str | dict[str, str]] = {}
     identity_scope_warning = False
     if full:
+        tree = None
         try:
             tree = parse_fortigate_config(text)
             users: dict[tuple[str, str], str] = {}
@@ -546,6 +547,9 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
                     identity_rewrites[command.line_number] = replacements
         except Exception:
             identity_scope_warning = True
+        finally:
+            if tree is not None:
+                tree.release()
     mapper.identity_scope_warning = identity_scope_warning
 
     def replace_reference_operands(line: str, replacements: dict[str, str]) -> str:
@@ -915,7 +919,8 @@ def _post_verify(
         elif vendor == "cisco_asa":
             scan_cisco_asa_sections(sanitized_text)
         else:
-            parse_fortigate_config(sanitized_text)
+            with parse_fortigate_config(sanitized_text):
+                pass
     except Exception as exc:
         parser_valid = False
         warnings.append(f"Sanitized output parser verification failed: {exc}")

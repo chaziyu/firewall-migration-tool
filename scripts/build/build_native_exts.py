@@ -83,7 +83,6 @@ _EXTENSIONS: tuple[NativeExtensionSpec, ...] = (
             ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/compact_ast.cpp",
             ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/parser.cpp",
             ROOT / "src/fwmigrate/vendors/fortigate/native/bindings/compact_ast_bindings.cpp",
-            ROOT / "src/fwmigrate/vendors/fortigate/native/extraction/command_evaluator.cpp",
         ),
     ),
     NativeExtensionSpec("fwmigrate.vendors.juniper_srx._juniper_native", (ROOT / "src/fwmigrate/vendors/juniper_srx/_juniper_native.cpp",)),

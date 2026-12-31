@@ -6,9 +6,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.model.objects.schedule import (
@@ -26,7 +24,7 @@ def extract_schedules(index: SectionIndex, config: FGObjectConfig) -> None:
 
 def _extract(index: SectionIndex, section_path: str, model_type: type[Any], destination: list[Any], field_map: dict[str, str] | None = None) -> None:
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
         destination.append(model_type(**source_model_kwargs(
             evaluation,
             model_type=model_type,

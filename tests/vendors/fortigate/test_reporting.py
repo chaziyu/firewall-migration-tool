@@ -6,7 +6,7 @@ from openpyxl import load_workbook
 
 from fwmigrate.source_reporting import ExcelExportProfile, source_reporters
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
-from fwmigrate.web import create_app
+from tests.support.web import make_client
 from fwmigrate.vendors.fortigate.source_report import (
     FortiGateSourceReporter,
     FortiGateSourceResult,
@@ -212,16 +212,17 @@ def test_fortigate_typed_and_source_extraction_share_edit_evaluation(monkeypatch
     import fwmigrate.vendors.fortigate.extraction.evaluation as evaluation
 
     calls = []
-    original = evaluation._evaluate_section_commands
+    original = evaluation.evaluate_commands
 
-    def counted(section_path, commands):
-        calls.append(section_path)
-        return original(section_path, commands)
+    def counted(commands, fields):
+        calls.append(fields)
+        return original(commands, fields)
 
-    monkeypatch.setattr(evaluation, "_evaluate_section_commands", counted)
+    monkeypatch.setattr(evaluation, "evaluate_commands", counted)
     source_reporters.get("fortigate").analyze_source(SOURCE)
 
-    assert calls.count("firewall address") == 1
+    from fwmigrate.vendors.fortigate.section_registry import get_section_spec
+    assert calls.count(get_section_spec("firewall address").fields) == 1
 
 
 
@@ -286,130 +287,106 @@ def test_fortigate_full_and_fast_profiles_keep_their_workbook_contracts():
 
 
 def test_shared_web_host_uses_fortigate_reporter_for_preview_and_excel():
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
     preview = client.post(
         "/api/preview",
-        data={
-            "source_vendor": "fortigate",
-            "file": (io.BytesIO(SOURCE.encode()), "fortigate.conf"),
-        },
-        content_type="multipart/form-data",
+        data={"source_vendor": "fortigate"},
+        files={"file": ("fortigate.conf", SOURCE.encode())},
     )
 
     assert preview.status_code == 200
-    preview_payload = preview.get_json()
+    preview_payload = preview.json()
     assert preview_payload["summary"]["objects"]["addresses"] == 1
     assert preview_payload["source_evidence"]
 
-    metrics_response = client.post(
-        "/api/preview",
-        data={
-            "source_vendor": "fortigate",
-            "collect_metrics": "1",
-            "file": (io.BytesIO((SOURCE + "# metrics-only source\n").encode()), "fortigate-metrics.conf"),
-        },
-        content_type="multipart/form-data",
-    )
-    diagnostics = metrics_response.get_json()["diagnostics"]["metrics"]
-    assert diagnostics["total_duration_ms"] > 0
-
     workbook = client.post(
         "/api/extract/excel",
-        data={
+        json={
             "source_vendor": "fortigate",
-            "source": __import__("json").dumps(preview_payload["source_evidence"]),
+            "source_digest": preview_payload["source_digest"],
         },
     )
     assert workbook.status_code == 200
-    assert workbook.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert workbook.headers["content-type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def test_fast_preview_export_reconstructs_analysis(monkeypatch):
-    client = create_app({"TESTING": True}).test_client()
+def test_fast_preview_export_reuses_analysis():
+    client = make_client()
     preview = client.post(
         "/api/preview",
-        data={
-            "source_vendor": "fortigate",
-            "file": (io.BytesIO(SOURCE.encode()), "fortigate.conf"),
-        },
-        content_type="multipart/form-data",
+        data={"source_vendor": "fortigate"},
+        files={"file": ("fortigate.conf", SOURCE.encode())},
     )
-    preview_id = preview.get_json()["source_evidence"]
+    digest = preview.json()["source_digest"]
 
     workbook = client.post(
         "/api/extract/excel",
-        data={"source_vendor": "fortigate", "source": __import__("json").dumps(preview_id), "excel_profile": "fast"},
+        json={"source_vendor": "fortigate", "source_digest": digest, "excel_profile": "fast"},
     )
 
     assert workbook.status_code == 200
 
 
-def test_full_preview_export_reconstructs_analysis(monkeypatch):
-    client = create_app({"TESTING": True}).test_client()
+def test_full_preview_export_reuses_analysis():
+    client = make_client()
     preview = client.post(
         "/api/preview",
-        data={
-            "source_vendor": "fortigate",
-            "file": (io.BytesIO(SOURCE.encode()), "fortigate.conf"),
-        },
-        content_type="multipart/form-data",
+        data={"source_vendor": "fortigate"},
+        files={"file": ("fortigate.conf", SOURCE.encode())},
     )
-    preview_id = preview.get_json()["source_evidence"]
+    digest = preview.json()["source_digest"]
 
     workbook = client.post(
         "/api/extract/excel",
-        data={"source_vendor": "fortigate", "source": __import__("json").dumps(preview_id), "excel_profile": "full"},
+        json={"source_vendor": "fortigate", "source_digest": digest, "excel_profile": "full"},
     )
 
     assert workbook.status_code == 200
 
 
 def test_data_only_excel_profile_is_rejected():
-    response = create_app({"TESTING": True}).test_client().post(
+    response = make_client().post(
         "/api/extract/excel",
         json={"source_vendor": "fortigate", "excel_profile": "data_only"},
     )
 
     assert response.status_code == 400
-    assert response.get_json()["error"] == "excel_profile must be one of: fast, full"
+    assert response.json()["error"] == "excel_profile must be one of: fast, full"
 
 
 def test_fortigate_web_upload_handles_vdom_config_and_downloads_workbook():
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
 
     response = client.post(
         "/api/preview",
-        data={"file": (io.BytesIO(SOURCE.encode()), "vdom.conf")},
-        content_type="multipart/form-data",
+        files={"file": ("vdom.conf", SOURCE.encode())},
     )
 
     assert response.status_code == 200
-    assert response.get_json()["summary"]["top_level_sections"] == 2
+    assert response.json()["summary"]["top_level_sections"] == 2
 
 
 def test_fortigate_web_rejects_invalid_input():
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
 
     response = client.post(
         "/api/preview",
-        data={"file": (io.BytesIO(b"\xff\xfe"), "invalid.conf")},
-        content_type="multipart/form-data",
+        files={"file": ("invalid.conf", b"\xff\xfe")},
     )
 
     assert response.status_code == 400
-    assert response.get_json()["stage"] == "decode"
+    assert response.json()["error"] == "Configuration file is not valid UTF-8."
 
 
 def test_fortigate_unsupported_source_is_preserved_without_failing_preview():
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
     response = client.post(
         "/api/preview",
-        data={"file": (io.BytesIO(UNSUPPORTED_SOURCE.encode()), "unsupported.conf")},
-        content_type="multipart/form-data",
+        files={"file": ("unsupported.conf", UNSUPPORTED_SOURCE.encode())},
     )
 
     assert response.status_code == 200
-    assert response.get_json()["summary"]["top_level_sections"] == 1
+    assert response.json()["summary"]["top_level_sections"] == 1
 
 
 

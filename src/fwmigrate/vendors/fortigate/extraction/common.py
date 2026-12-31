@@ -11,11 +11,7 @@ from pydantic import BaseModel
 from ..command_evaluator import CommandEvaluation
 from ..model.common.scope import FGSourceScope
 from ..model.common.scope import source_scope as make_source_scope
-from ..nodes import (
-    ConfigNode,
-    EditNode,
-    FortiGateConfigTree,
-)
+from ..compact_ast import CompactConfigNode, CompactEditNode
 from ..security.extraction import sanitize_source_attributes
 from .section_index import SectionIndex
 
@@ -42,7 +38,7 @@ class SectionEdit:
     """One edit block with its FortiGate source context."""
 
     section_path: str
-    edit: EditNode
+    edit: CompactEditNode
     vdom: str | None = "root"
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
@@ -58,7 +54,7 @@ class SectionConfig:
     """One config block with its FortiGate source context."""
 
     section_path: str
-    config: ConfigNode
+    config: CompactConfigNode
     vdom: str | None = "root"
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
@@ -162,41 +158,39 @@ def _record_raw_extra(
 def iter_grouped_section_edits(
     index: SectionIndex,
     section_path: str,
-) -> Iterator[tuple[SectionEdit, list[EditNode]]]:
+) -> Iterator[tuple[SectionEdit, list[CompactEditNode]]]:
     """Keep first occurrence order while collecting updates to native identities."""
-    grouped: dict[tuple[str, str | None, str, int | None], tuple[SectionEdit, list[EditNode]]] = {}
+    grouped: dict[tuple[str, str | None, tuple[str, ...], str, int | None], tuple[SectionEdit, list[CompactEditNode]]] = {}
     for source in index.iter_edits(section_path):
         # Policy edit 0 allocates. Keep route edit 0 separate until its
         # allocation semantics are verified.
-        allocation = id(source.edit) if section_path in {"firewall policy", "firewall central-snat-map", "router static", "router static6"} and source.edit.name == "0" else None
-        key = (source.cli_scope, source.vdom, source.edit.name, allocation)
+        allocation = source.edit.node_id if section_path in {"firewall policy", "firewall central-snat-map", "router static", "router static6"} and source.edit.name == "0" else None
+        key = (source.cli_scope, source.vdom, source.parent_objects, source.edit.name, allocation)
         grouped.setdefault(key, (source, []))[1].append(source.edit)
     yield from grouped.values()
 
 
-def combine_source_edits(edits: Iterable[EditNode]) -> EditNode:
-    """Build an extraction-only view; keep the original evidence tree intact."""
-    edits = tuple(edits)
-    children: dict[str, list[ConfigNode]] = {}
+def group_child_configs(edits: Iterable[CompactEditNode]) -> dict[str, list[CompactConfigNode]]:
+    """Group direct child blocks without constructing synthetic source nodes."""
+    groups: dict[str, list[CompactConfigNode]] = {}
     for edit in edits:
         for child in edit.children:
-            children.setdefault(child.name, []).append(child)
-    combined_children = []
-    for name, blocks in children.items():
-        nested: dict[str, list[EditNode]] = {}
-        for block in blocks:
-            for edit in block.edits:
-                nested.setdefault(edit.name, []).append(edit)
-        combined_children.append(ConfigNode(
-            name=name,
-            commands=[command for block in blocks for command in block.commands],
-            edits=[combine_source_edits(group) for group in nested.values()],
-        ))
-    return EditNode(
-        name=edits[0].name,
-        commands=[command for edit in edits for command in edit.commands],
-        children=combined_children,
-    )
+            groups.setdefault(child.name, []).append(child)
+    return groups
+
+
+def child_config_blocks(edits: Iterable[CompactEditNode], name: str) -> list[CompactConfigNode]:
+    """Return matching direct child blocks in source order."""
+    return [child for edit in edits for child in edit.children if child.name == name]
+
+
+def group_config_edits(blocks: Iterable[CompactConfigNode]) -> dict[str, list[CompactEditNode]]:
+    """Group edits across repeated child blocks in source order."""
+    groups: dict[str, list[CompactEditNode]] = {}
+    for block in blocks:
+        for edit in block.edits:
+            groups.setdefault(edit.name, []).append(edit)
+    return groups
 
 
 def source_model_kwargs(
@@ -370,9 +364,9 @@ def source_model_kwargs(
 
 
 def get_child_config(
-    parent: EditNode | ConfigNode,
+    parent: CompactEditNode | CompactConfigNode,
     name: str,
-) -> ConfigNode | None:
+) -> CompactConfigNode | None:
     """
     Return the first direct child config matching the requested
     structural name.
@@ -387,7 +381,7 @@ def get_child_config(
             end
         end
 
-    The nested ConfigNode name is `members`, not
+    The child node name is `members`. Its full index path is
     `system sdwan members`.
     """
 
@@ -399,7 +393,7 @@ def get_child_config(
 
 
 def iter_section_edits(
-    source: FortiGateConfigTree | SectionIndex,
+    index: SectionIndex,
     section_path: str,
 ) -> Iterator[SectionEdit]:
     """
@@ -407,39 +401,23 @@ def iter_section_edits(
 
     VDOM context is derived structurally from `config vdom`.
 
-    `section_path` must correspond to an actual ConfigNode name.
-
-    Semantic registry paths for nested configs, such as:
-
-        system sdwan members
-
-    are not structural ConfigNode names. Nested configs should be reached
-    from their parent with `get_child_config()`.
+    `section_path` is the full structural path, excluding scope wrappers.
+    Nested configs can also be accessed directly from their parent.
     """
 
-    index = (
-        source
-        if isinstance(source, SectionIndex)
-        else SectionIndex.build(source)
-    )
     yield from index.iter_edits(section_path)
 
 
 def iter_section_configs(
-    source: FortiGateConfigTree | SectionIndex,
+    index: SectionIndex,
     section_path: str,
 ) -> Iterator[SectionConfig]:
     """
     Yield config blocks matching an exact structural section name.
 
     Used for FortiGate sections whose source commands are attached
-    directly to the ConfigNode rather than inside an edit block.
+    directly to the CompactConfigNode rather than inside an edit block.
     """
 
-    index = (
-        source
-        if isinstance(source, SectionIndex)
-        else SectionIndex.build(source)
-    )
     yield from index.iter_configs(section_path)
 

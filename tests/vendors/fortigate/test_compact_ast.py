@@ -7,6 +7,7 @@ import pytest
 
 from fwmigrate.vendors.fortigate.compact_ast import CompactFortiGateTree
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from fwmigrate.vendors.fortigate.nodes import CommandNode, UnknownCommandNode
 from fwmigrate.vendors.fortigate.parser import ParserError, parse_fortigate_config
 
 
@@ -19,24 +20,23 @@ FIXTURES = (
 @pytest.mark.native
 @pytest.mark.parity
 @pytest.mark.parametrize("fixture_path", FIXTURES)
-def test_compact_ast_extraction_parity_and_release(fixture_path: Path) -> None:
+def test_compact_ast_extraction_is_repeatable_and_releases(fixture_path: Path) -> None:
     if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
         pytest.skip("Native compact AST extraction is covered by the required-native job")
     text = fixture_path.read_text(encoding="utf-8")
 
-    compact_tree = parse_fortigate_config(text, compact=True)
+    compact_tree = parse_fortigate_config(text)
     assert isinstance(compact_tree, CompactFortiGateTree)
     assert compact_tree.memory_usage_bytes() > 0
 
     compact_result = extract_fortigate_config(compact_tree)
     assert compact_tree.memory_usage_bytes() == 0
 
-    py_tree = parse_fortigate_config(text, compact=False)
-    py_result = extract_fortigate_config(py_tree)
+    second_result = extract_fortigate_config(parse_fortigate_config(text))
 
-    assert compact_result.config == py_result.config
-    assert compact_result.source_objects == py_result.source_objects
-    assert compact_result.source_metadata == py_result.source_metadata
+    assert compact_result.config == second_result.config
+    assert compact_result.source_objects == second_result.source_objects
+    assert compact_result.source_metadata == second_result.source_metadata
 
 
 @pytest.mark.parametrize(
@@ -47,13 +47,10 @@ def test_compact_ast_extraction_parity_and_release(fixture_path: Path) -> None:
         ("config system global\n    set\nend\n", ParserError),
     ],
 )
-def test_compact_ast_malformed_diagnostics_parity(bad_text: str, exc_cls: type[Exception]) -> None:
-    with pytest.raises(exc_cls) as compact_exc:
-        parse_fortigate_config(bad_text, compact=True)
-    with pytest.raises(exc_cls) as full_exc:
-        parse_fortigate_config(bad_text, compact=False)
-
-    assert str(compact_exc.value) == str(full_exc.value)
+def test_compact_ast_rejects_malformed_input(bad_text: str, exc_cls: type[Exception]) -> None:
+    with pytest.raises(exc_cls) as exc:
+        parse_fortigate_config(bad_text)
+    assert str(exc.value)
 
 
 def test_compact_ast_preserves_multiline_quoted_and_unknown_commands() -> None:
@@ -66,10 +63,9 @@ def test_compact_ast_preserves_multiline_quoted_and_unknown_commands() -> None:
         "    custom-unknown-cmd arg1 arg2\n"
         "end\n"
     )
-    compact_tree = parse_fortigate_config(text, compact=True)
-    compact_res = extract_fortigate_config(compact_tree)
-    full_res = extract_fortigate_config(parse_fortigate_config(text, compact=False))
-
-    assert compact_res.config == full_res.config
-    assert compact_res.source_objects == full_res.source_objects
-    assert compact_res.source_metadata == full_res.source_metadata
+    with parse_fortigate_config(text) as tree:
+        assert tree.configs[0].commands == [
+            CommandNode("set", "hostname", ["fw-edge"], 3),
+            CommandNode("set", "banner", ["line1\nline2"], 4),
+            UnknownCommandNode("custom-unknown-cmd", ["arg1", "arg2"], 6),
+        ]

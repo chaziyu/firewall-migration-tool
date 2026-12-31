@@ -38,10 +38,9 @@ def measure() -> dict[str, float | int]:
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
     source = synthetic_source()
-    tree = parse_fortigate_config(source)
-    extract_fortigate_config(tree)
     extraction = []
     for _ in range(5):
+        tree = parse_fortigate_config(source)
         start = time.perf_counter()
         extract_fortigate_config(tree)
         extraction.append((time.perf_counter() - start) * 1000)

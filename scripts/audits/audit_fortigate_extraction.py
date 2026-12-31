@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import get_args
 
 from pydantic import BaseModel
+from fwmigrate.vendors.fortigate.command_evaluator import FieldShape
 
 from fwmigrate.vendors.fortigate.extraction.coverage import (
     build_typed_source_identity_index,
@@ -62,9 +63,7 @@ def _handler_paths(specs, multi_paths):
     observed = defaultdict(set)
 
     def profile(frame, event, arg):
-        if event != "call" or frame.f_code.co_name not in (
-            "evaluate_edit", "evaluate_edit_sequence", "evaluate_config",
-        ) or not frame.f_globals.get("__name__", "").endswith("extraction.evaluation"):
+        if event != "call" or frame.f_code.co_name != "evaluate_nodes" or not frame.f_globals.get("__name__", "").endswith("extraction.evaluation"):
             return
         path = frame.f_locals["section_path"]
         caller = frame.f_back
@@ -159,10 +158,8 @@ def build_inventory():
         rows.append({
             "source_path": path,
             "primitive_fields": {
-                "scalar": sorted(schema.scalar_fields),
-                "list": sorted(schema.list_fields),
-                "integer": sorted(schema.integer_fields),
-                "integer_list": sorted(schema.integer_list_fields),
+                shape.value: sorted(key for key, value in schema.fields.items() if value is shape)
+                for shape in FieldShape
             },
             "handler_paths": observed or [[EXCEPTIONS[path]]],
             "destination": ".".join((*spec.config_path, *spec.nested_fields)),

@@ -8,13 +8,49 @@ from fwmigrate.vendors.fortigate.tokenizer import TokenizerError
 pytestmark = pytest.mark.native
 
 
+def test_tree_context_releases_on_error_and_has_no_materialization_api():
+    tree = parse_fortigate_config("config x\nend\n")
+    assert not hasattr(tree, "materialize")
+    with pytest.raises(ValueError, match="consumer failed"):
+        with tree:
+            raise ValueError("consumer failed")
+    assert tree.memory_usage_bytes() == 0
+    with pytest.raises(RuntimeError, match="Compact AST has been released"):
+        _ = tree.configs
+    with pytest.raises(TypeError):
+        parse_fortigate_config("", compact=True)
+
+
+def test_repeated_child_blocks_are_grouped_without_mutating_source():
+    from fwmigrate.vendors.fortigate.extraction.common import (
+        child_config_blocks,
+        group_config_edits,
+    )
+    from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
+
+    source = (
+        "config user group\nedit staff\nconfig match\nedit 1\nset server-name first\n"
+        "next\nend\nnext\nedit staff\nconfig match\nedit 1\nset server-name second\n"
+        "next\nedit 2\nset server-name third\nnext\nend\nnext\nend\n"
+    )
+    with parse_fortigate_config(source) as tree:
+        edits = tree.configs[0].edits
+        blocks = child_config_blocks(edits, "match")
+        grouped = group_config_edits(blocks)
+        assert list(grouped) == ["1", "2"]
+        result = evaluate_nodes("user group match", grouped["1"])
+        assert result.values["server-name"] == "second"
+        assert blocks[0].edits[0].commands[0].values == ["first"]
+        assert blocks[1].edits[0].commands[0].values == ["second"]
+
+
 def test_evidence_and_materialized_snapshots_survive_release():
     source = (
         '# root\nfuture-root "a b"\nconfig x\n# config note\n'
         'edit "中文"\n# edit note\nfuture-edit ""\nset comment "a\\"b"\n'
         'config nested\n# nested note\nend\nnext\nend\n'
     )
-    tree = parse_fortigate_config(source, compact=True)
+    tree = parse_fortigate_config(source)
     config = tree.configs[0]
     edit = config.edits[0]
     assert [c.value for c in tree.comments] == ["# root"]
@@ -24,12 +60,10 @@ def test_evidence_and_materialized_snapshots_survive_release():
     assert [c.value for c in edit.children[0].comments] == ["# nested note"]
     commands = edit.commands
     assert commands == [UnknownCommandNode("future-edit", [""], 7), CommandNode("set", "comment", ['a"b'], 8)]
-    snapshot = tree.materialize()
     tree.release()
     tree.release()
     assert tree.memory_usage_bytes() == 0
     assert commands[1].values == ['a"b']
-    assert snapshot.configs[0].edits[0].commands == commands
     for read in (lambda: tree.configs, lambda: tree.unknown_commands, lambda: config.name,
                  lambda: config.edits, lambda: edit.commands, lambda: edit.comments):
         with pytest.raises(RuntimeError, match="Compact AST has been released"):
@@ -66,7 +100,7 @@ def test_release_during_native_materialization_is_rejected():
     native.compact_release(cap)
 
 
-def test_deep_structure_uses_iterative_parser_and_materializer():
+def test_deep_structure_uses_iterative_parser():
     depth = 3000
     source = "config x\n" * depth + "end\n" * depth
     tree = parse_fortigate_config(source)

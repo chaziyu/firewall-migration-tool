@@ -5,9 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     extract_numbered_children,
 )
@@ -20,7 +18,7 @@ def extract_icap_profiles(index: SectionIndex, config: FGSecurityConfig) -> None
     path = "icap profile"
     for source in iter_section_edits(index, path):
         values = source_model_kwargs(
-            evaluate_edit(path, source.edit), model_type=FGICAPProfile,
+            evaluate_nodes(path, (source.edit,)), model_type=FGICAPProfile,
             name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         headers = get_child_config(source.edit, "icap-headers")

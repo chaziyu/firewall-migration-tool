@@ -4,11 +4,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import assign_numeric_id
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
@@ -21,7 +17,7 @@ from fwmigrate.vendors.fortigate.model.network.sdwan import (
     FGSDWANSettings,
     FGSDWANZone,
 )
-from fwmigrate.vendors.fortigate.nodes import ConfigNode
+from fwmigrate.vendors.fortigate.compact_ast import CompactConfigNode
 
 
 def extract_sdwan_settings(
@@ -47,9 +43,9 @@ def _extract_sdwan_section(
         index,
         section_path,
     ):
-        evaluation = evaluate_config(
+        evaluation = evaluate_nodes(
             section_path,
-            source.config,
+            (source.config,),
         )
 
         attributes = source_model_kwargs(
@@ -85,16 +81,16 @@ def _extract_sdwan_section(
 
 
 def _extract_zones(
-    section: ConfigNode,
+    section: CompactConfigNode,
 ) -> list[FGSDWANZone]:
     result: list[FGSDWANZone] = []
 
     section_path = "system sdwan zone"
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(
@@ -111,16 +107,16 @@ def _extract_zones(
 
 
 def _extract_members(
-    section: ConfigNode,
+    section: CompactConfigNode,
     *,
     section_path: str = "system sdwan members",
 ) -> list[FGSDWANMember]:
     result: list[FGSDWANMember] = []
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(
@@ -138,16 +134,16 @@ def _extract_members(
 
 
 def _extract_health_checks(
-    section: ConfigNode,
+    section: CompactConfigNode,
     *,
     section_path: str = "system sdwan health-check",
 ) -> list[FGSDWANHealthCheck]:
     result: list[FGSDWANHealthCheck] = []
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(
@@ -162,7 +158,7 @@ def _extract_health_checks(
             if child.name != "sla":
                 continue
             for sla_edit in child.edits:
-                sla_eval = evaluate_edit(f"{section_path} sla", sla_edit)
+                sla_eval = evaluate_nodes(f"{section_path} sla", (sla_edit,))
                 sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANHealthCheckSLA, source_key=sla_edit.name)
                 sla_attrs["health_check"] = edit.name
                 assign_numeric_id(sla_attrs, sla_edit.name)
@@ -178,16 +174,16 @@ def _extract_health_checks(
 
 
 def _extract_services(
-    section: ConfigNode,
+    section: CompactConfigNode,
     *,
     section_path: str = "system sdwan service",
 ) -> list[FGSDWANService]:
     result: list[FGSDWANService] = []
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(
@@ -203,7 +199,7 @@ def _extract_services(
                 for sla_edit in child.edits:
                     sla_groups.setdefault(sla_edit.name, []).append(sla_edit)
         for sla_name, sla_edits in sla_groups.items():
-            sla_eval = evaluate_edit_sequence(f"{section_path} sla", sla_edits)
+            sla_eval = evaluate_nodes(f"{section_path} sla", sla_edits)
             sla_attrs = source_model_kwargs(sla_eval, model_type=FGSDWANServiceSLA, source_key=sla_name)
             sla_attrs["health_check"] = sla_name
             try:

@@ -7,7 +7,7 @@ import re
 import shlex
 from typing import Any, Iterable, Mapping
 
-from .nodes import ConfigNode
+from .compact_ast import CompactConfigNode, CompactFortiGateTree
 from .parser import parse_fortigate_config
 from .security.extraction import _classify_source_key, _normalize_source_key
 
@@ -315,7 +315,7 @@ class _SectionSlice:
     section_name: str
     scope_kind: str  # "root" | "global" | "vdom"
     vdom: str | None
-    node: ConfigNode
+    node: CompactConfigNode
     start_line: int
     end_line: int
 
@@ -354,13 +354,12 @@ def _is_interface_key(section_name: str, key_name: str) -> bool:
     return bool(allowed and key_low in allowed)
 
 
-def _collect_section_slices(source_text: str) -> tuple[list[_SectionSlice], list[str], bool]:
-    tree = parse_fortigate_config(source_text)
+def _collect_section_slices(tree: CompactFortiGateTree) -> tuple[list[_SectionSlice], list[str], bool]:
     slices: list[_SectionSlice] = []
     vdoms: list[str] = []
     has_vdom_wrapper = False
 
-    def add_node(node: ConfigNode, *, scope_kind: str, vdom: str | None) -> None:
+    def add_node(node: CompactConfigNode, *, scope_kind: str, vdom: str | None) -> None:
         if node.start_line_number is None or node.end_line_number is None:
             return
         cat_id = _SECTION_TO_CATEGORY.get(node.name, "other")
@@ -397,7 +396,7 @@ def _collect_section_slices(source_text: str) -> tuple[list[_SectionSlice], list
 def _discover_interfaces(slices: list[_SectionSlice]) -> list[str]:
     found: dict[str, None] = {}
 
-    def walk_config(node: ConfigNode) -> None:
+    def walk_config(node: CompactConfigNode) -> None:
         sec_low = node.name.lower()
         if sec_low == "system interface":
             for edit in node.edits:
@@ -646,6 +645,24 @@ def build_fortigate_portable_cli(
     interface_map: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build dependency-ordered, secret-safe FortiGate CLI snippets for cross-model reuse."""
+    with parse_fortigate_config(source_text) as tree:
+        return _build_fortigate_portable_cli(
+            tree, source_text, categories=categories, secret_mode=secret_mode, vdoms=vdoms,
+            strip_vdom_wrapper=strip_vdom_wrapper, interface_map=interface_map,
+        )
+
+
+def _build_fortigate_portable_cli(
+    tree: CompactFortiGateTree,
+    source_text: str,
+    *,
+    categories: Iterable[str] | None,
+    secret_mode: str,
+    vdoms: Iterable[str] | None,
+    strip_vdom_wrapper: bool,
+    interface_map: Mapping[str, str] | None,
+) -> dict[str, Any]:
+    """Build dependency-ordered, secret-safe FortiGate CLI snippets for cross-model reuse."""
     if secret_mode not in SECRET_MODES:
         raise ValueError(f"secret_mode must be one of: {', '.join(sorted(SECRET_MODES))}")
 
@@ -655,7 +672,7 @@ def build_fortigate_portable_cli(
         if str(k).strip() and str(v).strip() and str(k).strip() != str(v).strip()
     }
 
-    slices, detected_vdoms, has_vdom_wrapper = _collect_section_slices(source_text)
+    slices, detected_vdoms, has_vdom_wrapper = _collect_section_slices(tree)
     discovered_interfaces = _discover_interfaces(slices)
     source_lines = source_text.splitlines()
 

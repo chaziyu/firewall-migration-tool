@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from io import BytesIO
 
 from openpyxl import load_workbook
@@ -16,7 +17,6 @@ from fwmigrate.vendors.fortigate.model.switching.managed_switch import FGManaged
 from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import build_managed_switch_topology
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, build_reference_index
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
-from fwmigrate.vendors.fortigate import command_evaluator
 
 
 SOURCE = '''#config-version=FG6H0E-7.2.9-FW-build1688-240813
@@ -434,26 +434,24 @@ def test_conversion_keeps_generic_lag_and_blocks_fortilink_management_semantics(
     assert any("FortiLink switch-management semantics are unsupported" in warning for warning in by_name["core-mgmt"].warnings)
 
 
-@pytest.mark.native
 @pytest.mark.parity
-def test_managed_switch_relationships_match_native_and_python_execution(monkeypatch):
-    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+def test_managed_switch_relationships_match_with_and_without_evaluation_cache(monkeypatch):
+    from fwmigrate.vendors.fortigate.extraction import extractor
     from fwmigrate.sanitization import secret_redaction
     from fwmigrate.analysis.objects import ip_match
 
-    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: native.evaluate_commands)
-    native_result = _analysis()
+    cached_result = _analysis()
 
-    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: None)
-    python_result = _analysis()
-    assert native_result.extracted.config == python_result.extracted.config
-    assert native_result.extracted.source_metadata == python_result.extracted.source_metadata
-    assert native_result.derived.topology == python_result.derived.topology
-    assert native_result.derived.managed_switch_topology == python_result.derived.managed_switch_topology
-    assert native_result.validation == python_result.validation
+    monkeypatch.setattr(extractor, "use_evaluation_cache", nullcontext)
+    uncached_result = _analysis()
+    assert cached_result.extracted.config == uncached_result.extracted.config
+    assert cached_result.extracted.source_metadata == uncached_result.extracted.source_metadata
+    assert cached_result.derived.topology == uncached_result.derived.topology
+    assert cached_result.derived.managed_switch_topology == uncached_result.derived.managed_switch_topology
+    assert cached_result.validation == uncached_result.validation
 
     reporter = FortiGateSourceReporter()
-    assert reporter.build_preview(native_result) == reporter.build_preview(python_result)
+    assert reporter.build_preview(cached_result) == reporter.build_preview(uncached_result)
 
     def workbook_semantics(analysis, profile):
         output = BytesIO()
@@ -472,16 +470,16 @@ def test_managed_switch_relationships_match_native_and_python_execution(monkeypa
         return tuple(normalized_sheets)
 
     for profile in ("fast", "full"):
-        native_excel = workbook_semantics(native_result, profile)
-        python_excel = workbook_semantics(python_result, profile)
-        assert native_excel == python_excel, f"{profile} Excel semantic content differs by parser path"
+        cached_excel = workbook_semantics(cached_result, profile)
+        uncached_excel = workbook_semantics(uncached_result, profile)
+        assert cached_excel == uncached_excel, f"{profile} Excel semantic content differs by cache usage"
 
     # FastStreamWorkbook requires _fast_xlsx_native; verify non-native helpers still preserve semantics.
     monkeypatch.setattr(secret_redaction, "_sanitize_native", None)
     monkeypatch.setattr(ip_match, "_ip_native", None)
     for profile in ("fast", "full"):
-        python_excel = workbook_semantics(python_result, profile)
-        assert python_excel == workbook_semantics(native_result, profile), (
+        uncached_excel = workbook_semantics(uncached_result, profile)
+        assert uncached_excel == workbook_semantics(cached_result, profile), (
             f"{profile} Excel semantics changed when optional sanitization/IP helpers were disabled"
         )
 

@@ -1,15 +1,11 @@
 from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    combine_source_edits,
-    get_child_config,
+    child_config_blocks,
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.voip import FGSIPSettings, FGVoIPProfile
@@ -18,15 +14,12 @@ from fwmigrate.vendors.fortigate.security.extraction import sanitize_source_attr
 
 def extract_voip_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     path = "voip profile"
-    combined_edits = []
     for source, edits in iter_grouped_section_edits(index, path):
-        evaluation = evaluate_edit_sequence(path, edits)
+        evaluation = evaluate_nodes(path, edits)
         values = source_model_kwargs(evaluation, model_type=FGVoIPProfile, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        combined = combine_source_edits(edits)
-        combined_edits.append(combined)
-        sip_child = get_child_config(combined, "sip")
-        if sip_child is not None:
-            sip_eval = evaluate_config(f"{path} sip", sip_child)
+        sip_blocks = child_config_blocks(edits, "sip")
+        if sip_blocks:
+            sip_eval = evaluate_nodes(f"{path} sip", sip_blocks)
             values["sip"] = FGSIPSettings(
                 values=sanitize_source_attributes(sip_eval.values, preserve_keys=True),
                 raw_extra=sanitize_source_attributes(sip_eval.untyped_values, preserve_keys=True),

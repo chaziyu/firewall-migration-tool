@@ -7,7 +7,7 @@ import unittest
 import pytest
 from openpyxl import load_workbook
 from fwmigrate.source_reporting import source_reporters
-from fwmigrate.web import create_app
+from tests.support.web import make_client
 from fwmigrate.vendors.fortigate.security.extraction import sanitize_source_attributes, sanitize_source_value
 
 
@@ -151,36 +151,34 @@ end
     assert analysis.extracted.config.network.interfaces[0].raw_extra["vendor-secret"] == "[REDACTED]"
     assert "do-not-export-typed-secret" not in repr(analysis)
 
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
     preview = client.post(
         "/api/preview",
-        data={"file": (io.BytesIO(source.encode()), "typed-secret.conf")},
-        content_type="multipart/form-data",
+        files={"file": ("typed-secret.conf", source.encode())},
     )
     assert preview.status_code == 200
-    assert "do-not-export-typed-secret" not in json.dumps(preview.get_json())
-    workbook = client.post("/api/extract/excel", data={"source": __import__("json").dumps(preview.get_json()["source_evidence"])})
+    assert "do-not-export-typed-secret" not in json.dumps(preview.json())
+    workbook = client.post("/api/extract/excel", json={"source_digest": preview.json()["source_digest"]})
     assert workbook.status_code == 200
-    assert b"do-not-export-typed-secret" not in workbook.data
+    assert b"do-not-export-typed-secret" not in workbook.content
 
 def test_fortigate_web_preview_and_excel_redact_secrets():
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
     preview = client.post(
         "/api/preview",
-        data={"file": (io.BytesIO(SECRET_SOURCE.encode()), "secrets.conf")},
-        content_type="multipart/form-data",
+        files={"file": ("secrets.conf", SECRET_SOURCE.encode())},
     )
     assert preview.status_code == 200
-    assert "do-not-export-this-secret" not in json.dumps(preview.get_json())
-    assert "another-do-not-export-secret" not in json.dumps(preview.get_json())
+    assert "do-not-export-this-secret" not in json.dumps(preview.json())
+    assert "another-do-not-export-secret" not in json.dumps(preview.json())
 
     workbook = client.post(
         "/api/extract/excel",
-        data={"source": __import__("json").dumps(preview.get_json()["source_evidence"])},
+        json={"source_digest": preview.json()["source_digest"]},
     )
     assert workbook.status_code == 200
-    assert b"do-not-export-this-secret" not in workbook.data
-    assert b"another-do-not-export-secret" not in workbook.data
+    assert b"do-not-export-this-secret" not in workbook.content
+    assert b"another-do-not-export-secret" not in workbook.content
 
 def test_phase1_unset_secret_has_no_presence_flag():
     source = """config vpn ipsec phase1-interface

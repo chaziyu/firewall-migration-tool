@@ -17,7 +17,6 @@ PyMethodDef kMethods[] = {
     {"compact_get_unknown_commands", PyCompactGetUnknownCommands, METH_VARARGS, "Materialize top-level unknown commands."},
     {"compact_memory_usage_bytes", PyCompactMemoryUsageBytes, METH_O, "Return native compact AST memory usage in bytes."},
     {"compact_release", PyCompactRelease, METH_O, "Release compact AST native buffers immediately."},
-    {"evaluate_commands", PyEvaluateCommands, METH_VARARGS, "Evaluate ordinary FortiGate command nodes in C++."},
     {nullptr, nullptr, 0, nullptr},
 };
 

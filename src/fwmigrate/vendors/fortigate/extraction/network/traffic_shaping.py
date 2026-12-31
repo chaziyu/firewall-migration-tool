@@ -5,10 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     extract_named_or_numbered_edits,
 )
@@ -27,7 +24,7 @@ from fwmigrate.vendors.fortigate.model.network.traffic_shaping import (
 def extract_per_ip_shapers(index: SectionIndex, config: FGNetworkConfig) -> None:
     section_path = "firewall shaper per-ip-shaper"
     for source in iter_section_edits(index, section_path):
-        evaluation = evaluate_edit(section_path, source.edit)
+        evaluation = evaluate_nodes(section_path, (source.edit,))
         attributes = source_model_kwargs(
             evaluation, model_type=FGPerIPShaper, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
@@ -40,7 +37,7 @@ def extract_shaping_policies(index: SectionIndex, config: FGNetworkConfig) -> No
     for source, edits in iter_grouped_section_edits(index, section_path):
         order = order_by_vdom.get(source.vdom, 0) + 1
         order_by_vdom[source.vdom] = order
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGShapingPolicy, vdom=source.vdom
         , source_key=source.edit.name, source_scope=source.source_scope, source_parents=source.parent_objects)
@@ -56,7 +53,7 @@ def extract_shaping_policies(index: SectionIndex, config: FGNetworkConfig) -> No
 def extract_shaping_profiles(index: SectionIndex, config: FGNetworkConfig) -> None:
     section_path = "firewall shaping-profile"
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGShapingProfile, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
@@ -66,7 +63,7 @@ def extract_shaping_profiles(index: SectionIndex, config: FGNetworkConfig) -> No
                 if child.name != "shaping-entries":
                     continue
                 for entry_edit in child.edits:
-                    entry_eval = evaluate_edit(f"{section_path} shaping-entries", entry_edit)
+                    entry_eval = evaluate_nodes(f"{section_path} shaping-entries", (entry_edit,))
                     entry_attrs = source_model_kwargs(entry_eval, model_type=FGShapingProfileEntry, source_key=entry_edit.name)
                     try:
                         entry_attrs["id"] = int(entry_edit.name)
@@ -81,7 +78,7 @@ def extract_shaping_profiles(index: SectionIndex, config: FGNetworkConfig) -> No
 def extract_traffic_classes(index: SectionIndex, config: FGNetworkConfig) -> None:
     section_path = "firewall traffic-class"
     for source in iter_section_edits(index, section_path):
-        evaluation = evaluate_edit(section_path, source.edit)
+        evaluation = evaluate_nodes(section_path, (source.edit,))
         attributes = source_model_kwargs(evaluation, model_type=FGTrafficClass, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         try:
             attributes["class_id"] = int(source.edit.name)

@@ -66,7 +66,7 @@ end
     ]
     assert index.entries[3].source_path == "system interface secondaryip"
     assert index.entries[3].parent_objects == ("port1",)
-    assert [entry.source_path for entry in index.source_entries] == [
+    assert [entry.source_path for entry in index.entries] == [
         "firewall address",
         "firewall address",
         "system interface",
@@ -167,8 +167,7 @@ end
 
     index = SectionIndex.build(tree)
 
-    assert [entry.source_path for entry in index.entries] == ["outer", "outer direct", "outer nested"]
-    assert [entry.source_path for entry in index.source_entries] == ["outer", "outer nested", "outer direct"]
+    assert [entry.source_path for entry in index.entries] == ["outer", "outer nested", "outer direct"]
 
 
 class SectionRegistryTest(unittest.TestCase):

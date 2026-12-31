@@ -6,8 +6,8 @@ from fwmigrate.source_reporting.metrics import SourceReportMetrics
 
 from ..model._collections import iter_source_collections
 from ..model.config import FortiGateConfig
-from ..nodes import FortiGateConfigTree
-from .evaluation import CommandEvaluationCache, use_evaluation_cache
+from ..compact_ast import CompactFortiGateTree
+from .evaluation import EvaluationCache, use_evaluation_cache
 from .registry import BINDINGS
 from .result import ExtractionResult
 from .section_index import SectionIndex
@@ -16,11 +16,11 @@ from .source_metadata import capture_source_metadata
 
 
 def extract_fortigate_config(
-    tree: FortiGateConfigTree,
+    tree: CompactFortiGateTree,
     *,
     metrics: SourceReportMetrics | None = None,
 ) -> ExtractionResult:
-    """Extract explicit source state without resolving or deriving vendor semantics."""
+    """Extract source state and release the supplied tree, including on failure."""
     index = None
     cache = None
     try:
@@ -31,7 +31,7 @@ def extract_fortigate_config(
             metrics.add("fortigate_section_index", (perf_counter() - started) * 1000)
             metrics.set_metadata("section_index_entries", len(index.entries))
 
-        cache = CommandEvaluationCache()
+        cache: EvaluationCache = {}
         with use_evaluation_cache(cache):
             started = perf_counter() if metrics is not None else None
             for binding in BINDINGS:
@@ -63,6 +63,4 @@ def extract_fortigate_config(
         if cache is not None:
             cache.clear()
         index = None
-        release = getattr(tree, "release", None)
-        if callable(release):
-            release()
+        tree.release()

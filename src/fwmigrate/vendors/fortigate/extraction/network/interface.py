@@ -3,15 +3,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    combine_source_edits,
-    get_child_config,
+    child_config_blocks,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
@@ -20,7 +16,7 @@ from fwmigrate.vendors.fortigate.model.network.interface import (
     FGInterfaceIPv6,
     FGInterfaceSecondaryIP,
 )
-from fwmigrate.vendors.fortigate.nodes import EditNode
+from fwmigrate.vendors.fortigate.compact_ast import CompactEditNode
 
 
 def extract_interfaces(
@@ -31,12 +27,12 @@ def extract_interfaces(
 
     section_path = "system interface"
 
-    grouped: dict[tuple[str | None, str, str], list[EditNode]] = {}
+    grouped: dict[tuple[str | None, str, str], list[CompactEditNode]] = {}
     for source in iter_section_edits(index, section_path):
         grouped.setdefault((source.vdom, source.cli_scope, source.edit.name), []).append(source.edit)
 
     for (vdom, cli_scope, name), edits in grouped.items():
-        evaluation = evaluate_edit_sequence(
+        evaluation = evaluate_nodes(
             section_path,
             edits,
         )
@@ -72,10 +68,9 @@ def extract_interfaces(
                 for child_edit in child.edits
             )
         )
-        combined = combine_source_edits(edits)
-        ipv6_cfg = get_child_config(combined, "ipv6")
-        if ipv6_cfg is not None:
-            ipv6_eval = evaluate_config("system interface ipv6", ipv6_cfg)
+        ipv6_blocks = child_config_blocks(edits, "ipv6")
+        if ipv6_blocks:
+            ipv6_eval = evaluate_nodes("system interface ipv6", ipv6_blocks)
             ipv6_attrs = source_model_kwargs(ipv6_eval, model_type=FGInterfaceIPv6)
             attributes["ipv6"] = FGInterfaceIPv6(**ipv6_attrs)
 
@@ -85,17 +80,17 @@ def extract_interfaces(
 
 
 def _extract_secondary_ips(
-    edits: Iterable[EditNode],
+    edits: Iterable[CompactEditNode],
 ) -> list[FGInterfaceSecondaryIP]:
     result: list[FGInterfaceSecondaryIP] = []
 
     section_path = "system interface secondaryip"
-    grouped: dict[str, list[EditNode]] = {}
+    grouped: dict[str, list[CompactEditNode]] = {}
     for edit in edits:
         grouped.setdefault(edit.name, []).append(edit)
 
     for name, matching_edits in grouped.items():
-        evaluation = evaluate_edit_sequence(
+        evaluation = evaluate_nodes(
             section_path,
             matching_edits,
         )

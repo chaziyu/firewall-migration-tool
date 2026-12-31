@@ -1,7 +1,6 @@
 """Benchmark FortiGate native C++ extension stages using synthetic source only.
 
-Measures tokenizer+parser (full Python AST and compact capsule AST), compact
-retained native bytes, command evaluation, and Python/native parity checks.
+Measures compact parsing, retained native bytes, Python reduction and binding parity.
 Never reads or emits customer configurations.
 """
 
@@ -23,6 +22,7 @@ from typing import Any
 import psutil
 
 from fwmigrate.vendors.fortigate import command_evaluator
+from fwmigrate.vendors.fortigate.command_evaluator import FieldShape
 from fwmigrate.vendors.fortigate.compact_ast import CompactFortiGateTree
 from fwmigrate.vendors.fortigate.nodes import CommandNode
 from fwmigrate.vendors.fortigate.parser import ParserError, parse_fortigate_config
@@ -111,20 +111,6 @@ def _build_eval_commands(count: int) -> list[CommandNode]:
 def _run_parse_bench(text: str, *, warmups: int, samples: int) -> dict[str, Any]:
     proc = psutil.Process(os.getpid())
     for _ in range(warmups):
-        _ = parse_fortigate_config(text)
-    full_ms: list[float] = []
-    gc.collect()
-    tracemalloc.start()
-    for _ in range(samples):
-        t0 = time.perf_counter()
-        tree = parse_fortigate_config(text)
-        t1 = time.perf_counter()
-        full_ms.append((t1 - t0) * 1000.0)
-        del tree
-    _, full_peak_py = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-
-    for _ in range(warmups):
         cap = fg_native.parse_fortigate_compact(text, TokenizerError, ParserError)
         fg_native.compact_release(cap)
     compact_ms: list[float] = []
@@ -143,8 +129,6 @@ def _run_parse_bench(text: str, *, warmups: int, samples: int) -> dict[str, Any]
 
     return {
         "source_bytes": len(text.encode("utf-8")),
-        "parse_full": _stats(full_ms),
-        "parse_full_peak_py_bytes": full_peak_py,
         "parse_compact": _stats(compact_ms),
         "parse_compact_peak_py_bytes": compact_peak_py,
         "compact_native_bytes": compact_bytes,
@@ -172,7 +156,7 @@ def _check_parity() -> dict[str, Any]:
         "end",
         "unknown_top arg1 arg2",
     ])
-    full_tree = parse_fortigate_config(sample)
+    public_tree = parse_fortigate_config(sample)
     cap = fg_native.parse_fortigate_compact(sample, TokenizerError, ParserError)
     compact_tree = CompactFortiGateTree(fg_native, cap)
 
@@ -204,70 +188,50 @@ def _check_parity() -> dict[str, Any]:
             [(u.keyword, tuple(u.values), u.line_number) for u in tree.unknown_commands],
         )
 
-    sig_full = _sig_tree(full_tree)
+    sig_public = _sig_tree(public_tree)
     sig_compact = _sig_tree(compact_tree)
     compact_has_unknown = bool(compact_tree.has_top_level_unknown_commands)
+    public_has_unknown = bool(public_tree.unknown_commands)
     compact_tree.release()
-
-    cmds = _build_eval_commands(20)
-    list_fields = {"member"}
-    int_fields = {"priority"}
-    int_list_fields: set[str] = set()
-    scalar_fields = {"name", "comment"}
-    declared_fields = ["name", "member", "priority", "comment"]
-    native_eval = fg_native.evaluate_commands(
-        cmds, CommandNode, list_fields, int_fields, int_list_fields, scalar_fields, declared_fields
-    )
-    from unittest.mock import patch
-
-    with patch.object(command_evaluator, "_native_evaluate_commands", return_value=None):
-        py_eval = command_evaluator.evaluate_commands(
-            cmds,
-            list_fields=list_fields,
-            integer_fields=int_fields,
-            integer_list_fields=int_list_fields,
-            scalar_fields=scalar_fields,
-            declared_fields=declared_fields,
-        )
-    eval_ok = (
-        native_eval != NotImplemented
-        and native_eval[0] == py_eval.values
-        and native_eval[1] == py_eval.explicit_fields
-        and native_eval[2] == py_eval.unset_fields
-        and native_eval[3] == py_eval.untyped_values
-    )
+    public_tree.release()
 
     return {
-        "parser_full_vs_compact_match": (
-            sig_full == sig_compact and compact_has_unknown == bool(full_tree.unknown_commands)
+        "parser_public_vs_native_match": (
+            sig_public == sig_compact and compact_has_unknown == public_has_unknown
         ),
         "compact_preserves_top_unknown_flag": compact_has_unknown,
-        "evaluator_py_vs_native_match": eval_ok,
     }
 
 
 def _run_eval_bench(count: int, *, warmups: int, samples: int) -> dict[str, Any]:
-    cmds = _build_eval_commands(count)
-    list_fields = {"member"}
-    int_fields = {"priority"}
-    int_list_fields: set[str] = set()
-    scalar_fields = {"name", "comment"}
-    declared_fields = ["name", "member", "priority", "comment"]
-
-    for _ in range(warmups):
-        _ = fg_native.evaluate_commands(
-            cmds, CommandNode, list_fields, int_fields, int_list_fields, scalar_fields, declared_fields
-        )
-    ms: list[float] = []
-    for _ in range(samples):
-        t0 = time.perf_counter()
-        res = fg_native.evaluate_commands(
-            cmds, CommandNode, list_fields, int_fields, int_list_fields, scalar_fields, declared_fields
-        )
-        t1 = time.perf_counter()
-        assert res != NotImplemented
-        ms.append((t1 - t0) * 1000.0)
-    return {"command_count": len(cmds), "evaluate_commands": _stats(ms)}
+    fields = {
+        "name": FieldShape.SCALAR, "comment": FieldShape.SCALAR,
+        "member": FieldShape.LIST, "priority": FieldShape.INTEGER,
+    }
+    workloads = {
+        "primitive": _build_eval_commands(count),
+        "large_group": [CommandNode("set", "member", [f"member-{i}" for i in range(count)])],
+        "repeated_edit": [
+            command for i in range(count)
+            for command in (CommandNode("set", "comment", [str(i)]),
+                            CommandNode("append", "member", [str(i)]))
+        ],
+    }
+    result = {}
+    for name, commands in workloads.items():
+        for _ in range(warmups):
+            command_evaluator.evaluate_commands(iter(commands), fields)
+        timings = []
+        for _ in range(samples):
+            started = time.perf_counter()
+            command_evaluator.evaluate_commands(iter(commands), fields)
+            timings.append((time.perf_counter() - started) * 1000)
+        tracemalloc.start()
+        command_evaluator.evaluate_commands(iter(commands), fields)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        result[name] = {"command_count": len(commands), "timing": _stats(timings), "peak_python_bytes": peak}
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -284,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         "mixed_scale_1000": _run_parse_bench(_build_synthetic_source("mixed-scale", 1000), warmups=args.warmups, samples=args.samples),
         "multi_vdom_2000": _run_parse_bench(_build_synthetic_source("multi-vdom", 2000), warmups=args.warmups, samples=args.samples),
         "quoted_long_1000": _run_parse_bench(_build_synthetic_source("quoted-long", 1000), warmups=args.warmups, samples=args.samples),
-        "evaluate_commands_5000": _run_eval_bench(1000, warmups=args.warmups, samples=args.samples),
+        "python_command_evaluation": _run_eval_bench(1000, warmups=args.warmups, samples=args.samples),
     }
 
     report = {

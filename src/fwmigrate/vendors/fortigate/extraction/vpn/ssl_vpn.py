@@ -7,11 +7,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     secret_presence,
@@ -31,7 +27,7 @@ from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import (
     FGSSLVPNUserBookmark,
     FGSSLVPNUserGroupBookmark,
 )
-from fwmigrate.vendors.fortigate.nodes import ConfigNode, EditNode
+from fwmigrate.vendors.fortigate.compact_ast import CompactConfigNode, CompactEditNode
 
 
 def extract_ssl_vpn_configuration(
@@ -49,7 +45,7 @@ def extract_ssl_vpn_configuration(
 
 def _extract_bookmark_owners(index: SectionIndex, config: FGVPNConfig, section_path: str, destination: str, model_type) -> None:
     for source in iter_section_edits(index, section_path):
-        evaluation = evaluate_edit(section_path, source.edit)
+        evaluation = evaluate_nodes(section_path, (source.edit,))
         owner_values = source_model_kwargs(evaluation, model_type=model_type, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         owner_values["owner_name"] = source.edit.name
         bookmarks_config = get_child_config(source.edit, "bookmarks")
@@ -61,8 +57,8 @@ def _extract_bookmark_owners(index: SectionIndex, config: FGVPNConfig, section_p
         getattr(config, destination).append(model_type(**owner_values))
 
 
-def _extract_ssl_bookmark(edit: EditNode, section_path: str) -> FGSSLVPNBookmark:
-    evaluation = evaluate_edit(section_path, edit)
+def _extract_ssl_bookmark(edit: CompactEditNode, section_path: str) -> FGSSLVPNBookmark:
+    evaluation = evaluate_nodes(section_path, (edit,))
     values = source_model_kwargs(evaluation, model_type=FGSSLVPNBookmark, name=edit.name)
     secret_state = secret_presence(edit.commands, ("logon-password", "sso-password"))
     values["logon_password_configured"] = bool(secret_state["logon-password"])
@@ -73,7 +69,7 @@ def _extract_ssl_bookmark(edit: EditNode, section_path: str) -> FGSSLVPNBookmark
     if form_data_config is not None:
         values["form_data"] = []
         for data_edit in form_data_config.edits:
-            data_eval = evaluate_edit(f"{section_path} form-data", data_edit)
+            data_eval = evaluate_nodes(f"{section_path} form-data", (data_edit,))
             data_values = source_model_kwargs(data_eval, model_type=FGSSLVPNBookmarkFormData, name=data_edit.name)
             values["form_data"].append(FGSSLVPNBookmarkFormData(**data_values))
     return FGSSLVPNBookmark(**values)
@@ -82,7 +78,7 @@ def _extract_ssl_bookmark(edit: EditNode, section_path: str) -> FGSSLVPNBookmark
 def _extract_realms(index: SectionIndex, config: FGVPNConfig) -> None:
     section_path = "vpn ssl web realm"
     for source in iter_section_edits(index, section_path):
-        evaluation = evaluate_edit(section_path, source.edit)
+        evaluation = evaluate_nodes(section_path, (source.edit,))
         attributes = source_model_kwargs(
             evaluation, model_type=FGSSLVPNRealm, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
@@ -93,7 +89,7 @@ def _extract_realms(index: SectionIndex, config: FGVPNConfig) -> None:
 def _extract_clients(index: SectionIndex, config: FGVPNConfig) -> None:
     section_path = "vpn ssl client"
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGSSLVPNClient,
             name=source.edit.name, vdom=source.vdom,
@@ -116,9 +112,9 @@ def _extract_settings(
         index,
         section_path,
     ):
-        evaluation = evaluate_config(
+        evaluation = evaluate_nodes(
             section_path,
-            source.config,
+            (source.config,),
         )
 
         attributes = source_model_kwargs(
@@ -146,7 +142,7 @@ def _extract_settings(
 
 
 def _extract_authentication_rules(
-    section: ConfigNode,
+    section: CompactConfigNode,
 ) -> list[FGSSLVPNAuthenticationRule]:
     result: list[FGSSLVPNAuthenticationRule] = []
 
@@ -155,9 +151,9 @@ def _extract_authentication_rules(
     )
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(
@@ -186,9 +182,9 @@ def _extract_portals(
         index,
         section_path,
     ):
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            source.edit,
+            (source.edit,),
         )
 
         attributes = source_model_kwargs(
@@ -215,9 +211,9 @@ def _extract_host_check_software(
         index,
         section_path,
     ):
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            source.edit,
+            (source.edit,),
         )
 
         attributes = source_model_kwargs(
@@ -247,7 +243,7 @@ def _extract_host_check_software(
 
 
 def _extract_host_check_items(
-    section: ConfigNode,
+    section: CompactConfigNode,
 ) -> list[FGSSLVPNHostCheckItem]:
     result: list[FGSSLVPNHostCheckItem] = []
 
@@ -257,9 +253,9 @@ def _extract_host_check_items(
     )
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(

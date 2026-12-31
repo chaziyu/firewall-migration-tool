@@ -6,8 +6,7 @@ import pytest
 
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from fwmigrate.vendors.fortigate.extraction import extractor
-from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_edit
-from fwmigrate.vendors.fortigate.nodes import EditNode
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
 
@@ -29,7 +28,7 @@ class ReleasableTree:
 def test_one_index_ordered_bindings_and_evidence_before_release(monkeypatch):
     tree = ReleasableTree()
     events = []
-    edit = EditNode("a")
+    edit = tree.tree.configs[0].edits[0]
     original_build = extractor.SectionIndex.build
     original_inventory = extractor.capture_source_objects
     original_metadata = extractor.capture_source_metadata
@@ -42,7 +41,7 @@ def test_one_index_ordered_bindings_and_evidence_before_release(monkeypatch):
     def execute(name):
         def run(index, config):
             events.append(name)
-            evaluations.append(evaluate_edit("firewall address", edit))
+            evaluations.append(evaluate_nodes("firewall address", (edit,)))
         return SimpleNamespace(execute=run)
 
     def inventory(index):
@@ -63,7 +62,10 @@ def test_one_index_ordered_bindings_and_evidence_before_release(monkeypatch):
     result = extractor.extract_fortigate_config(tree, metrics=metrics)
     assert events == ["index", "first", "second", "inventory", "metadata"]
     assert evaluations[0] is evaluations[1]
-    assert evaluate_edit("firewall address", edit) is not evaluations[0]
+    with pytest.raises(RuntimeError, match="released"):
+        evaluate_nodes("firewall address", (edit,))
+    with parse_fortigate_config("config firewall address\nedit a\nnext\nend\n") as fresh:
+        assert evaluate_nodes("firewall address", (fresh.configs[0].edits[0],)) is not evaluations[0]
     assert tree.releases == 1
     assert len(result.source_objects) == 1
     assert metrics.metadata["source_object_count"] == 1
@@ -75,14 +77,14 @@ def test_one_index_ordered_bindings_and_evidence_before_release(monkeypatch):
 @pytest.mark.parametrize("stage", ["config", "index", "binding", "inventory", "metadata"])
 def test_release_and_cache_cleanup_on_failure(monkeypatch, stage):
     tree = ReleasableTree()
-    edit = EditNode("a")
+    edit = tree.tree.configs[0].edits[0]
     evaluated = []
 
     def fail(*args, **kwargs):
         raise RuntimeError("synthetic failure")
 
     def execute(*args):
-        evaluated.append(evaluate_edit("firewall address", edit))
+        evaluated.append(evaluate_nodes("firewall address", (edit,)))
         if stage == "binding":
             fail()
 
@@ -99,4 +101,7 @@ def test_release_and_cache_cleanup_on_failure(monkeypatch, stage):
         extractor.extract_fortigate_config(tree)
     assert tree.releases == 1
     if evaluated:
-        assert evaluate_edit("firewall address", edit) is not evaluated[0]
+        with pytest.raises(RuntimeError, match="released"):
+            evaluate_nodes("firewall address", (edit,))
+        with parse_fortigate_config("config firewall address\nedit a\nnext\nend\n") as fresh:
+            assert evaluate_nodes("firewall address", (fresh.configs[0].edits[0],)) is not evaluated[0]

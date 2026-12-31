@@ -4,10 +4,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.objects.config import FGObjectConfig
 from fwmigrate.vendors.fortigate.model.objects.internet_service import (
@@ -28,7 +25,7 @@ def _parse_optional_int(raw_value: str) -> int | None:
 def extract_internet_service_names(index: SectionIndex, config: FGObjectConfig) -> None:
     section_path = "firewall internet-service-name"
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGInternetServiceName, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
@@ -47,7 +44,7 @@ def extract_internet_service_names(index: SectionIndex, config: FGObjectConfig) 
 def _extract_internet_service_custom(index: SectionIndex, config: FGObjectConfig) -> None:
     section_path = "firewall internet-service-custom"
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGInternetServiceCustom, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
@@ -57,7 +54,7 @@ def _extract_internet_service_custom(index: SectionIndex, config: FGObjectConfig
                 if child.name != "entry":
                     continue
                 for entry_edit in child.edits:
-                    entry_eval = evaluate_edit(f"{section_path} entry", entry_edit)
+                    entry_eval = evaluate_nodes(f"{section_path} entry", (entry_edit,))
                     entry_attrs = source_model_kwargs(entry_eval, model_type=FGInternetServiceCustomEntry, source_key=entry_edit.name)
                     entry_id = _parse_optional_int(entry_edit.name)
                     if entry_id is None:
@@ -68,7 +65,7 @@ def _extract_internet_service_custom(index: SectionIndex, config: FGObjectConfig
                         if pr_child.name != "port-range":
                             continue
                         for pr_edit in pr_child.edits:
-                            pr_eval = evaluate_edit(f"{section_path} entry port-range", pr_edit)
+                            pr_eval = evaluate_nodes(f"{section_path} entry port-range", (pr_edit,))
                             pr_attrs = source_model_kwargs(pr_eval, model_type=FGInternetServiceCustomPortRange, source_key=pr_edit.name)
                             pr_id = _parse_optional_int(pr_edit.name)
                             if pr_id is None:

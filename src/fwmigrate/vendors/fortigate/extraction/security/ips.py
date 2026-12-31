@@ -6,10 +6,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.firewall.dos_policy import (
     _extract_anomalies,
 )
@@ -25,13 +22,13 @@ from fwmigrate.vendors.fortigate.model.security.ips import (
     FGIPSSensorEntry,
     FGIPSSettings,
 )
-from fwmigrate.vendors.fortigate.nodes import ConfigNode
+from fwmigrate.vendors.fortigate.compact_ast import CompactConfigNode
 
 
 def extract_ips_dos_profiles(index: SectionIndex, config: FGSecurityConfig) -> None:
     ips_path = "ips DoS"
     for source, edits in iter_grouped_section_edits(index, ips_path):
-        evaluation = evaluate_edit_sequence(ips_path, edits)
+        evaluation = evaluate_nodes(ips_path, edits)
         attributes = source_model_kwargs(
             evaluation, model_type=FGIPSDoSProfile, name=source.edit.name, vdom=source.vdom,
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
@@ -55,9 +52,9 @@ def extract_ips_sensors(
         index,
         section_path,
     ):
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            source.edit,
+            (source.edit,),
         )
 
         attributes = source_model_kwargs(
@@ -83,16 +80,16 @@ def extract_ips_sensors(
 
 
 def _extract_entries(
-    section: ConfigNode,
+    section: CompactConfigNode,
 ) -> list[FGIPSSensorEntry]:
     result: list[FGIPSSensorEntry] = []
 
     section_path = "ips sensor entries"
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(
@@ -133,7 +130,7 @@ def _extract_entries(
 
 
 def _extract_exempt_ips(
-    section: ConfigNode,
+    section: CompactConfigNode,
 ) -> list[FGIPSExemptIP]:
     result: list[FGIPSExemptIP] = []
 
@@ -142,9 +139,9 @@ def _extract_exempt_ips(
     )
 
     for edit in section.edits:
-        evaluation = evaluate_edit(
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            (edit,),
         )
 
         attributes = source_model_kwargs(

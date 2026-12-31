@@ -4,9 +4,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_configs,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     extract_settings,
@@ -26,7 +24,7 @@ def extract_session_ttl_ports(index: SectionIndex, config: FGSystemConfig) -> No
             if child.name != "port":
                 continue
             for edit in child.edits:
-                evaluation = evaluate_edit("system session-ttl port", edit)
+                evaluation = evaluate_nodes("system session-ttl port", (edit,))
                 values = source_model_kwargs(evaluation, model_type=FGSessionTTLPort, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects)
                 assign_numeric_id(values, edit.name)
                 config.session_ttl_ports.append(FGSessionTTLPort(**values))

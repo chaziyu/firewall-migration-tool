@@ -5,9 +5,7 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     extract_settings,
@@ -26,7 +24,7 @@ from fwmigrate.vendors.fortigate.model.system.snmp import (
 def extract_snmp_communities(index: SectionIndex, config: FGSystemConfig) -> None:
     path = "system snmp community"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGSNMPCommunity, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         assign_numeric_id(values, source.edit.name)
         values["community_configured"] = secret_present(source.edit, "name")
@@ -37,7 +35,7 @@ def extract_snmp_communities(index: SectionIndex, config: FGSystemConfig) -> Non
         if hosts is not None:
             values["hosts"] = []
             for edit in hosts.edits:
-                child_eval = evaluate_edit(f"{path} hosts", edit)
+                child_eval = evaluate_nodes(f"{path} hosts", (edit,))
                 child_values = source_model_kwargs(child_eval, model_type=FGSNMPCommunityHost)
                 assign_numeric_id(child_values, edit.name)
                 values["hosts"].append(FGSNMPCommunityHost(**child_values))
@@ -47,7 +45,7 @@ def extract_snmp_communities(index: SectionIndex, config: FGSystemConfig) -> Non
 def extract_snmp_users(index: SectionIndex, config: FGSystemConfig) -> None:
     path = "system snmp user"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGSNMPUser, name=source.edit.name, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["auth_pwd_configured"] = secret_present(source.edit, "auth-pwd")
         values["priv_pwd_configured"] = secret_present(source.edit, "priv-pwd")

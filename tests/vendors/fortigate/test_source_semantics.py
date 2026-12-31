@@ -2,11 +2,12 @@ import os
 
 import pytest
 
-from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation
+from fwmigrate.vendors.fortigate.command_evaluator import CommandEvaluation, FieldShape
 from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.extraction import common
 from fwmigrate.vendors.fortigate.extraction import evaluation
 from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
+from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.zone import FGZone
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate import parser as fortigate_parser
@@ -51,12 +52,11 @@ def test_native_parser_entry_point_delegates_and_returns_tree(monkeypatch):
 
 
 def test_capture_source_metadata_from_config_version_header():
-    tree = parse_fortigate_config(
+    with parse_fortigate_config(
         "# unrelated\n"
         "#config-version=FG100E-7.2.13-FW-build1762-260128:opmode=0:vdom=0\n"
-    )
-
-    assert capture_source_metadata(tree).fortios_version == "7.2.13"
+    ) as tree:
+        assert capture_source_metadata(tree, index=SectionIndex.build(tree)).fortios_version == "7.2.13"
 
 
 def test_capture_source_metadata_rejects_missing_or_malformed_header():
@@ -65,9 +65,8 @@ def test_capture_source_metadata_rejects_missing_or_malformed_header():
         "#config-version=FG100E-7.2.13-build1762\n",
         "#config-version=7.2.13\n",
     ):
-        assert capture_source_metadata(
-            parse_fortigate_config(source)
-        ).fortios_version is None
+        with parse_fortigate_config(source) as tree:
+            assert capture_source_metadata(tree, index=SectionIndex.build(tree)).fortios_version is None
 
 
 def test_documented_effective_values_are_versioned_and_do_not_fill_source_fields():
@@ -223,30 +222,28 @@ def test_source_model_kwargs_resolves_each_source_key_once(monkeypatch):
     assert zone.explicit_fields == {"members"}
 
 
-def test_multi_edit_sequence_uses_list_input_and_extraction_cache(monkeypatch):
-    from fwmigrate.vendors.fortigate.nodes import CommandNode, EditNode
+def test_multi_edit_sequence_streams_commands_and_uses_extraction_cache(monkeypatch, fortigate_tree):
 
     calls = []
     original = evaluation.evaluate_commands
 
-    def capture(commands, **kwargs):
-        calls.append(commands)
-        return original(commands, **kwargs)
+    def capture(commands, *args, **kwargs):
+        calls.append(list(commands))
+        return original(iter(calls[-1]), *args, **kwargs)
 
     monkeypatch.setattr(evaluation, "evaluate_commands", capture)
-    edits = (
-        EditNode("ldap", commands=[CommandNode("set", "server", ["first"])]),
-        EditNode("ldap", commands=[CommandNode("set", "port", ["389"])]),
-    )
-    cache = evaluation.CommandEvaluationCache()
+    edits = fortigate_tree(
+        "config user ldap\nedit ldap\nset server first\nnext\nedit ldap\nset port 389\nnext\nend\n"
+    ).configs[0].edits
+    cache = {}
 
     with evaluation.use_evaluation_cache(cache):
-        first = evaluation.evaluate_edit_sequence("user ldap", edits)
-        second = evaluation.evaluate_edit_sequence("user ldap", edits)
+        first = evaluation.evaluate_nodes("user ldap", edits)
+        second = evaluation.evaluate_nodes("user ldap", edits)
 
     assert first is second
     assert len(calls) == 1
-    assert type(calls[0]) is list
+    assert len(list(calls[0])) == 2
     assert first.values == {"server": "first", "port": 389}
 
 
@@ -263,136 +260,57 @@ def test_user_group_membership_preserves_missing_empty_and_command_state():
         assert ('members' in group.explicit_fields) == (expected is not None)
 
 
-@pytest.mark.native
-@pytest.mark.parity
-def test_native_command_evaluation_matches_python_and_uses_fast_path(monkeypatch):
-    import pytest
-
-    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+def test_command_evaluation_preserves_order_shapes_and_evidence():
     commands = [
         CommandNode("set", "members", ["alice"]),
         CommandNode("append", "members", ["bob"]),
-        CommandNode("unset", "members"),
-        CommandNode("set", "members", []),
         CommandNode("set", "enabled", []),
         CommandNode("set", "comment", ["one", "two"]),
         CommandNode("set", "priority", ["+١_٢"]),
-        CommandNode("set", "ports", ["9_999999999999999999999"]),
-        CommandNode("append", "ports", ["٣"]),
-        CommandNode("set", "overlap", ["4", "5"]),
+        CommandNode("append", "priority", ["200"]),
+        CommandNode("set", "ports", ["bad"]),
+        CommandNode("append", "ports", ["3"]),
+        CommandNode("set", "ports", ["4", "5"]),
+        CommandNode("unset", "comment"),
         CommandNode("set", "vendor-option", ["a", "b"]),
         CommandNode("append", "vendor-option", ["c"]),
+        CommandNode("delete", "members", ["x"]),
+        UnknownCommandNode("mystery", ["kept"]),
+        UnknownCommandNode("mystery", ["again"]),
     ]
     fields = {
-        "list_fields": {"members", "overlap"},
-        "integer_fields": {"priority", "overlap"},
-        "integer_list_fields": {"ports", "overlap"},
-        "scalar_fields": {"comment", "enabled", "overlap"},
-        "declared_fields": {"members", "enabled", "comment", "priority", "ports", "overlap"},
+        "members": FieldShape.LIST, "enabled": FieldShape.SCALAR,
+        "comment": FieldShape.SCALAR, "priority": FieldShape.INTEGER,
+        "ports": FieldShape.INTEGER_LIST,
     }
-    original = [CommandNode(c.operation, c.key, list(c.values)) for c in commands]
-    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: None)
-    expected = command_evaluator.evaluate_commands(commands, **fields)
-    calls = []
-
-    def native_call(*args):
-        calls.append(args)
-        return native.evaluate_commands(*args)
-
-    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: native_call)
-    actual = command_evaluator.evaluate_commands(commands, **fields)
-
-    assert calls
-    assert actual == expected
-    assert native.evaluate_commands(tuple(calls[0][0]), *calls[0][1:]) is not NotImplemented
-    assert actual.values == {
-        "members": [], "enabled": True, "comment": "one two", "priority": 12,
-        "ports": [9999999999999999999999, 3], "overlap": [4, 5],
+    result = command_evaluator.evaluate_commands(iter(commands), fields)
+    assert result.values == {"members": ["alice", "bob"], "enabled": True, "priority": 12, "ports": [4, 5]}
+    assert result.explicit_fields == {"members", "enabled", "priority", "ports"}
+    assert result.unset_fields == {"comment"}
+    assert result.untyped_values == {
+        "unsupported_append_priority": ["200"],
+        "vendor-option": ["a", "b", "c"],
+        "unsupported_operation:delete:members": ["x"],
+        "unknown_command:mystery": ["kept", "again"],
     }
-    assert actual.untyped_values == {"vendor-option": ["a", "b", "c"]}
-    assert commands == original
+    assert commands[0].values == ["alice"]
 
 
-@pytest.mark.native
-def test_native_command_evaluation_declines_whole_unsupported_sequence_without_mutation():
-    import pytest
-
-    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
+def test_invalid_integer_values_recover_and_unset_clears_evidence():
     commands = [
-        CommandNode("set", "members", ["before"]),
-        CommandNode("append", "comment", ["unsupported for scalar"]),
-        UnknownCommandNode("mystery", ["kept"]),
+        CommandNode("set", "priority", ["bad"]),
+        CommandNode("set", "priority", ["worse"]),
+        CommandNode("set", "ports", ["1", "bad"]),
+        CommandNode("append", "ports", ["2"]),
     ]
-    snapshot = [
-        (node.operation, node.key, list(node.values)) if isinstance(node, CommandNode)
-        else (node.keyword, list(node.values))
-        for node in commands
-    ]
-
-    assert native.evaluate_commands(
-        commands,
-        CommandNode,
-        {"members"},
-        set(),
-        set(),
-        {"comment"},
-        {"members", "comment"},
-    ) is NotImplemented
-    assert [
-        (node.operation, node.key, list(node.values)) if isinstance(node, CommandNode)
-        else (node.keyword, list(node.values))
-        for node in commands
-    ] == snapshot
-    for suffix in (
-        [CommandNode("append", "priority", ["2"])],
-        [UnknownCommandNode("mystery", ["kept"])],
-    ):
-        assert native.evaluate_commands(
-            [CommandNode("set", "members", ["before"]), *suffix],
-            CommandNode,
-            {"members"},
-            {"priority"},
-            set(),
-            {"comment"},
-            {"members", "priority", "comment"},
-        ) is NotImplemented
-
-
-@pytest.mark.native
-@pytest.mark.parity
-def test_native_command_evaluation_declines_malformed_integer_and_python_fallback_preserves_it(monkeypatch):
-    import pytest
-
-    native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
-    commands = (CommandNode("set", "priority", ["not-an-int"]),)
-    assert native.evaluate_commands(
-        commands, CommandNode, set(), {"priority"}, set(), set(), {"priority"}
-    ) is NotImplemented
-
-    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: native.evaluate_commands)
-    result = command_evaluator.evaluate_commands(commands, integer_fields={"priority"})
+    fields = {"priority": FieldShape.INTEGER, "ports": FieldShape.INTEGER_LIST}
+    result = command_evaluator.evaluate_commands(commands, fields)
     assert result.values == {}
-    assert result.untyped_values == {"unparsed_priority": "not-an-int"}
-
-
-@pytest.mark.fallback
-def test_command_evaluation_falls_back_when_native_method_is_absent(monkeypatch):
-    commands = [CommandNode("set", "members", ["alice"])]
-    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: None)
-
-    result = command_evaluator.evaluate_commands(commands, list_fields={"members"})
-
-    assert result.values == {"members": ["alice"]}
-
-
-@pytest.mark.fallback
-def test_command_evaluation_keeps_generators_on_python_path(monkeypatch):
-    def fail_if_called(*_args):
-        raise AssertionError("native path used for generator")
-
-    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: fail_if_called)
-    commands = (node for node in [CommandNode("set", "members", ["alice"])])
-
-    result = command_evaluator.evaluate_commands(commands, list_fields={"members"})
-
-    assert result.values == {"members": ["alice"]}
+    assert result.untyped_values == {"unparsed_priority": ["bad", "worse"], "unparsed_ports": ["1", "bad", "2"]}
+    recovered = command_evaluator.evaluate_commands(
+        [*commands, CommandNode("set", "priority", ["7"]), CommandNode("unset", "ports")], fields
+    )
+    assert recovered.values == {"priority": 7}
+    assert recovered.explicit_fields == {"priority"}
+    assert recovered.unset_fields == {"ports"}
+    assert recovered.untyped_values == {}

@@ -30,10 +30,10 @@ def _read_command(lines: list[str], start: int):
     for end in range(start, len(lines)):
         parts.append(lines[end].rstrip("\r\n"))
         try:
-            tree = parse_fortigate_config("config __redaction__\n" + "\n".join(parts) + "\nend\n")
+            with parse_fortigate_config("config __redaction__\n" + "\n".join(parts) + "\nend\n") as tree:
+                commands = tree.configs[0].commands if tree.configs else []
         except (ParserError, TokenizerError):
             continue
-        commands = tree.configs[0].commands if tree.configs else []
         if len(commands) == 1 and hasattr(commands[0], "operation"):
             return end, commands[0]
         break

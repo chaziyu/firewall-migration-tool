@@ -3,15 +3,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from fwmigrate.vendors.fortigate.extraction.common import (
-    combine_source_edits,
-    get_child_config,
+    child_config_blocks,
     iter_grouped_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_config,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.system.administration import (
     FGAdminFirewallPermission,
@@ -44,8 +40,7 @@ def _extract_administrators(
         index,
         section_path,
     ):
-        edit = combine_source_edits(edits)
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,
@@ -58,13 +53,13 @@ def _extract_administrators(
 
         attributes["cli_vdom"] = source.vdom
         attributes["trusthosts"] = _numbered_values(
-            edit.commands,
+            (command for edit in edits for command in edit.commands),
             prefix="trusthost",
             count=10,
         )
 
         attributes["ip6_trusthosts"] = _numbered_values(
-            edit.commands,
+            (command for edit in edits for command in edit.commands),
             prefix="ip6-trusthost",
             count=10,
         )
@@ -74,7 +69,7 @@ def _extract_administrators(
             attributes["raw_extra"].pop(f"ip6-trusthost{index}", None)
 
         secret_state = _secret_presence(
-            edit.commands,
+            (command for edit in edits for command in edit.commands),
             {
                 "password",
                 "ssh-public-key1",
@@ -121,8 +116,7 @@ def _extract_admin_profiles(
         index,
         section_path,
     ):
-        edit = combine_source_edits(edits)
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,
@@ -133,7 +127,7 @@ def _extract_admin_profiles(
         attributes["cli_vdom"] = source.vdom
         _add_permission_block(
             attributes,
-            edit,
+            edits,
             child_name="fwgrp-permission",
             section_path=(
                 "system accprofile fwgrp-permission"
@@ -144,7 +138,7 @@ def _extract_admin_profiles(
 
         _add_permission_block(
             attributes,
-            edit,
+            edits,
             child_name="loggrp-permission",
             section_path=(
                 "system accprofile loggrp-permission"
@@ -155,7 +149,7 @@ def _extract_admin_profiles(
 
         _add_permission_block(
             attributes,
-            edit,
+            edits,
             child_name="netgrp-permission",
             section_path=(
                 "system accprofile netgrp-permission"
@@ -166,7 +160,7 @@ def _extract_admin_profiles(
 
         _add_permission_block(
             attributes,
-            edit,
+            edits,
             child_name="sysgrp-permission",
             section_path=(
                 "system accprofile sysgrp-permission"
@@ -177,7 +171,7 @@ def _extract_admin_profiles(
 
         _add_permission_block(
             attributes,
-            edit,
+            edits,
             child_name="utmgrp-permission",
             section_path=(
                 "system accprofile utmgrp-permission"
@@ -193,24 +187,24 @@ def _extract_admin_profiles(
 
 def _add_permission_block(
     attributes: dict,
-    edit,
+    edits,
     *,
     child_name: str,
     section_path: str,
     target_field: str,
     model_type,
 ) -> None:
-    child = get_child_config(
-        edit,
+    blocks = child_config_blocks(
+        edits,
         child_name,
     )
 
-    if child is None:
+    if not blocks:
         return
 
-    evaluation = evaluate_config(
+    evaluation = evaluate_nodes(
         section_path,
-        child,
+        blocks,
     )
 
     values = source_model_kwargs(

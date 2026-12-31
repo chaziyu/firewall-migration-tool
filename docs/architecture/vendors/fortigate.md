@@ -53,7 +53,10 @@ source text + metadata
 
 ## Source Scope, Identity, and Extraction
 
-- The parser builds the syntax tree; `SectionIndex` indexes it once; `extraction/evaluation.py` applies primitive commands in source order with a run-scoped `CommandEvaluationCache` (released in `finally`).
+- The parser builds the syntax tree and `SectionIndex` indexes it once. The Python command reducer applies primitive operations in source order using the CLI field shapes in the section registry. `evaluate_nodes` streams commands across source blocks and caches results by full path and native node IDs for the duration of extraction.
+- The index uses an iterative traversal and stores borrowed native config views in `entries` and `by_path`. Paths exclude scope wrappers. Each entry separately retains CLI scope, VDOM, parent object names and the original CLI path.
+- Entries visit edit children before direct config children, matching source inventory traversal. Duplicate blocks and empty sections remain in the index. Extraction owns any grouping of repeated edits.
+- Index entries and node views are valid until the native tree is released after extraction. Consumers share the extraction-scoped index.
 - Domain handlers live under `extraction/<domain>/` and use `extract_<objects>(index, config)` or `extract_<feature>_settings`. Shared helpers live in `extraction/primitives.py` and `extraction/common.py`.
 - `extraction/bindings/` owns executable handlers and typed coverage projections; `extraction/registry.py` validates and orders them once.
 - `FGSourceIdentity` tracks `(scope, native path, object key, parent keys)`. Global, named VDOM (`root` is a named VDOM), and unknown scope remain distinct. Interface ownership can differ from lexical scope.
@@ -121,4 +124,4 @@ Regression baselines live under `scripts/benchmarks/baselines/` and are exercise
 
 ## Native C++ Extension
 
-The required C++17 extension `fwmigrate.vendors.fortigate._fortigate_native` owns tokenization and both object and compact parsing. The Python entry point selects the AST representation; extraction consumes the existing node contracts. Extension loading fails explicitly when the native or WASM module is unavailable. See [FortiGate native C++ extension architecture](../fortigate_native.md) for layout, build manifest, and export contracts.
+The required C++17 extension `fwmigrate.vendors.fortigate._fortigate_native` owns tokenization, stack parsing, and compact AST storage. The Python entry point returns lazy views over that storage. Extraction consumes the views and releases the tree when finished. Extension loading fails explicitly when the native or WASM module is unavailable. See [FortiGate native C++ extension architecture](../fortigate_native.md) for layout, build manifest, and export contracts.

@@ -47,13 +47,12 @@ end
 BACKUP = HEADER + GLOBAL + VDOM
 
 
-def metadata(text, *, compact=False):
-    return extract_fortigate_config(parse_fortigate_config(text, compact=compact)).source_metadata
+def metadata(text):
+    return extract_fortigate_config(parse_fortigate_config(text)).source_metadata
 
 
-@pytest.mark.parametrize("compact", [False, True])
-def test_recognizes_scoped_native_backup_structure(compact):
-    result = metadata(BACKUP, compact=compact)
+def test_recognizes_scoped_native_backup_structure():
+    result = metadata(BACKUP)
     assert result.fortios_version == "7.2.13"
     assert result.native_backup_vdoms == ("root",)
     analysis = FortiGateSourceReporter().analyze_source(BACKUP)
@@ -71,9 +70,8 @@ def test_recognizes_scoped_native_backup_structure(compact):
     BACKUP.replace(" set proposal aes256-sha256", " append proposal aes256-sha256"),
     BACKUP + "diagnose sys status\n",
 ])
-@pytest.mark.parametrize("compact", [False, True])
-def test_partial_or_ambiguous_snapshots_have_no_backup_evidence(source, compact):
-    assert metadata(source, compact=compact).native_backup_vdoms == ()
+def test_partial_or_ambiguous_snapshots_have_no_backup_evidence(source):
+    assert metadata(source).native_backup_vdoms == ()
 
 
 def test_multi_vdom_backup_only_infers_complete_scoped_tables():
@@ -112,8 +110,8 @@ def test_native_evidence_name_lookups_do_not_grow_per_vdom():
         tree = parse_fortigate_config(source)
         try:
             index = SectionIndex.build(tree)
-            names = CountingNames(index.by_name)
-            result = capture_source_metadata(tree, index=replace(index, by_name=names))
+            names = CountingNames(index.by_path)
+            result = capture_source_metadata(tree, index=replace(index, by_path=names))
             assert len(result.native_backup_vdoms) == domains
             return names.calls
         finally:
@@ -124,7 +122,6 @@ def test_native_evidence_name_lookups_do_not_grow_per_vdom():
     assert lookup_count(2) == lookup_count(40)
 
 
-@pytest.mark.parametrize("compact", [False, True])
 @pytest.mark.parametrize("source", [
     BACKUP.replace("#config-version=", "# config-version = ").replace("#conf_file_ver=", "# conf_file_ver = "),
     BACKUP.replace("#buildno=1234", "#buildno=01234"),
@@ -133,8 +130,8 @@ def test_native_evidence_name_lookups_do_not_grow_per_vdom():
     BACKUP.replace("config system global\n set hostname synthetic\nend\n", ""),
     BACKUP.replace("config firewall policy\nend\n", ""),
 ])
-def test_native_backup_layout_variants(source, compact):
-    result = metadata(source, compact=compact)
+def test_native_backup_layout_variants(source):
+    result = metadata(source)
     assert result.native_backup_vdoms == ("root",)
     assert set(result.vpn_snapshot_records) == {
         ("root", "ipsec_phase1", "branch"), ("root", "ipsec_phase2", "child"),
@@ -150,10 +147,9 @@ def test_incomplete_backup_reports_reason_without_header_values():
     assert "987654" not in str(result.native_backup_rejections)
 
 
-@pytest.mark.parametrize("compact", [False, True])
-def test_unrelated_patch_does_not_invalidate_other_snapshot_records(compact):
+def test_unrelated_patch_does_not_invalidate_other_snapshot_records():
     source = BACKUP.replace(" edit child\n", " edit patched\n  append proposal aes256-sha256\n next\n edit child\n")
-    result = metadata(source, compact=compact)
+    result = metadata(source)
     assert not result.native_backup_vdoms
     assert set(result.vpn_snapshot_records) == {
         ("root", "ipsec_phase1", "branch"), ("root", "ipsec_phase2", "child"),

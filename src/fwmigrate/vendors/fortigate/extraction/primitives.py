@@ -7,26 +7,27 @@ from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel
 
-from ..nodes import CommandNode, ConfigNode, EditNode
+from ..compact_ast import CompactConfigNode, CompactEditNode
+from ..nodes import CommandNode
 from .common import (
     iter_grouped_section_edits,
     iter_section_configs,
     source_model_kwargs,
 )
-from .evaluation import evaluate_config, evaluate_edit_sequence
+from .evaluation import evaluate_nodes
 from .section_index import SectionIndex
 
 _Model = TypeVar("_Model", bound=BaseModel)
 
 
 def extract_numbered_children(
-    edits: Iterable[EditNode], path: str, model_type: type[_Model],
+    edits: Iterable[CompactEditNode], path: str, model_type: type[_Model],
 ) -> list[_Model]:
     """Extract ordered child edits without grouping or changing parent ownership."""
     result = []
     for edit in edits:
         values = source_model_kwargs(
-            evaluate_edit_sequence(path, (edit,)), model_type=model_type,
+            evaluate_nodes(path, (edit,)), model_type=model_type,
         )
         assign_numeric_id(values, edit.name)
         result.append(model_type(**values))
@@ -64,7 +65,7 @@ def extract_named_or_numbered_edits(
 ) -> None:
     """Construct grouped source objects in first-occurrence order."""
     for source, edits in iter_grouped_section_edits(index, path):
-        evaluation = evaluate_edit_sequence(path, edits)
+        evaluation = evaluate_nodes(path, edits)
         values = source_model_kwargs(
             evaluation,
             model_type=model_type,
@@ -84,7 +85,7 @@ def extract_named_or_numbered_edits(
         getattr(config, destination).append(model_type(**values))
 
 
-def _has_config_evidence(node: ConfigNode) -> bool:
+def _has_config_evidence(node: CompactConfigNode) -> bool:
     """Include explicit commands, edits and nested evidence in empty-section checks."""
     return bool(
         node.commands
@@ -114,7 +115,7 @@ def extract_settings(
     for source in iter_section_configs(index, path):
         if skip_empty and not _has_config_evidence(source.config):
             continue
-        evaluation = evaluate_config(path, source.config)
+        evaluation = evaluate_nodes(path, (source.config,))
         values = source_model_kwargs(
             evaluation,
             model_type=model_type,
@@ -143,6 +144,6 @@ def secret_presence(commands: Iterable[CommandNode], keys: Iterable[str]) -> dic
     return state
 
 
-def secret_present(node: EditNode | ConfigNode, key: str) -> bool:
+def secret_present(node: CompactEditNode | CompactConfigNode, key: str) -> bool:
     """Return whether the last explicit operation configured a secret."""
     return bool(secret_presence(node.commands, (key,))[key])

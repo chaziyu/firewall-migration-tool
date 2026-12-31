@@ -2,17 +2,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from fwmigrate.vendors.fortigate.compact_ast import CompactConfigNode
+
 from fwmigrate.vendors.fortigate.extraction.common import (
-    combine_source_edits,
-    get_child_config,
+    child_config_blocks,
+    group_config_edits,
     iter_grouped_section_edits,
     iter_section_edits,
     source_model_kwargs,
 )
-from fwmigrate.vendors.fortigate.extraction.evaluation import (
-    evaluate_edit,
-    evaluate_edit_sequence,
-)
+from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
     extract_settings,
@@ -29,11 +28,7 @@ from fwmigrate.vendors.fortigate.model.identity.user import (
     FGUserGroupMatch,
     FGUserSettings,
 )
-from fwmigrate.vendors.fortigate.nodes import (
-    CommandNode,
-    ConfigNode,
-    UnknownCommandNode,
-)
+from fwmigrate.vendors.fortigate.nodes import CommandNode, UnknownCommandNode
 
 
 def extract_user_configuration(
@@ -48,7 +43,7 @@ def extract_user_configuration(
 def _extract_fsso_groups(index: SectionIndex, config: FGIdentityConfig) -> None:
     section_path = "user adgrp"
     for source, edits in iter_grouped_section_edits(index, section_path):
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
         attributes = source_model_kwargs(
             evaluation,
             model_type=FGFSSOGroup,
@@ -68,8 +63,7 @@ def _extract_local_users(
         index,
         section_path,
     ):
-        edit = combine_source_edits(edits)
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,
@@ -82,7 +76,7 @@ def _extract_local_users(
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
         secret_state = _secret_presence(
-            edit.commands,
+            (command for edit in edits for command in edit.commands),
             {
                 "passwd",
                 "ppk-secret",
@@ -119,8 +113,7 @@ def _extract_user_groups(
         index,
         section_path,
     ):
-        edit = combine_source_edits(edits)
-        evaluation = evaluate_edit_sequence(section_path, edits)
+        evaluation = evaluate_nodes(section_path, edits)
 
         attributes = source_model_kwargs(
             evaluation,
@@ -132,22 +125,16 @@ def _extract_user_groups(
             },
             source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
 
-        match = get_child_config(
-            edit,
-            "match",
-        )
+        match = child_config_blocks(edits, "match")
 
-        if match is not None:
+        if match:
             attributes["matches"] = (
                 _extract_group_matches(match)
             )
 
-        guest = get_child_config(
-            edit,
-            "guest",
-        )
+        guest = child_config_blocks(edits, "guest")
 
-        if guest is not None:
+        if guest:
             attributes["guests"] = (
                 _extract_group_guests(guest)
             )
@@ -158,16 +145,16 @@ def _extract_user_groups(
 
 
 def _extract_group_matches(
-    section: ConfigNode,
+    sections: Iterable[CompactConfigNode],
 ) -> list[FGUserGroupMatch]:
     result: list[FGUserGroupMatch] = []
 
     section_path = "user group match"
 
-    for edit in section.edits:
-        evaluation = evaluate_edit(
+    for name, edits in group_config_edits(sections).items():
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            edits,
         )
 
         attributes = source_model_kwargs(
@@ -175,7 +162,7 @@ def _extract_group_matches(
             model_type=FGUserGroupMatch,
         )
 
-        assign_numeric_id(attributes, edit.name, set_source_key=False)
+        assign_numeric_id(attributes, name, set_source_key=False)
 
         result.append(
             FGUserGroupMatch(**attributes)
@@ -185,16 +172,16 @@ def _extract_group_matches(
 
 
 def _extract_group_guests(
-    section: ConfigNode,
+    sections: Iterable[CompactConfigNode],
 ) -> list[FGUserGroupGuest]:
     result: list[FGUserGroupGuest] = []
 
     section_path = "user group guest"
 
-    for edit in section.edits:
-        evaluation = evaluate_edit(
+    for name, edits in group_config_edits(sections).items():
+        evaluation = evaluate_nodes(
             section_path,
-            edit,
+            edits,
         )
 
         attributes = source_model_kwargs(
@@ -202,10 +189,10 @@ def _extract_group_guests(
             model_type=FGUserGroupGuest,
         )
 
-        assign_numeric_id(attributes, edit.name, set_source_key=False)
+        assign_numeric_id(attributes, name, set_source_key=False)
 
         secret_state = _secret_presence(
-            edit.commands,
+            (command for edit in edits for command in edit.commands),
             {
                 "password",
             },
@@ -293,7 +280,7 @@ def _remove_secret_values(
 def extract_guest_users(index: SectionIndex, config: FGIdentityConfig) -> None:
     path = "user guest"
     for source in iter_section_edits(index, path):
-        evaluation = evaluate_edit(path, source.edit)
+        evaluation = evaluate_nodes(path, (source.edit,))
         values = source_model_kwargs(evaluation, model_type=FGGuestUser, vdom=source.vdom, source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
         values["id"] = source.edit.name
         values["password_configured"] = secret_present(source.edit, "password")
