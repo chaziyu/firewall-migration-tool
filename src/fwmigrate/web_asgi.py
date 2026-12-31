@@ -131,9 +131,10 @@ def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id:
 
     from fwmigrate.analysis.maintenance import catalog_snapshot
 
+    browser_runtime = bool(resolved.get("BROWSER_RUNTIME", False))
     catalog_snapshot.configure(
-        storage_dir=resolved.get("WORKSPACE_ROOT"),
-        browser=bool(resolved.get("BROWSER_RUNTIME", False)),
+        storage_dir=None if browser_runtime else resolved.get("WORKSPACE_ROOT"),
+        browser=browser_runtime,
         online=bool(resolved.get("LIFECYCLE_CATALOG_ONLINE", not resolved.get("TESTING", False))),
     )
 

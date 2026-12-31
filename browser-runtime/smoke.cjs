@@ -43,6 +43,10 @@ function syntheticFmcArchive() {
   const browser = await chromium.launch({headless: true});
   try {
     const page = await browser.newPage();
+    page.on('pageerror', error => console.error('PAGEERROR:', error.message));
+    page.on('console', message => {
+      if (message.type() === 'error') console.error('CONSOLE ERROR:', message.text());
+    });
     const forbidden = [];
     const cveRoot = 'https://security-cve-api.23120943.workers.dev/';
     const cveManifest = cveRoot + 'manifest.json';
