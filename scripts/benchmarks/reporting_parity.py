@@ -50,6 +50,8 @@ def _value(value: Any) -> Any:
     if (
         type(value).__name__ == "ReferenceIndex"
         and type(value).__module__.endswith(".relationships.references.index")
+        and hasattr(value, "iter_visible_candidates")
+        and hasattr(value, "iter_duplicates")
     ):
         objects = {}
         scoped_objects = {}

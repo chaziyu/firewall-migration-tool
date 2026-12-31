@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import defaultdict
 from functools import lru_cache
 from fwmigrate.vendors.fortigate.model.address_families import ipv4_dhcp_servers
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
@@ -30,7 +29,6 @@ from fwmigrate.source_reporting.collection_excel import collection_summary, writ
 from ..derived import DerivedViews
 from ..extraction.coverage import supports_path
 from ..extraction.result import ExtractionResult
-from ..extraction.source_inventory import SourceObjectRecord
 from ..reporting.context import ReportContext
 from ..reporting.evidence import diagnostic_inventory_rows, source_evidence
 from ..extraction.registry import registered_sections
@@ -219,20 +217,16 @@ class _ExcelContext:
         self.profile = profile
         self.source_name = source_name or ""
         self.collection_status = collection_status
-        self.source_by_path: dict[str, list[SourceObjectRecord]] = defaultdict(list)
-        self.source_by_identity: dict[tuple[str, str, str | None], list[SourceObjectRecord]] = defaultdict(list)
-        self.nested_source_by_parent: dict[tuple[str, str, str | None], list[SourceObjectRecord]] = defaultdict(list)
+        source_indexes = self.report_context.source_record_indexes
+        self.source_by_path = source_indexes.by_path
+        self.source_by_identity = source_indexes.by_identity
+        self.nested_source_by_parent = source_indexes.nested_by_parent
         vdoms: set[str] = set()
         ipv6_explicit = False
 
         for record in extracted.source_objects:
-            self.source_by_path[record.source_path].append(record)
             if record.vdom is not None:
                 vdoms.add(record.vdom)
-            self.source_by_identity[(record.vdom, record.source_path, record.object_name)].append(record)
-            if record.source_path.startswith("system interface "):
-                parent = record.parent_objects[0] if record.parent_objects else None
-                self.nested_source_by_parent[(record.vdom, "system interface", parent)].append(record)
             if not ipv6_explicit:
                 ipv6_explicit = record.source_path.startswith((
                     "firewall address6", "firewall addrgrp6", "firewall ippool6",

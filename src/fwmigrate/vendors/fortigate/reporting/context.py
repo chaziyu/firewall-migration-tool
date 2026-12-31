@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
 from ..derived import DerivedViews
 from ..extraction.result import ExtractionResult
+from ..extraction.source_inventory import SourceObjectRecord
 from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
@@ -15,6 +16,28 @@ from .nat import policy_nat_entries
 from .system import fctems_inventory_counts
 from .summary import object_counts
 from .service_projection import project_service_rows
+
+
+@dataclass(frozen=True, slots=True)
+class SourceRecordIndexes:
+    """Shared indexes over the extracted CLI evidence records."""
+
+    by_path: dict[str, list[SourceObjectRecord]]
+    by_identity: dict[tuple[str, str, str | None], list[SourceObjectRecord]]
+    nested_by_parent: dict[tuple[str, str, str | None], list[SourceObjectRecord]]
+
+    @classmethod
+    def build(cls, extracted: ExtractionResult) -> SourceRecordIndexes:
+        by_path: dict[str, list[SourceObjectRecord]] = defaultdict(list)
+        by_identity: dict[tuple[str, str, str | None], list[SourceObjectRecord]] = defaultdict(list)
+        nested_by_parent: dict[tuple[str, str, str | None], list[SourceObjectRecord]] = defaultdict(list)
+        for record in extracted.source_objects:
+            by_path[record.source_path].append(record)
+            by_identity[(record.vdom, record.source_path, record.object_name)].append(record)
+            if record.source_path.startswith("system interface "):
+                parent = record.parent_objects[0] if record.parent_objects else None
+                nested_by_parent[(record.vdom, "system interface", parent)].append(record)
+        return cls(dict(by_path), dict(by_identity), dict(nested_by_parent))
 
 
 @dataclass
@@ -39,6 +62,7 @@ class ReportContext:
     _engineer_audit: Any | None = field(default=None, init=False, repr=False)
     _object_counts: dict[str, int] | None = field(default=None, init=False, repr=False)
     _service_rows: tuple | None = field(default=None, init=False, repr=False)
+    _source_record_indexes: SourceRecordIndexes | None = field(default=None, init=False, repr=False)
 
     @property
     def service_rows(self):
@@ -79,6 +103,14 @@ class ReportContext:
         if index is None:
             raise ValueError("Reporting requires the analyzed FortiGate source identity index")
         return index
+
+    @property
+    def source_record_indexes(self) -> SourceRecordIndexes:
+        if self.extracted is None:
+            raise ValueError("Source record indexes require the extraction result")
+        if self._source_record_indexes is None:
+            self._source_record_indexes = SourceRecordIndexes.build(self.extracted)
+        return self._source_record_indexes
 
     @property
     def source_coverage(self) -> tuple[tuple[str, ...], dict[str, int]]:
