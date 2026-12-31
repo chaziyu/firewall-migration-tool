@@ -225,7 +225,7 @@ def register_tsf_routes(app) -> None:
                                                           "skipped_count": prog.get("skipped_count", 0)})
                     if owner and tsf_sid in sessions.active_sessions:
                         session_owners.setdefault(tsf_sid, owner)
-                        sessions.set_owner(tsf_sid, owner)
+                sessions.set_owner(tsf_sid, owner)
             return jsonify(prog)
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
