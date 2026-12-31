@@ -44,29 +44,36 @@ def _source_session_id() -> str | None:
     return session_id
 
 
-def _max_source_bytes() -> int:
+def _max_source_bytes(app: Any = None) -> int:
     if MAX_BYTES != _DEFAULT_MAX_BYTES:
         return MAX_BYTES
+    if app is not None:
+        return int(app.config.get("MAX_SOURCE_BYTES", MAX_BYTES))
     if has_app_context():
         return int(current_app.config.get("MAX_SOURCE_BYTES", MAX_BYTES))
     return MAX_BYTES
 
 
-def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = True) -> ApplicationDependencies:
-    """Reuse composition-root ApplicationDependencies with explicit request/app overrides."""
-    in_app = has_app_context()
-    base = current_app.extensions.get("application_dependencies") if in_app else None
+def build_app_dependencies_from_app(
+    app: Any | None,
+    *,
+    collector_registry: Any = None,
+    use_cache: bool = True,
+) -> ApplicationDependencies:
+    """Build ApplicationDependencies from an explicit app object without Flask globals."""
+    in_app = app is not None
+    base = app.extensions.get("application_dependencies") if in_app else None
     active_collectors = collector_registry
     if active_collectors is None and in_app:
-        active_collectors = current_app.config.get("SOURCE_COLLECTOR_REGISTRY")
+        active_collectors = app.config.get("SOURCE_COLLECTOR_REGISTRY")
     if active_collectors is None:
         active_collectors = base.source_collectors if base is not None else source_collectors
 
     if use_cache and in_app:
-        analysis_cache = current_app.extensions.get("analysis_cache")
-        sealed_source_store = current_app.extensions.get("sealed_source_store")
-        source_session_store = current_app.extensions.get("source_session_store")
-        coordinator = current_app.extensions.get("source_session_coordinator")
+        analysis_cache = app.extensions.get("analysis_cache")
+        sealed_source_store = app.extensions.get("sealed_source_store")
+        source_session_store = app.extensions.get("source_session_store")
+        coordinator = app.extensions.get("source_session_coordinator")
         if coordinator is not None and (
             coordinator.analysis_cache is not analysis_cache
             or coordinator.sealed_source_store is not sealed_source_store
@@ -79,6 +86,7 @@ def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = 
         source_session_store = None
         coordinator = None
 
+    max_bytes = _max_source_bytes(app)
     if base is not None and use_cache and coordinator is base.session_coordinator:
         return build_application_dependencies(
             base=base,
@@ -87,7 +95,7 @@ def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = 
             sealed_source_store=sealed_source_store,
             source_session_store=source_session_store,
             session_coordinator=coordinator,
-            max_source_bytes=_max_source_bytes(),
+            max_source_bytes=max_bytes,
             use_cache=True,
         )
 
@@ -100,9 +108,15 @@ def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = 
         sealed_source_store=sealed_source_store,
         source_session_store=source_session_store,
         session_coordinator=coordinator,
-        max_source_bytes=_max_source_bytes(),
+        max_source_bytes=max_bytes,
         use_cache=use_cache,
     )
+
+
+def build_app_dependencies(*, collector_registry: Any = None, use_cache: bool = True) -> ApplicationDependencies:
+    """Reuse composition-root ApplicationDependencies with explicit request/app overrides."""
+    app = current_app._get_current_object() if has_app_context() else None
+    return build_app_dependencies_from_app(app, collector_registry=collector_registry, use_cache=use_cache)
 
 
 def _ensure_source_size(text: str) -> str:

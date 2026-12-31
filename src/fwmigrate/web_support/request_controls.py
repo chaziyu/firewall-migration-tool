@@ -134,6 +134,105 @@ class ApiShutdownGate:
             self._condition.notify_all()
 
 
+def check_request_security(
+    *,
+    remote_addr: str | None,
+    hostname: str | None,
+    path: str,
+    method: str,
+    host_url: str,
+    origin: str | None,
+    sec_fetch_site: str | None,
+    browser_runtime: bool,
+    web_mode: str,
+    allowed_hosts: list[str] | tuple[str, ...] | set[str],
+    allow_dev_origins: bool,
+) -> tuple[int, dict[str, object]] | None:
+    """Transport-neutral host/origin/loopback check shared by Flask and ASGI routes."""
+    if not browser_runtime and remote_addr not in {'127.0.0.1', '::1'}:
+        return 403, {'success': False, 'error': 'Only loopback HTTP requests are supported'}
+    if hostname not in allowed_hosts:
+        return 400, {'success': False, 'error': 'Host is not allowed'}
+    if not path.startswith('/api/') or method == 'OPTIONS':
+        return None
+    origins = {host_url.rstrip('/')}
+    if web_mode == 'local' and allow_dev_origins:
+        origins.update({'http://127.0.0.1:5173', 'http://localhost:5173'})
+    if (origin is not None and origin not in origins) or (
+        origin is None and sec_fetch_site == 'cross-site'
+    ):
+        return 403, {'success': False, 'error': 'Cross-origin API requests are not allowed'}
+    return None
+
+
+def try_admit_request(
+    controls: dict[str, object],
+    *,
+    remote_addr: str | None,
+    method: str,
+    path: str,
+) -> tuple[bool, bool, tuple[int, dict[str, object], dict[str, str]] | None]:
+    """Acquire shared shutdown and processing permits; return rejection tuple if denied."""
+    if not path.startswith('/api/') or method == 'OPTIONS':
+        return False, False, None
+    shutdown_acquired = False
+    processing_acquired = False
+    if path not in {'/api/update/prepare-shutdown', '/api/update/cancel-shutdown'}:
+        shutdown_gate = controls['shutdown_gate']
+        if not shutdown_gate.enter():
+            return False, False, (
+                503,
+                {
+                    'success': False,
+                    'error': 'The application is preparing to update; retry after it restarts.',
+                    'error_code': 'server_shutting_down',
+                },
+                {'Retry-After': '30'},
+            )
+        shutdown_acquired = True
+    if method == 'POST':
+        retry_after = controls['rate_limiter'].retry_after(remote_addr or '')
+        if retry_after:
+            if shutdown_acquired:
+                controls['shutdown_gate'].leave()
+            return False, False, (
+                429,
+                {
+                    'success': False,
+                    'error': 'API request rate limit exceeded',
+                    'error_code': 'rate_limit_exceeded',
+                },
+                {'Retry-After': str(retry_after)},
+            )
+        semaphore = controls['semaphore']
+        if not semaphore.acquire(blocking=False):
+            if shutdown_acquired:
+                controls['shutdown_gate'].leave()
+            return False, False, (
+                429,
+                {
+                    'success': False,
+                    'error': 'Server is busy; retry later',
+                    'error_code': 'server_busy',
+                },
+                {'Retry-After': '1'},
+            )
+        processing_acquired = True
+    return shutdown_acquired, processing_acquired, None
+
+
+def release_request_permits(
+    controls: dict[str, object],
+    shutdown_acquired: bool,
+    processing_acquired: bool,
+) -> None:
+    """Release permits previously acquired via try_admit_request."""
+    if processing_acquired:
+        controls['semaphore'].release()
+    if shutdown_acquired:
+        controls['shutdown_gate'].leave()
+
+
 def register_request_controls(app):
     limiter = IPRateLimiter(limit=app.config['API_RATE_LIMIT_PER_MINUTE'])
     maximum = app.config['MAX_CONCURRENT_REQUESTS']
@@ -163,22 +262,22 @@ def register_request_controls(app):
 
     @app.before_request
     def protect_browser_requests():
-        if not app.config.get('BROWSER_RUNTIME', False) and request.remote_addr not in {'127.0.0.1', '::1'}:
-            return jsonify({'success': False, 'error': 'Only loopback HTTP requests are supported'}), 403
-        # Exact hostname checks also cover Flask 3.0 and IPv6 loopback.
-        hostname = urlsplit('//' + get_host(request.environ)).hostname
-        if hostname not in app.config['ALLOWED_HOSTS']:
-            return jsonify({'success': False, 'error': 'Host is not allowed'}), 400
-        if not request.path.startswith('/api/') or request.method == 'OPTIONS':
-            return None
-        origins = {request.host_url.rstrip('/')}
-        if app.config['WEB_MODE'] == 'local' and app.config.get('ALLOW_DEV_ORIGINS'):
-            origins.update({'http://127.0.0.1:5173', 'http://localhost:5173'})
-        origin = request.headers.get('Origin')
-        if (origin is not None and origin not in origins) or (
-            origin is None and request.headers.get('Sec-Fetch-Site') == 'cross-site'
-        ):
-            return jsonify({'success': False, 'error': 'Cross-origin API requests are not allowed'}), 403
+        denied = check_request_security(
+            remote_addr=request.remote_addr,
+            hostname=urlsplit('//' + get_host(request.environ)).hostname,
+            path=request.path,
+            method=request.method,
+            host_url=request.host_url,
+            origin=request.headers.get('Origin'),
+            sec_fetch_site=request.headers.get('Sec-Fetch-Site'),
+            browser_runtime=bool(app.config.get('BROWSER_RUNTIME', False)),
+            web_mode=app.config['WEB_MODE'],
+            allowed_hosts=app.config['ALLOWED_HOSTS'],
+            allow_dev_origins=bool(app.config.get('ALLOW_DEV_ORIGINS')),
+        )
+        if denied is not None:
+            status, body = denied
+            return jsonify(body), status
         return None
 
     def rejected(code, message, retry_after):

@@ -13,6 +13,7 @@ from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSize
 from fwmigrate.web_support.request_source import (
     SourceCacheExpiredError,
     _read_uploaded_bytes,
+    _source_session_id,
     build_app_dependencies,
 )
 
@@ -58,6 +59,7 @@ def register_sanitizer_routes(app) -> None:
                     source=payload.get("source"),
                     source_digest=payload.get("source_digest"),
                     source_name=payload.get("source_name"),
+                    session_id=_source_session_id(),
                     mode=str(payload.get("mode") or "secrets_only").strip(),
                     shift_private_ips=bool(payload.get("shift_private_ips", False)),
                     mask_comments=bool(payload.get("mask_comments", True)),

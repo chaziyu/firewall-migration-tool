@@ -29,6 +29,10 @@ CDN = f"https://cdn.jsdelivr.net/pyodide/v{VERSION}/full/"
 # - pyyaml: CLI-only (src/fwmigrate/main.py); 0 imports in web/browser runtime
 BUILT = [
     "pydantic",
+    "starlette",
+    "anyio",
+    "annotated-doc",
+    "idna",
     "click",
     "orjson",
     "cryptography",
@@ -41,6 +45,8 @@ BUILT = [
 # Optional document exporters are packaged separately and loaded on first use.
 PURE_CORE = [
     "flask",
+    "fastapi==0.136.1",
+    "python-multipart==0.0.37",
     "tzdata",
     "werkzeug>=3.1",
     "blinker>=1.9",
@@ -64,6 +70,7 @@ ENGINE_SCRIPTS = [
     "bootstrap.js",
     "python-worker.mjs",
     "wsgi_adapter.py",
+    "asgi_adapter.py",
 ]
 
 

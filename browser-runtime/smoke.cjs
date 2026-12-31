@@ -142,6 +142,45 @@ function syntheticFmcArchive() {
           evidence_id: data.evidence_id, section: 'addresses', page: {offset: 0, limit: 1, search: 'wasm-test'},
         })});
       if (!previewPage.ok || (await previewPage.json()).rows.length !== 1) throw new Error('Report page contract failed');
+      // FastAPI ASGI PoC: multipart upload, >1 MiB rollover, loaded digest, and safe failure checks.
+      const sanitizeForm = new FormData();
+      sanitizeForm.append('file', new File([source], 'synthetic.conf'));
+      sanitizeForm.append('source_vendor', 'fortigate');
+      sanitizeForm.append('mode', 'secrets_only');
+      const sanUpload = await fetch('/api/source/sanitize', {method: 'POST', body: sanitizeForm});
+      if (!sanUpload.ok) throw new Error('Sanitize upload: ' + sanUpload.status + ' ' + (await sanUpload.text()).slice(0, 500));
+      if (sanUpload.headers.get('x-fmt-dispatch') !== 'asgi') throw new Error('Sanitize upload did not run via ASGI');
+      const sanUploadData = await sanUpload.json();
+      if (!sanUploadData.success || sanUploadData.vendor !== 'fortigate') throw new Error('Sanitize upload contract failed');
+      // >1 MiB multipart upload verifies threadless handling (above Starlette's default spool threshold).
+      const bigPadding = '# ' + 'A'.repeat(1200000) + '\n';
+      const bigForm = new FormData();
+      bigForm.append('file', new File([source + bigPadding], 'large-synthetic.conf'));
+      bigForm.append('source_vendor', 'fortigate');
+      bigForm.append('mode', 'secrets_only');
+      const sanBig = await fetch('/api/source/sanitize', {method: 'POST', body: bigForm});
+      if (!sanBig.ok || sanBig.headers.get('x-fmt-dispatch') !== 'asgi') {
+        throw new Error('Sanitize >1 MiB rollover failed: ' + sanBig.status);
+      }
+      const sanLoaded = await fetch('/api/source/sanitize', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+          source_vendor: 'fortigate', source_digest: data.source_digest,
+          source_name: 'synthetic.conf', mode: 'secrets_only',
+        })});
+      if (!sanLoaded.ok || sanLoaded.headers.get('x-fmt-dispatch') !== 'asgi') {
+        throw new Error('Sanitize loaded digest failed: ' + sanLoaded.status + ' ' + (await sanLoaded.text()).slice(0, 300));
+      }
+      const sanLoadedData = await sanLoaded.json();
+      if (!sanLoadedData.success || !sanLoadedData.pre_redacted) throw new Error('Sanitize loaded contract failed');
+      const sanBad = await fetch('/api/source/sanitize', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({secret_probe: 'do-not-echo-xyz'})});
+      const sanBadText = await sanBad.text();
+      if (sanBad.status !== 400 || sanBadText.includes('do-not-echo-xyz')) throw new Error('Sanitize bad input leak or status');
+      const sanExpired = await fetch('/api/source/sanitize', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+          source_vendor: 'fortigate', source_digest: '0'.repeat(64), mode: 'secrets_only',
+        })});
+      if (sanExpired.status !== 410) throw new Error('Sanitize unknown digest status: ' + sanExpired.status);
       if (globalThis.fwmigrateBrowserDiagnostics().some(row => row.excelPackageLoaded)) {
         throw new Error('Excel package was loaded before export');
       }

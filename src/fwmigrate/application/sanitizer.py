@@ -47,6 +47,7 @@ class SanitizerService:
         source: dict[str, Any] | None = None,
         source_digest: str | None = None,
         source_name: str | None = None,
+        session_id: str | None = None,
     ) -> tuple[str, str, str]:
         vendor = normalize_sanitizer_vendor(str(source_vendor or ""))
         if vendor is None:
@@ -61,8 +62,12 @@ class SanitizerService:
             raise ValidationError("Upload a configuration file or select a loaded configuration.")
         digest = source_digest.strip()
         name = str(source_name or "")[:255]
-        sealed_store = self.deps.sealed_source_store
-        sealed_text = sealed_store.get_text(vendor, digest) if sealed_store is not None else None
+        coordinator = self.deps.session_coordinator
+        if coordinator is not None:
+            sealed_text = coordinator.get_source_text(session_id, vendor, digest)
+        else:
+            sealed_store = self.deps.sealed_source_store
+            sealed_text = sealed_store.get_text(vendor, digest) if sealed_store is not None else None
         if sealed_text is None:
             raise SourceCacheExpired("Cached source expired; please re-send configuration.")
         return sealed_text, name, vendor
@@ -76,6 +81,7 @@ class SanitizerService:
         source: dict[str, Any] | None = None,
         source_digest: str | None = None,
         source_name: str | None = None,
+        session_id: str | None = None,
         mode: str = "secrets_only",
         shift_private_ips: bool = False,
         mask_comments: bool = True,
@@ -95,6 +101,7 @@ class SanitizerService:
                 source=source,
                 source_digest=source_digest,
                 source_name=source_name,
+                session_id=session_id,
             )
             pre_redacted = True
 

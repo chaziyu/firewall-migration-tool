@@ -89,6 +89,36 @@ def _reset_workspace_caches():
     gc.collect()
 
 
+def shared_context():
+    """Expose trusted shared Flask app state to the PoC ASGI adapter."""
+    if _client is None or _origin is None:
+        raise RuntimeError("WSGI adapter is not initialized.")
+    return _client.application, _origin, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES
+
+
+def get_session_id():
+    """Read the private worker-local source session ID without exposing cookies."""
+    if _client is None:
+        return None
+    from fwmigrate.web_support.request_source import _SOURCE_SESSION_KEY
+
+    app = _client.application
+    cookie_name = app.config.get("SESSION_COOKIE_NAME", "session")
+    domain = urlsplit(_origin or "http://localhost").hostname or "localhost"
+    cookie = _client.get_cookie(cookie_name, domain=domain)
+    if cookie is None or not cookie.value:
+        return None
+    serializer = app.session_interface.get_signing_serializer(app)
+    if serializer is None:
+        return None
+    try:
+        data = serializer.loads(cookie.value)
+    except Exception:
+        return None
+    value = data.get(_SOURCE_SESSION_KEY) if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
 def active_archive_path():
     workspace = _client.application.extensions.get('fmc_backup_workspace')
     return workspace.active_path() if workspace else None
