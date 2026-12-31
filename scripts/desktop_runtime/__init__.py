@@ -27,7 +27,7 @@ from .preferences import (
     _save_last_upload_dir,
     _save_pref_dir,
 )
-from .startup import _wait_for_frontend_index, start_app_boot_thread, start_flask_boot_thread
+from .startup import _wait_for_frontend_index, start_app_boot_thread
 
 __all__ = [
     "MAX_DESKTOP_INLINE_OPEN_BYTES",
@@ -53,5 +53,4 @@ __all__ = [
     "_save_pref_dir",
     "_wait_for_frontend_index",
     "start_app_boot_thread",
-    "start_flask_boot_thread",
 ]

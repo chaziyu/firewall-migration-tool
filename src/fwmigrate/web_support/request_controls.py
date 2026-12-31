@@ -6,22 +6,7 @@ import math
 import threading
 import time
 from collections import OrderedDict
-from functools import wraps
 from urllib.parse import urlsplit
-
-try:
-    from flask import current_app, g, jsonify, make_response, request
-    from werkzeug.wsgi import ClosingIterator, get_host
-except ImportError:  # pragma: no cover - Static Web runs FastAPI without Flask/Werkzeug
-    current_app = g = jsonify = make_response = request = None  # type: ignore[assignment]
-    ClosingIterator = get_host = None  # type: ignore[assignment]
-
-from fwmigrate.infrastructure.artifact_storage import (
-    ArtifactStorageBudget,
-    DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES,
-    DEFAULT_MAX_EXPORT_ARTIFACT_BYTES,
-    DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES,
-)
 
 
 def is_trusted_local_peer(remote_addr: str | None, host_url: str) -> bool:
@@ -46,29 +31,6 @@ def is_offline_backup_allowed(config, *, remote_addr: str | None, host_url: str)
     return bool(config.get('BROWSER_RUNTIME')) or is_live_access_allowed(
         config, remote_addr=remote_addr, host_url=host_url
     )
-
-
-def trusted_local_request() -> bool:
-    """Return True only for exact loopback peer and loopback Host requests."""
-    return is_trusted_local_peer(request.remote_addr, request.host_url)
-
-
-def live_device_access_allowed(app):
-    return is_live_access_allowed(app.config, remote_addr=request.remote_addr, host_url=request.host_url)
-
-
-def exposure_probe_access_allowed(app):
-    """Require both the exposure-probe capability and a trusted local request."""
-    return (
-        bool(app.config.get('EXPOSURE_PROBE_ENABLED', app.config['WEB_MODE'] == 'local'))
-        and not app.config.get('BROWSER_RUNTIME', False)
-        and trusted_local_request()
-    )
-
-
-def offline_backup_access_allowed(app):
-    """Offline archive parsing is independent of device/network access."""
-    return is_offline_backup_allowed(app.config, remote_addr=request.remote_addr, host_url=request.host_url)
 
 
 class IPRateLimiter:
@@ -129,7 +91,7 @@ class ApiShutdownGate:
             self._condition.notify_all()
 
     def retain_active_request(self) -> None:
-        """Keep a streaming response in the drain count after Flask teardown."""
+        """Keep a streaming response in the drain count."""
         with self._condition:
             self._active += 1
 
@@ -168,7 +130,7 @@ def check_request_security(
     allowed_hosts: list[str] | tuple[str, ...] | set[str],
     allow_dev_origins: bool,
 ) -> tuple[int, dict[str, object]] | None:
-    """Transport-neutral host/origin/loopback check shared by Flask and ASGI routes."""
+    """Transport-neutral host/origin/loopback check for ASGI routes."""
     if not browser_runtime and remote_addr not in {'127.0.0.1', '::1'}:
         return 403, {'success': False, 'error': 'Only loopback HTTP requests are supported'}
     if hostname not in allowed_hosts:
@@ -251,156 +213,3 @@ def release_request_permits(
         controls['semaphore'].release()
     if shutdown_acquired:
         controls['shutdown_gate'].leave()
-
-
-def register_request_controls(app):
-    limiter = IPRateLimiter(limit=app.config['API_RATE_LIMIT_PER_MINUTE'])
-    maximum = app.config['MAX_CONCURRENT_REQUESTS']
-    if maximum < 1:
-        raise ValueError('Request control limits must be positive')
-    semaphore = threading.BoundedSemaphore(maximum)
-    shutdown_gate = ApiShutdownGate()
-    app.extensions['request_controls'] = {
-        'rate_limiter': limiter,
-        'semaphore': semaphore,
-        'shutdown_gate': shutdown_gate,
-    }
-    app.config.setdefault('MAX_EXPORT_ARTIFACT_BYTES', DEFAULT_MAX_EXPORT_ARTIFACT_BYTES)
-    app.config.setdefault('MAX_EXPORT_ARTIFACT_STORAGE_BYTES', DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES)
-    app.config.setdefault('EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES', DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES)
-    app.extensions['artifact_storage_budget'] = ArtifactStorageBudget(
-        max_artifact_bytes=int(app.config['MAX_EXPORT_ARTIFACT_BYTES']),
-        max_total_bytes=int(app.config['MAX_EXPORT_ARTIFACT_STORAGE_BYTES']),
-    )
-    spool_threshold = int(app.config['EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES'])
-    if not 1 <= spool_threshold <= int(app.config['MAX_EXPORT_ARTIFACT_BYTES']):
-        raise ValueError('EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES must fit the configured artifact size limit')
-    export_maximum = app.config['MAX_CONCURRENT_EXPORTS']
-    if export_maximum < 1:
-        raise ValueError('Export concurrency must be positive')
-    app.extensions['request_controls']['exports'] = threading.BoundedSemaphore(export_maximum)
-
-    @app.before_request
-    def protect_browser_requests():
-        denied = check_request_security(
-            remote_addr=request.remote_addr,
-            hostname=urlsplit('//' + get_host(request.environ)).hostname,
-            path=request.path,
-            method=request.method,
-            host_url=request.host_url,
-            origin=request.headers.get('Origin'),
-            sec_fetch_site=request.headers.get('Sec-Fetch-Site'),
-            browser_runtime=bool(app.config.get('BROWSER_RUNTIME', False)),
-            web_mode=app.config['WEB_MODE'],
-            allowed_hosts=app.config['ALLOWED_HOSTS'],
-            allow_dev_origins=bool(app.config.get('ALLOW_DEV_ORIGINS')),
-        )
-        if denied is not None:
-            status, body = denied
-            return jsonify(body), status
-        return None
-
-    def rejected(code, message, retry_after):
-        response = jsonify({'success': False, 'error': message, 'error_code': code})
-        response.status_code = 429
-        response.headers['Retry-After'] = str(retry_after)
-        return response
-
-    @app.before_request
-    def admit_api_request():
-        if not request.path.startswith('/api/') or request.method == 'OPTIONS':
-            return None
-        if request.path in {'/api/update/prepare-shutdown', '/api/update/cancel-shutdown'}:
-            return None
-        if not shutdown_gate.enter():
-            response = jsonify({
-                'success': False,
-                'error': 'The application is preparing to update; retry after it restarts.',
-                'error_code': 'server_shutting_down',
-            })
-            response.status_code = 503
-            response.headers['Retry-After'] = '30'
-            return response
-        g.api_shutdown_permit = True
-        return None
-
-    @app.teardown_request
-    def release_api_shutdown_permit(_error):
-        if g.pop('api_shutdown_permit', False):
-            shutdown_gate.leave()
-
-    @app.before_request
-    def control_api_processing():
-        if request.method != 'POST' or not request.path.startswith('/api/'):
-            return None
-        retry_after = limiter.retry_after(request.remote_addr or '')
-        if retry_after:
-            return rejected('rate_limit_exceeded', 'API request rate limit exceeded', retry_after)
-        if not semaphore.acquire(blocking=False):
-            return rejected('server_busy', 'Server is busy; retry later', 1)
-        g.api_processing_permit = semaphore
-        return None
-
-    @app.teardown_request
-    def release_api_processing(_error):
-        permit = g.pop('api_processing_permit', None)
-        if permit is not None:
-            permit.release()
-
-
-def limit_export_response(view):
-    """Bound workbook generation AND retained response buffers until WSGI close."""
-    @wraps(view)
-    def limited(*args, **kwargs):
-        semaphore = current_app.extensions['request_controls']['exports']
-        if not semaphore.acquire(blocking=False):
-            response = jsonify({'success': False, 'error': 'Workbook export is busy; retry later',
-                                'error_code': 'export_busy'})
-            response.status_code = 429
-            response.headers['Retry-After'] = '1'
-            return response
-        released = False
-        gate_retained = False
-        shutdown_gate = current_app.extensions['request_controls']['shutdown_gate']
-        lock = threading.Lock()
-
-        def release():
-            nonlocal released
-            with lock:
-                if not released:
-                    released = True
-                    semaphore.release()
-                    if gate_retained:
-                        shutdown_gate.leave()
-
-        try:
-            response = make_response(view(*args, **kwargs))
-            if response.status_code >= 400:
-                release()
-            else:
-                shutdown_gate.retain_active_request()
-                gate_retained = True
-                # send_file uses direct_passthrough, bypassing Response.call_on_close.
-                original = response.response
-
-                def finish():
-                    try:
-                        close = getattr(original, 'close', None)
-                        if close is not None:
-                            close()
-                    finally:
-                        release()
-
-                def stream():
-                    try:
-                        yield from original
-                    finally:
-                        finish()
-
-                # Also handle close before the generator is first advanced.
-                response.response = ClosingIterator(stream(), finish)
-            return response
-        except BaseException:
-            release()
-            raise
-    return limited

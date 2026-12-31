@@ -172,7 +172,6 @@ jobs:
       - name: Test unified conversion runtime and safety
         run: >-
           python -m pytest -q
-          tests/web/test_security.py::test_migration_review_cache_is_session_and_evidence_bound
           tests/web/test_workflows.py::test_unified_conversion_lifecycle_across_all_six_pairs
           tests/conversion/test_runtime.py
           tests/conversion/test_safety.py

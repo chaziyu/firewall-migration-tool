@@ -60,7 +60,3 @@ def start_app_boot_thread(
     thread = threading.Thread(target=_boot_app, name="fwmigrate-app-boot", daemon=True)
     thread.start()
     return thread
-
-
-# Keep alias for existing callers/tests during transition.
-start_flask_boot_thread = start_app_boot_thread

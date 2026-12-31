@@ -428,15 +428,6 @@ def touch_temporary_state(host: Any, owner_id: str | None) -> bool:
     return touched
 
 
-def _bind_shared_state(app: FastAPI, host_app: Any, get_session_id: Any) -> None:
-    """Bind shared host runtime objects onto ``app.state`` without duplicating stores."""
-    app.state.host_app = host_app
-    app.state.config = host_app.config
-    app.state.controls = host_app.extensions.get("request_controls")
-    app.state.tsf_bridge = host_app.extensions.get("tsf_asgi_bridge")
-    app.state.get_session_id = get_session_id
-
-
 class _SecurityAndAdmissionMiddleware:
     """Thin raw ASGI middleware enforcing shared host/origin, admission, and security headers."""
 
@@ -550,19 +541,15 @@ def _register_exception_handlers(app: FastAPI) -> None:
 
 
 def create_asgi_app(
-    host_app: Any = None,
     *,
     config: dict[str, Any] | None = None,
     get_session_id: Any = None,
     routers: tuple[APIRouter, ...] | None = None,
 ) -> FastAPI:
-    """Create the shared FastAPI application backed by ``host_app`` or standalone ``config``."""
+    """Create the shared FastAPI application backed by standalone ``config``."""
 
     def _bind(fastapi_app: FastAPI) -> None:
-        if host_app is not None:
-            _bind_shared_state(fastapi_app, host_app, get_session_id)
-        else:
-            _init_standalone_state(fastapi_app, config or {}, get_session_id)
+        _init_standalone_state(fastapi_app, config or {}, get_session_id)
 
     @asynccontextmanager
     async def _lifespan(fastapi_app: FastAPI):
@@ -571,7 +558,13 @@ def create_asgi_app(
             _bind(fastapi_app)
         yield
 
-    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=_lifespan)
+    app = FastAPI(
+        title="Firewall Migration Tool API",
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+        lifespan=_lifespan,
+    )
     # Direct in-worker ASGI calls do not automatically invoke lifespan events.
     _bind(app)
     app.add_middleware(_SecurityAndAdmissionMiddleware, fastapi_app=app)

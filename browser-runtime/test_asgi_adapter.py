@@ -1,4 +1,4 @@
-"""Focused Phase 1+2 PoC coverage for the direct ASGI transport."""
+"""Focused coverage for the direct ASGI transport used by Static Web."""
 import asyncio
 import io
 import json
@@ -24,7 +24,7 @@ def _synthetic_tsf_zip() -> bytes:
     return buf.getvalue()
 
 
-class AsgiPocAdapterTests(unittest.TestCase):
+class AsgiAdapterTests(unittest.TestCase):
     def setUp(self):
         asgi_adapter._app = None
         asgi_adapter.initialize("http://localhost", wasm_enabled=True, wasm_modules="[]")

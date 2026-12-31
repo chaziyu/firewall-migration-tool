@@ -7,6 +7,7 @@ concurrency permits so route handlers only call application services.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 from pathlib import Path
@@ -30,6 +31,13 @@ def _content_disposition_attachment(filename: str | None) -> str:
     if base == ascii_name:
         return f'attachment; filename="{ascii_name}"'
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(base, safe='')}"
+
+
+async def run_blocking(request: Request, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Run blocking CPU/IO work on a worker thread for native runtimes, inline in Static Web."""
+    if request.app.state.config.get("EXECUTION_MODE") == "threaded":
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    return fn(*args, **kwargs)
 
 
 def error_json(

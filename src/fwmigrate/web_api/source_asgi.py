@@ -21,6 +21,7 @@ from fwmigrate.web_support.asgi_transport import (
     mounted_file_from,
     read_mounted_file,
     read_source_upload_or_mount,
+    run_blocking,
 )
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _parse_bool
 
@@ -79,10 +80,13 @@ async def preview_source(request: Request):
             sample = raw_bytes[:16384].decode("utf-8", errors="replace")
             source_vendor = detect_source_vendor(sample, filename)
         vendor_id = deps.source_reporters.get(source_vendor).vendor_id
-        entry, deps = _analyze(request, {}, vendor_id, raw_bytes=raw_bytes, filename=filename, use_cache=True)
-        from fwmigrate.application.source.preview import SourcePreviewService
+        def _exec():
+            entry, deps_local = _analyze(request, {}, vendor_id, raw_bytes=raw_bytes, filename=filename, use_cache=True)
+            from fwmigrate.application.source.preview import SourcePreviewService
 
-        return SourcePreviewService(deps).build_preview(entry, defer_details=_parse_bool(form.get("defer_details")))
+            return SourcePreviewService(deps_local).build_preview(entry, defer_details=_parse_bool(form.get("defer_details")))
+
+        return await run_blocking(request, _exec)
     except VendorAutoDetectError as exc:
         return error_json(400, str(exc))
     except KeyError:
@@ -149,10 +153,13 @@ async def analyze_source_objects(request: Request, data: SourcePayload):
     try:
         from fwmigrate.application.source.analysis import SourceAnalysisService
 
-        entry, deps = _analyze(request, payload, vendor, use_cache=True)
-        result = SourceAnalysisService(deps).analyze_objects(
-            entry, analysis_type, offset=payload.get("offset", 0), limit=payload.get("limit", 50), options=payload,
-        )
+        def _exec():
+            entry, deps_local = _analyze(request, payload, vendor, use_cache=True)
+            return SourceAnalysisService(deps_local).analyze_objects(
+                entry, analysis_type, offset=payload.get("offset", 0), limit=payload.get("limit", 50), options=payload,
+            )
+
+        result = await run_blocking(request, _exec)
         if "content" in result:
             return Response(content=result["content"], media_type=result["mime"])
         return result
@@ -196,14 +203,24 @@ async def _run_where_used(request: Request, data: SourcePayload, forced_vendor: 
         if workspace is None:
             return error_json(400, "FMC workspace expired.")
         try:
-            result = workspace.search(session_id_from(request), evidence.get("backup_id"), evidence.get("backup_revision_token"), query)
+            result = await run_blocking(
+                request,
+                workspace.search,
+                session_id_from(request),
+                evidence.get("backup_id"),
+                evidence.get("backup_revision_token"),
+                query,
+            )
         except CollectionError as exc:
             return error_json(400, str(exc))
         return {"success": True, **result}
     from fwmigrate.application.source.analysis import SourceAnalysisService
 
-    entry, deps = _analyze(request, payload, vendor, use_cache=True)
-    return {"success": True, **SourceAnalysisService(deps).search_where_used(entry, query)}
+    def _exec():
+        entry, deps = _analyze(request, payload, vendor, use_cache=True)
+        return {"success": True, **SourceAnalysisService(deps).search_where_used(entry, query)}
+
+    return await run_blocking(request, _exec)
 
 
 @router.post("/api/source/where-used")
