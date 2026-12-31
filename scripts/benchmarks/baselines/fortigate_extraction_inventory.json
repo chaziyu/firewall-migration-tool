@@ -592,8 +592,7 @@
     },
     "handler_paths": [
       [
-        "identity.authentication:extract_authentication_rules",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.authentication_rules",
@@ -620,8 +619,7 @@
     },
     "handler_paths": [
       [
-        "identity.authentication:extract_authentication_schemes",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.authentication_schemes",
@@ -1523,8 +1521,7 @@
     },
     "handler_paths": [
       [
-        "security.email_filter:extract_email_filter_profiles",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.email_filter_profiles",
@@ -2155,7 +2152,7 @@
     },
     "handler_paths": [
       [
-        "nat.central_snat:extract_central_snat"
+        "generic:extract_section"
       ]
     ],
     "destination": "nat.central_snat_rules",
@@ -2315,7 +2312,7 @@
     },
     "handler_paths": [
       [
-        "nat.ip_pool:extract_ip_pools"
+        "generic:extract_section"
       ]
     ],
     "destination": "nat.ip_pools",
@@ -2347,7 +2344,7 @@
     },
     "handler_paths": [
       [
-        "nat.ip_pool:extract_ip_pools"
+        "generic:extract_section"
       ]
     ],
     "destination": "nat.ip_pools",
@@ -2387,8 +2384,7 @@
     },
     "handler_paths": [
       [
-        "nat.vip:extract_ldb_monitors",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "nat.ldb_monitors",
@@ -2560,7 +2556,7 @@
     },
     "handler_paths": [
       [
-        "firewall.multicast:extract_multicast_policies"
+        "generic:extract_section"
       ]
     ],
     "destination": "firewall.multicast_policies",
@@ -2593,8 +2589,7 @@
     },
     "handler_paths": [
       [
-        "system.diagnostics:extract_on_demand_sniffers",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.on_demand_sniffers",
@@ -2705,7 +2700,7 @@
     },
     "handler_paths": [
       [
-        "firewall.policy:extract_firewall_policies"
+        "generic:extract_section"
       ]
     ],
     "destination": "firewall.firewall_policies",
@@ -2752,7 +2747,7 @@
     },
     "handler_paths": [
       [
-        "security.profile_group:extract_profile_groups"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.profile_groups",
@@ -3407,8 +3402,7 @@
     },
     "handler_paths": [
       [
-        "objects.proxy_address:extract_proxy_addresses",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.proxy_addresses",
@@ -3513,8 +3507,7 @@
     },
     "handler_paths": [
       [
-        "objects.vendor_metadata:extract_firewall_regions",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.firewall_regions",
@@ -3543,8 +3536,7 @@
     },
     "handler_paths": [
       [
-        "objects.schedule:extract_schedules",
-        "objects.schedule:_extract"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.schedule_groups",
@@ -3576,8 +3568,7 @@
     },
     "handler_paths": [
       [
-        "objects.schedule:extract_schedules",
-        "objects.schedule:_extract"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.one_time_schedules",
@@ -3608,8 +3599,7 @@
     },
     "handler_paths": [
       [
-        "objects.schedule:extract_schedules",
-        "objects.schedule:_extract"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.recurring_schedules",
@@ -3636,7 +3626,7 @@
     },
     "handler_paths": [
       [
-        "firewall.security_policy:extract_security_policies"
+        "generic:extract_section"
       ]
     ],
     "destination": "firewall.security_policies",
@@ -3661,8 +3651,7 @@
     },
     "handler_paths": [
       [
-        "objects.service:extract_services",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.service_categories",
@@ -3698,8 +3687,7 @@
     },
     "handler_paths": [
       [
-        "objects.service:extract_services",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.services",
@@ -3727,8 +3715,7 @@
     },
     "handler_paths": [
       [
-        "objects.service:extract_services",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.service_groups",
@@ -3762,7 +3749,7 @@
     },
     "handler_paths": [
       [
-        "network.traffic_shaping:extract_per_ip_shapers"
+        "generic:extract_section"
       ]
     ],
     "destination": "network.per_ip_shapers",
@@ -3803,8 +3790,7 @@
     },
     "handler_paths": [
       [
-        "network.traffic_shaping:extract_traffic_shapers",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "network.traffic_shapers",
@@ -4443,8 +4429,7 @@
     },
     "handler_paths": [
       [
-        "objects.vendor_metadata:extract_vendor_macs",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "objects.vendor_macs",
@@ -4975,8 +4960,7 @@
     },
     "handler_paths": [
       [
-        "security.ips:extract_ips_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.ips_settings",
@@ -5171,8 +5155,7 @@
     },
     "handler_paths": [
       [
-        "logging.fortiguard:extract_log_fortiguard_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "logging.log_fortiguard_settings",
@@ -5198,8 +5181,7 @@
     },
     "handler_paths": [
       [
-        "logging.settings:extract_log_memory_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "logging.log_memory_settings",
@@ -5246,8 +5228,7 @@
     },
     "handler_paths": [
       [
-        "logging.settings:extract_log_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "logging.log_settings",
@@ -6354,8 +6335,7 @@
     },
     "handler_paths": [
       [
-        "routing.ospf:extract_ospf_ipv6_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "routing.ospf_ipv6_settings",
@@ -6620,8 +6600,7 @@
     },
     "handler_paths": [
       [
-        "routing.rip:extract_rip_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "routing.rip_settings",
@@ -6738,8 +6717,7 @@
     },
     "handler_paths": [
       [
-        "routing.settings:extract_router_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "routing.router_settings",
@@ -6780,8 +6758,7 @@
     },
     "handler_paths": [
       [
-        "routing.static_route:extract_static_routes",
-        "routing.static_route:_extract_static_routes"
+        "generic:extract_section"
       ]
     ],
     "destination": "routing.static_routes",
@@ -6826,8 +6803,7 @@
     },
     "handler_paths": [
       [
-        "routing.static_route:extract_static_routes",
-        "routing.static_route:_extract_static_routes"
+        "generic:extract_section"
       ]
     ],
     "destination": "routing.static_routes",
@@ -6923,8 +6899,7 @@
     },
     "handler_paths": [
       [
-        "switching.policies:extract_switch_lldp_profiles",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "switching.switch_lldp_profiles",
@@ -7131,8 +7106,7 @@
     },
     "handler_paths": [
       [
-        "switching.policies:extract_switch_port_policies",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "switching.switch_port_policies",
@@ -7159,8 +7133,7 @@
     },
     "handler_paths": [
       [
-        "switching.policies:extract_switch_qos_policies",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "switching.switch_qos_policies",
@@ -7192,8 +7165,7 @@
     },
     "handler_paths": [
       [
-        "switching.policies:extract_switch_8021x_policies",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "switching.switch_8021x_policies",
@@ -7219,8 +7191,7 @@
     },
     "handler_paths": [
       [
-        "switching.policies:extract_switch_local_access_policies",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "switching.switch_local_access_policies",
@@ -7252,8 +7223,7 @@
     },
     "handler_paths": [
       [
-        "switching.policies:extract_switch_vlan_policies",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "switching.switch_vlan_policies",
@@ -7547,8 +7517,7 @@
     },
     "handler_paths": [
       [
-        "system.diagnostics:extract_affinity_interrupts",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.affinity_interrupts",
@@ -8080,8 +8049,7 @@
     },
     "handler_paths": [
       [
-        "system.dns:extract_dns_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.dns_settings",
@@ -8264,8 +8232,7 @@
     },
     "handler_paths": [
       [
-        "system.fortiguard:extract_fortiguard_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.fortiguard",
@@ -8329,8 +8296,7 @@
     },
     "handler_paths": [
       [
-        "system.settings:extract_global_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.global_settings",
@@ -9780,8 +9746,7 @@
     },
     "handler_paths": [
       [
-        "identity.password_policy:extract_system_password_policies",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.system_password_policies",
@@ -9808,8 +9773,7 @@
     },
     "handler_paths": [
       [
-        "switching.local_switch:extract_physical_switches",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "switching.physical_switches",
@@ -10126,8 +10090,7 @@
     },
     "handler_paths": [
       [
-        "system.diagnostics:extract_serial_ports",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.serial_ports",
@@ -10156,7 +10119,7 @@
     },
     "handler_paths": [
       [
-        "firewall.session_helper:extract_session_helpers"
+        "generic:extract_section"
       ]
     ],
     "destination": "firewall.session_helpers",
@@ -10222,8 +10185,7 @@
     },
     "handler_paths": [
       [
-        "system.settings:extract_system_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.system_settings",
@@ -10329,8 +10291,7 @@
     },
     "handler_paths": [
       [
-        "system.snmp:extract_snmp_sysinfo_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.snmp_sysinfo",
@@ -10404,8 +10365,7 @@
     },
     "handler_paths": [
       [
-        "system.storage:extract_system_storage_entries",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "system.system_storage_entries",
@@ -11144,8 +11104,7 @@
     },
     "handler_paths": [
       [
-        "identity.servers:extract_ldap_servers",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.ldap_servers",
@@ -11246,8 +11205,7 @@
     },
     "handler_paths": [
       [
-        "identity.nac:extract_nac_policies",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.nac_policies",
@@ -11286,8 +11244,7 @@
     },
     "handler_paths": [
       [
-        "identity.password_policy:extract_password_policies",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.password_policies",
@@ -11382,8 +11339,7 @@
     },
     "handler_paths": [
       [
-        "identity.saml:extract_saml_servers",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.saml_servers",
@@ -11427,8 +11383,7 @@
     },
     "handler_paths": [
       [
-        "identity.user:extract_user_settings",
-        "primitives:extract_settings"
+        "generic:extract_section"
       ]
     ],
     "destination": "identity.user_settings",
@@ -11491,8 +11446,7 @@
     },
     "handler_paths": [
       [
-        "security.virtual_patch:extract_virtual_patch_profiles",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.virtual_patch_profiles",
@@ -13544,8 +13498,7 @@
     },
     "handler_paths": [
       [
-        "security.web_filter:extract_web_filter_local_categories",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.web_filter_local_categories",
@@ -13573,8 +13526,7 @@
     },
     "handler_paths": [
       [
-        "security.web_filter:extract_web_filter_local_ratings",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.web_filter_local_ratings",
@@ -13610,8 +13562,7 @@
     },
     "handler_paths": [
       [
-        "security.web_filter:extract_web_filter_overrides",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.web_filter_overrides",
@@ -13832,8 +13783,7 @@
     },
     "handler_paths": [
       [
-        "security.web_filter:extract_web_filter_search_engines",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "security.web_filter_search_engines",
@@ -14030,8 +13980,7 @@
     },
     "handler_paths": [
       [
-        "wireless.profiles:extract_wids_profiles",
-        "primitives:extract_named_or_numbered_edits"
+        "generic:extract_section"
       ]
     ],
     "destination": "wireless.wids_profiles",

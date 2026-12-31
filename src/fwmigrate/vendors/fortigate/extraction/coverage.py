@@ -10,7 +10,7 @@ from ..model._collections import collection_at
 from ..model.common.scope import source_scope
 from ..model.common.source_identity import FGSourceIdentity
 from ..model.config import FortiGateConfig
-from .registry import TYPED_SOURCE_SPECS
+from .registry import TYPED_SECTIONS
 from .source_inventory import SourceObjectRecord
 
 
@@ -27,7 +27,7 @@ _MISSING = object()
 
 
 
-_TYPED_PATHS = frozenset(spec.source_path for spec in TYPED_SOURCE_SPECS)
+_TYPED_PATHS = frozenset(spec.path for spec in TYPED_SECTIONS)
 
 
 def typed_source_paths() -> frozenset[str]:
@@ -41,12 +41,12 @@ def supports_path(source_path: str) -> bool:
 def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[str] | None = None) -> TypedSourceInventory:
     inventory: dict[str, list[TypedSourceObject]] = {}
     roots_by_path: dict[tuple[str, str], object] = {}
-    for spec in TYPED_SOURCE_SPECS:
-        if source_paths is not None and spec.source_path not in source_paths:
+    for spec in TYPED_SECTIONS:
+        if source_paths is not None and spec.path not in source_paths:
             continue
-        if spec.config_path not in roots_by_path:
-            roots_by_path[spec.config_path] = collection_at(config, spec.config_path)
-        roots = roots_by_path[spec.config_path]
+        if spec.destination not in roots_by_path:
+            roots_by_path[spec.destination] = collection_at(config, spec.destination)
+        roots = roots_by_path[spec.destination]
         found: list[TypedSourceObject] = []
         for root in roots:
             if spec.filter_field and getattr(root, spec.filter_field) != spec.filter_value:
@@ -73,14 +73,14 @@ def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[s
             for model, parents in models:
                 if spec.child_filter_field and getattr(model, spec.child_filter_field, None) != spec.child_filter_value:
                     continue
-                object_name = _source_id(model, spec.object_field) if spec.object_field else None
+                object_name = _source_id(model, spec.identity) if spec.identity else None
                 if not spec.nested_fields:
                     object_name = getattr(root, "source_key", None) or object_name
-                if spec.object_field is not None and object_name is None:
+                if spec.identity is not None and object_name is None:
                     continue
-                identity = FGSourceIdentity(scope, spec.source_path, object_name, parents)
+                identity = FGSourceIdentity(scope, spec.path, object_name, parents)
                 found.append(TypedSourceObject(identity, model))
-        inventory.setdefault(spec.source_path, []).extend(found)
+        inventory.setdefault(spec.path, []).extend(found)
     return {path: tuple(items) for path, items in inventory.items()}
 
 

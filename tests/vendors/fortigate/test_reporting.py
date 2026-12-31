@@ -221,7 +221,7 @@ def test_fortigate_typed_and_source_extraction_share_edit_evaluation(monkeypatch
     monkeypatch.setattr(evaluation, "evaluate_commands", counted)
     source_reporters.get("fortigate").analyze_source(SOURCE)
 
-    from fwmigrate.vendors.fortigate.section_registry import get_section_spec
+    from fwmigrate.vendors.fortigate.extraction.registry import get_section_spec
     assert calls.count(get_section_spec("firewall address").fields) == 1
 
 

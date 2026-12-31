@@ -6,29 +6,16 @@ from fwmigrate.vendors.fortigate.extraction.common import (
     source_model_kwargs,
 )
 from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
-from fwmigrate.vendors.fortigate.extraction.primitives import (
-    extract_named_or_numbered_edits,
-)
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.network.config import FGNetworkConfig
 from fwmigrate.vendors.fortigate.model.network.traffic_shaping import (
-    FGPerIPShaper,
     FGShapingPolicy,
     FGShapingProfile,
     FGShapingProfileEntry,
     FGTrafficClass,
-    FGTrafficShaper,
 )
 
 
-def extract_per_ip_shapers(index: SectionIndex, config: FGNetworkConfig) -> None:
-    section_path = "firewall shaper per-ip-shaper"
-    for source in iter_section_edits(index, section_path):
-        evaluation = evaluate_nodes(section_path, (source.edit,))
-        attributes = source_model_kwargs(
-            evaluation, model_type=FGPerIPShaper, name=source.edit.name, vdom=source.vdom,
-            source_scope=source.source_scope, source_parents=source.parent_objects, source_key=source.edit.name)
-        config.per_ip_shapers.append(FGPerIPShaper(**attributes))
 
 
 def extract_shaping_policies(index: SectionIndex, config: FGNetworkConfig) -> None:
@@ -86,7 +73,3 @@ def extract_traffic_classes(index: SectionIndex, config: FGNetworkConfig) -> Non
             attributes["class_id"] = None
             attributes["raw_extra"]["unparsed_class_id"] = source.edit.name
         config.traffic_classes.append(FGTrafficClass(**attributes))
-
-
-def extract_traffic_shapers(index: SectionIndex, config: FGNetworkConfig) -> None:
-    extract_named_or_numbered_edits(index, config, 'firewall shaper traffic-shaper', 'traffic_shapers', FGTrafficShaper)

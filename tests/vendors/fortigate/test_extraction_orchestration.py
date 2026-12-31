@@ -55,7 +55,10 @@ def test_one_index_ordered_bindings_and_evidence_before_release(monkeypatch):
         return original_metadata(source, index=index)
 
     monkeypatch.setattr(extractor.SectionIndex, "build", classmethod(build))
-    monkeypatch.setattr(extractor, "BINDINGS", (execute("first"), execute("second")))
+    monkeypatch.setattr(extractor, "SECTIONS", tuple(
+        SimpleNamespace(handler=execute(name).execute, destination=("objects", ""), invocations=((),))
+        for name in ("first", "second")
+    ))
     monkeypatch.setattr(extractor, "capture_source_objects", inventory)
     monkeypatch.setattr(extractor, "capture_source_metadata", metadata)
     metrics = SourceReportMetrics()
@@ -88,7 +91,9 @@ def test_release_and_cache_cleanup_on_failure(monkeypatch, stage):
         if stage == "binding":
             fail()
 
-    monkeypatch.setattr(extractor, "BINDINGS", (SimpleNamespace(execute=execute),))
+    monkeypatch.setattr(extractor, "SECTIONS", (
+        SimpleNamespace(handler=execute, destination=("objects", ""), invocations=((),)),
+    ))
     if stage == "config":
         monkeypatch.setattr(extractor, "FortiGateConfig", fail)
     elif stage == "index":

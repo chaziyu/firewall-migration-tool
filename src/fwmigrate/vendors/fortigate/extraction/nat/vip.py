@@ -8,13 +8,11 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
-    extract_named_or_numbered_edits,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.nat.config import FGNATConfig
 from fwmigrate.vendors.fortigate.model.nat.vip import (
     FGVIP,
-    FGLDBMonitor,
     FGVIPGroup,
     FGVIPRealServer,
 )
@@ -121,9 +119,3 @@ def _extract_vip_groups(index, config, path, model_type) -> None:
             source_key=source.edit.name,
         )
         config.vip_groups.append(model_type(**attributes))
-
-
-
-
-def extract_ldb_monitors(index: SectionIndex, config: FGNATConfig) -> None:
-    extract_named_or_numbered_edits(index, config, 'firewall ldb-monitor', 'ldb_monitors', FGLDBMonitor)

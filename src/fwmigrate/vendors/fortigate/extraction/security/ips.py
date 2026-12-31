@@ -10,9 +10,6 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.firewall.dos_policy import (
     _extract_anomalies,
 )
-from fwmigrate.vendors.fortigate.extraction.primitives import (
-    extract_settings,
-)
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
 from fwmigrate.vendors.fortigate.model.security.ips import (
@@ -20,7 +17,6 @@ from fwmigrate.vendors.fortigate.model.security.ips import (
     FGIPSExemptIP,
     FGIPSSensor,
     FGIPSSensorEntry,
-    FGIPSSettings,
 )
 from fwmigrate.vendors.fortigate.compact_ast import CompactConfigNode
 
@@ -167,7 +163,3 @@ def _extract_exempt_ips(
         )
 
     return result
-
-
-def extract_ips_settings(index: SectionIndex, config: FGSecurityConfig) -> None:
-    extract_settings(index, config, 'ips settings', 'ips_settings', FGIPSSettings)

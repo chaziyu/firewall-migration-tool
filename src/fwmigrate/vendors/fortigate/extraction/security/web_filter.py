@@ -8,7 +8,6 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
-    extract_named_or_numbered_edits,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.security.config import FGSecurityConfig
@@ -17,12 +16,8 @@ from fwmigrate.vendors.fortigate.model.security.web_filter import (
     FGURLFilterTable,
     FGWebFilterFTGDFilter,
     FGWebFilterFTGDSettings,
-    FGWebFilterLocalCategory,
-    FGWebFilterLocalRating,
-    FGWebFilterOverride,
     FGWebFilterOverrideSettings,
     FGWebFilterProfile,
-    FGWebFilterSearchEngine,
     FGWebFilterWebSettings,
 )
 
@@ -91,19 +86,3 @@ def extract_url_filter_tables(index: SectionIndex, config: FGSecurityConfig) -> 
                 assign_numeric_id(child_values, edit.name)
                 values["entries"].append(FGURLFilterEntry(**child_values))
         config.url_filter_tables.append(FGURLFilterTable(**values))
-
-
-def extract_web_filter_search_engines(index: SectionIndex, config: FGSecurityConfig) -> None:
-    extract_named_or_numbered_edits(index, config, 'webfilter search-engine', 'web_filter_search_engines', FGWebFilterSearchEngine)
-
-
-def extract_web_filter_local_categories(index: SectionIndex, config: FGSecurityConfig) -> None:
-    extract_named_or_numbered_edits(index, config, 'webfilter ftgd-local-cat', 'web_filter_local_categories', FGWebFilterLocalCategory)
-
-
-def extract_web_filter_local_ratings(index: SectionIndex, config: FGSecurityConfig) -> None:
-    extract_named_or_numbered_edits(index, config, 'webfilter ftgd-local-rating', 'web_filter_local_ratings', FGWebFilterLocalRating, id_field='url')
-
-
-def extract_web_filter_overrides(index: SectionIndex, config: FGSecurityConfig) -> None:
-    extract_named_or_numbered_edits(index, config, 'webfilter override', 'web_filter_overrides', FGWebFilterOverride, numeric_id=True)

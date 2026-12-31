@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from fwmigrate.vendors.fortigate.section_registry import (
+from fwmigrate.vendors.fortigate.extraction.registry import (
     SECTION_REGISTRY,
     get_section_spec,
 )

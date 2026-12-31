@@ -555,7 +555,7 @@ if __name__ == "__main__":
     unittest.main()
 
 from fwmigrate.vendors.fortigate.extraction.coverage import typed_source_paths
-from fwmigrate.vendors.fortigate.section_registry import registered_sections
+from fwmigrate.vendors.fortigate.extraction.registry import registered_sections
 
 
 def test_selected_source_paths_are_registered_and_typed():

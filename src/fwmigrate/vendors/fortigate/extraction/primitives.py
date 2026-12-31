@@ -10,7 +10,6 @@ from pydantic import BaseModel
 from ..compact_ast import CompactConfigNode, CompactEditNode
 from ..nodes import CommandNode
 from .common import (
-    iter_grouped_section_edits,
     iter_section_configs,
     source_model_kwargs,
 )
@@ -49,40 +48,6 @@ def assign_numeric_id(
     except ValueError:
         values[field_name] = None
         values["raw_extra"][f"unparsed_{field_name}"] = raw_name
-
-
-def extract_named_or_numbered_edits(
-    index: SectionIndex,
-    config: BaseModel,
-    path: str,
-    destination: str,
-    model_type: type[BaseModel],
-    *,
-    numeric_id: bool = False,
-    id_field: str = "name",
-    field_map: Mapping[str, str] | None = None,
-    secret_flags: Mapping[str, str] | None = None,
-) -> None:
-    """Construct grouped source objects in first-occurrence order."""
-    for source, edits in iter_grouped_section_edits(index, path):
-        evaluation = evaluate_nodes(path, edits)
-        values = source_model_kwargs(
-            evaluation,
-            model_type=model_type,
-            vdom=source.vdom if "vdom" in model_type.model_fields else None,
-            source_scope=source.source_scope,
-            source_parents=source.parent_objects,
-            source_key=source.edit.name,
-            field_map=field_map,
-            secret_flags=secret_flags,
-        )
-        if numeric_id:
-            assign_numeric_id(
-                values, source.edit.name, id_field if id_field != "name" else "id"
-            )
-        elif id_field in model_type.model_fields:
-            values[id_field] = source.edit.name
-        getattr(config, destination).append(model_type(**values))
 
 
 def _has_config_evidence(node: CompactConfigNode) -> bool:

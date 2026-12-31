@@ -7,14 +7,12 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
-    extract_settings,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.system.config import FGSystemConfig
 from fwmigrate.vendors.fortigate.model.system.dns import (
     FGDNSDatabase,
     FGDNSDatabaseEntry,
-    FGDNSSettings,
 )
 
 
@@ -35,7 +33,3 @@ def extract_dns_databases(index: SectionIndex, config: FGSystemConfig) -> None:
                     entries.append(FGDNSDatabaseEntry(**entry_vals))
         values["dns_entries"] = entries
         config.dns_databases.append(FGDNSDatabase(**values))
-
-
-def extract_dns_settings(index: SectionIndex, config: FGSystemConfig) -> None:
-    extract_settings(index, config, 'system dns', 'dns_settings', FGDNSSettings, destination_policy='tuple')

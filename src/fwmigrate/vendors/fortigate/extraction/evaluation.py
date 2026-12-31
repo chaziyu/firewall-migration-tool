@@ -9,7 +9,6 @@ from itertools import chain
 
 from ..command_evaluator import CommandEvaluation, evaluate_commands
 from ..compact_ast import CompactConfigNode, CompactEditNode
-from ..section_registry import get_section_spec
 
 EvaluationCache = dict[tuple[str, tuple[tuple[str, int], ...]], CommandEvaluation]
 _ACTIVE_CACHE: ContextVar[EvaluationCache | None] = ContextVar("fortigate_evaluation_cache", default=None)
@@ -34,6 +33,8 @@ def evaluate_nodes(
     key = (section_path, tuple((node.kind, node.node_id) for node in nodes)) if cache is not None else None
     if cache is not None and key in cache:
         return cache[key]
+    from .registry import get_section_spec
+
     spec = get_section_spec(section_path)
     result = evaluate_commands(chain.from_iterable(node.commands for node in nodes), spec.fields if spec else None)
     if cache is not None and key is not None:

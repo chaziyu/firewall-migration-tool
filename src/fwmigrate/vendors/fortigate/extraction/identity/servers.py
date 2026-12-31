@@ -8,7 +8,6 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
-    extract_named_or_numbered_edits,
     secret_present,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
@@ -17,16 +16,10 @@ from fwmigrate.vendors.fortigate.model.identity.fsso import (
     FGFSSOPollingEntry,
     FGFSSOServer,
 )
-from fwmigrate.vendors.fortigate.model.identity.ldap import FGLDAPServer
 from fwmigrate.vendors.fortigate.model.identity.radius import FGRADIUSServer
 from fwmigrate.vendors.fortigate.model.identity.tacacs import FGTACACSServer
 
 
-def extract_ldap_servers(index: SectionIndex, config: FGIdentityConfig) -> None:
-    extract_named_or_numbered_edits(
-        index, config, "user ldap", "ldap_servers", FGLDAPServer,
-        secret_flags={"password": "password_configured"},
-    )
 
 
 def extract_radius_servers(index: SectionIndex, config: FGIdentityConfig) -> None:

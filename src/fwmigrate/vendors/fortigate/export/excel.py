@@ -33,7 +33,7 @@ from ..extraction.result import ExtractionResult
 from ..extraction.source_inventory import SourceObjectRecord
 from ..reporting.context import ReportContext
 from ..reporting.evidence import diagnostic_inventory_rows, source_evidence
-from ..section_registry import registered_sections
+from ..extraction.registry import registered_sections
 from ..validation.models import ValidationIssue, ValidationResult
 from .excel_schema import (
     HIDDEN_COLUMNS_BY_DEFAULT,

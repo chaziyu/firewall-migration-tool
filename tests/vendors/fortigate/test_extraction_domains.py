@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from scripts.build.build_nuitka_modules import TARGET_MODULES
-from fwmigrate.vendors.fortigate.extraction.registry import BINDINGS
+from fwmigrate.vendors.fortigate.extraction.registry import SECTIONS
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 
 
@@ -28,9 +28,11 @@ for name in sorted(names, reverse=sys.argv[1] == 'reverse'):
 
 
 def test_registered_handlers_accept_their_owning_domain():
-    for binding in BINDINGS:
-        domain = binding.domain
-        parameters = list(inspect.signature(binding.handler).parameters.values())
+    for spec in SECTIONS:
+        if not spec.handler:
+            continue
+        domain = spec.destination[0]
+        parameters = list(inspect.signature(spec.handler).parameters.values())
         assert [parameter.name for parameter in parameters[:2]] == ["index", "config"]
         assert parameters[0].annotation == "SectionIndex"
         assert parameters[1].annotation == FortiGateConfig.model_fields[domain].annotation.__name__

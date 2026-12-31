@@ -8,7 +8,8 @@ from ..model._collections import iter_source_collections
 from ..model.config import FortiGateConfig
 from ..compact_ast import CompactFortiGateTree
 from .evaluation import EvaluationCache, use_evaluation_cache
-from .registry import BINDINGS
+from .generic import extract_section
+from .registry import SECTIONS
 from .result import ExtractionResult
 from .section_index import SectionIndex
 from .source_inventory import capture_source_objects
@@ -34,8 +35,13 @@ def extract_fortigate_config(
         cache: EvaluationCache = {}
         with use_evaluation_cache(cache):
             started = perf_counter() if metrics is not None else None
-            for binding in BINDINGS:
-                binding.execute(index, source)
+            for spec in SECTIONS:
+                if spec.handler:
+                    domain = getattr(source, spec.destination[0])
+                    for args in spec.invocations:
+                        spec.handler(index, domain, *args)
+                else:
+                    extract_section(index, source, spec)
             if metrics is not None:
                 metrics.add("fortigate_typed_extraction", (perf_counter() - started) * 1000)
 

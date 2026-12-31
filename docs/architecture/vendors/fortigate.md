@@ -57,8 +57,10 @@ source text + metadata
 - The index uses an iterative traversal and stores borrowed native config views in `entries` and `by_path`. Paths exclude scope wrappers. Each entry separately retains CLI scope, VDOM, parent object names and the original CLI path.
 - Entries visit edit children before direct config children, matching source inventory traversal. Duplicate blocks and empty sections remain in the index. Extraction owns any grouping of repeated edits.
 - Index entries and node views are valid until the native tree is released after extraction. Consumers share the extraction-scoped index.
-- Domain handlers live under `extraction/<domain>/` and use `extract_<objects>(index, config)` or `extract_<feature>_settings`. Shared helpers live in `extraction/primitives.py` and `extraction/common.py`.
-- `extraction/bindings/` owns executable handlers and typed coverage projections; `extraction/registry.py` validates and orders them once.
+- `extraction/sections/` declares the unified section catalogue by domain. `extraction/registry.py` validates destinations, ownership and ordering. The same declarations supply typed coverage projections.
+- `extraction/schema.py` infers primitive CLI shapes from explicitly listed fields on the target model at initialization. Explicit overrides retain known CLI fields and shapes that cannot be inferred. Internal identity and scope fields are excluded from inference.
+- `extraction/generic.py` handles direct edit and config sections using the shared command evaluator and `source_model_kwargs`. Section declarations control identity, repeated edits, aliases and collection policy. Custom handlers under `extraction/<domain>/` handle nested or otherwise specialized structures. Coverage-only entries refer to their extraction owner and do not execute independently.
+- Extraction owns the native tree lifecycle and releases it on success or failure. The evaluation cache is scoped to extraction.
 - `FGSourceIdentity` tracks `(scope, native path, object key, parent keys)`. Global, named VDOM (`root` is a named VDOM), and unknown scope remain distinct. Interface ownership can differ from lexical scope.
 - `source_model_kwargs` retains explicit/unset fields and sanitized `raw_extra`; unknown paths remain source-only via `capture_source_objects`. Inventory redaction applies independently, including to unknown sections.
 - Public entry points: `extract_fortigate_config(tree, *, metrics=None)` and `ExtractionResult`.

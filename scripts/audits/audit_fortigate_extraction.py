@@ -23,11 +23,10 @@ from fwmigrate.vendors.fortigate.extraction.coverage import (
     build_typed_source_inventory,
     find_typed_source_object,
 )
-from fwmigrate.vendors.fortigate.extraction.registry import BINDINGS, SOURCE_ONLY_PATHS, TYPED_SOURCE_SPECS
+from fwmigrate.vendors.fortigate.extraction.registry import SECTION_REGISTRY, TYPED_SECTIONS
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.section_registry import SECTION_REGISTRY
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "scripts/benchmarks/baselines/fortigate_extraction_inventory.json"
@@ -49,11 +48,11 @@ def _probe_source(path, specs):
     for index, path in enumerate(chain):
         suffix = path if index == 0 else path[len(chain[index - 1]) + 1:]
         lines.append("config " + suffix)
-        if specs[path].object_field is not None:
+        if specs[path].identity is not None:
             lines.append('edit "1"')
         lines.append("set comments synthetic")
     for path in reversed(chain):
-        if specs[path].object_field is not None:
+        if specs[path].identity is not None:
             lines.append("next")
         lines.append("end")
     return "\n".join(lines)
@@ -107,21 +106,25 @@ def _model_types(annotation):
 
 def _identity_type(spec):
     models = (FortiGateConfig,)
-    for field in (*spec.config_path, *spec.nested_fields):
+    for field in (*spec.destination, *spec.nested_fields):
         models = tuple(dict.fromkeys(
             child for model in models if field in model.model_fields
             for child in _model_types(model.model_fields[field].annotation)
         ))
-    if spec.object_field is None:
+    if spec.identity is None:
         return "config-level or parent-selected"
-    types = sorted({str(model.model_fields[spec.object_field].annotation)
-                    for model in models if spec.object_field in model.model_fields})
+    types = sorted({str(model.model_fields[spec.identity].annotation)
+                    for model in models if spec.identity in model.model_fields})
     return " | ".join(types) or "mapping or native source key"
 
 
 def _edit_mode(spec, handlers):
     if spec.nested_fields:
         return "nested within parent"
+    if spec.model:
+        if spec.mode == "config":
+            return "config-level or specialised"
+        return "grouped edits in source order" if spec.merge_repeated else "individual edits in source order"
     sources = []
     for stack in handlers:
         for handler in stack[-1:]:
@@ -133,7 +136,7 @@ def _edit_mode(spec, handlers):
             if function is not None:
                 sources.append(inspect.getsource(function))
     text = "\n".join(sources)
-    if "iter_grouped_section_edits" in text or "extract_named_or_numbered_edits" in text:
+    if "iter_grouped_section_edits" in text:
         return "grouped edits in source order"
     if "iter_section_edits" in text:
         return "individual edits in source order"
@@ -142,15 +145,12 @@ def _edit_mode(spec, handlers):
 
 def build_inventory():
     specs = {}
-    for spec in TYPED_SOURCE_SPECS:
-        specs.setdefault(spec.source_path, spec)
-    if set(specs) | SOURCE_ONLY_PATHS != set(SECTION_REGISTRY):
-        raise ValueError("Primitive schemas and typed coverage paths differ")
-    multi_paths = {path for binding in BINDINGS for path, _ in binding.multi_projection_paths}
-    handlers = _handler_paths(specs, multi_paths)
+    for spec in TYPED_SECTIONS:
+        specs.setdefault(spec.path, spec)
+    handlers = _handler_paths(specs, set())
     rows = []
-    for spec in sorted(TYPED_SOURCE_SPECS, key=lambda item: (item.source_path, item.inventory_order)):
-        path = spec.source_path
+    for spec in sorted(TYPED_SECTIONS, key=lambda item: (item.path, item.inventory_order)):
+        path = spec.path
         schema = SECTION_REGISTRY[path]
         observed = sorted(handlers.get(path, ()))
         if not observed and path not in EXCEPTIONS:
@@ -162,8 +162,8 @@ def build_inventory():
                 for shape in FieldShape
             },
             "handler_paths": observed or [[EXCEPTIONS[path]]],
-            "destination": ".".join((*spec.config_path, *spec.nested_fields)),
-            "object_field": spec.object_field,
+            "destination": ".".join((*spec.destination, *spec.nested_fields)),
+            "object_field": spec.identity,
             "object_field_type": _identity_type(spec),
             "parent_fields": spec.parent_fields,
             "root_filter": [spec.filter_field, spec.filter_value] if spec.filter_field else None,

@@ -8,7 +8,6 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
-    extract_settings,
     secret_present,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
@@ -16,7 +15,6 @@ from fwmigrate.vendors.fortigate.model.system.config import FGSystemConfig
 from fwmigrate.vendors.fortigate.model.system.snmp import (
     FGSNMPCommunity,
     FGSNMPCommunityHost,
-    FGSNMPSysinfo,
     FGSNMPUser,
 )
 
@@ -52,7 +50,3 @@ def extract_snmp_users(index: SectionIndex, config: FGSystemConfig) -> None:
         values["raw_extra"].pop("auth-pwd", None)
         values["raw_extra"].pop("priv-pwd", None)
         config.snmp_users.append(FGSNMPUser(**values))
-
-
-def extract_snmp_sysinfo_settings(index: SectionIndex, config: FGSystemConfig) -> None:
-    extract_settings(index, config, 'system snmp sysinfo', 'snmp_sysinfo', FGSNMPSysinfo)

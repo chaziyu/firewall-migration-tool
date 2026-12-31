@@ -12,7 +12,6 @@ from fwmigrate.vendors.fortigate.extraction.primitives import (
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.model.system.config import FGSystemConfig
 from fwmigrate.vendors.fortigate.model.system.settings import (
-    FGGlobalSettings,
     FGSessionTTLPort,
     FGSystemSettings,
 )
@@ -30,8 +29,6 @@ def extract_session_ttl_ports(index: SectionIndex, config: FGSystemConfig) -> No
                 config.session_ttl_ports.append(FGSessionTTLPort(**values))
 
 
-def extract_global_settings(index: SectionIndex, config: FGSystemConfig) -> None:
-    extract_settings(index, config, 'system global', 'global_settings', FGGlobalSettings, destination_policy='tuple')
 
 
 def extract_system_settings(index: SectionIndex, config: FGSystemConfig) -> None:

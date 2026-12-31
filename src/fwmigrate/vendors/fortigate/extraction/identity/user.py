@@ -14,7 +14,6 @@ from fwmigrate.vendors.fortigate.extraction.common import (
 from fwmigrate.vendors.fortigate.extraction.evaluation import evaluate_nodes
 from fwmigrate.vendors.fortigate.extraction.primitives import (
     assign_numeric_id,
-    extract_settings,
     secret_present,
 )
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
@@ -26,7 +25,6 @@ from fwmigrate.vendors.fortigate.model.identity.user import (
     FGUserGroup,
     FGUserGroupGuest,
     FGUserGroupMatch,
-    FGUserSettings,
 )
 from fwmigrate.vendors.fortigate.nodes import CommandNode, UnknownCommandNode
 
@@ -286,7 +284,3 @@ def extract_guest_users(index: SectionIndex, config: FGIdentityConfig) -> None:
         values["password_configured"] = secret_present(source.edit, "password")
         values["raw_extra"].pop("password", None)
         config.guest_users.append(FGGuestUser(**values))
-
-
-def extract_user_settings(index: SectionIndex, config: FGIdentityConfig) -> None:
-    extract_settings(index, config, 'user setting', 'user_settings', FGUserSettings)

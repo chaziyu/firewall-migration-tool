@@ -1,60 +1,41 @@
-"""Ownership, dispatch and schema linkage contracts for the catalogue."""
+"""Contracts for unified section ownership and model metadata."""
 
 from dataclasses import replace
 
 import pytest
 
-from fwmigrate.vendors.fortigate.extraction.binding import validate_bindings
+from fwmigrate.vendors.fortigate.command_evaluator import FieldShape
 from fwmigrate.vendors.fortigate.extraction.registry import (
-    BINDINGS,
-    BINDINGS_BY_ID,
-    SOURCE_ONLY_PATHS,
-    TYPED_SOURCE_SPECS,
+    SECTION_REGISTRY, SECTIONS, TYPED_SECTIONS, validate_sections,
 )
-from fwmigrate.vendors.fortigate.section_registry import SECTION_REGISTRY
+from fwmigrate.vendors.fortigate.extraction.schema import infer_shape
 
 
-def test_catalogue_owns_all_typed_paths_once():
-    paths = [path for binding in BINDINGS for path in binding.source_paths]
-    assert len(paths) == len(set(paths))
-    assert set(paths) | SOURCE_ONLY_PATHS == set(SECTION_REGISTRY)
-    assert len(BINDINGS_BY_ID) == len(BINDINGS)
-    assert [spec.inventory_order for spec in TYPED_SOURCE_SPECS] == list(range(len(TYPED_SOURCE_SPECS)))
-    validate_bindings(BINDINGS, SECTION_REGISTRY, SOURCE_ONLY_PATHS)
+def test_catalogue_owns_every_path_and_preserves_inventory_order():
+    assert len(SECTION_REGISTRY) == len(TYPED_SECTIONS)
+    assert [s.inventory_order for s in TYPED_SECTIONS] == list(range(len(TYPED_SECTIONS)))
+    assert len({s.order for s in SECTIONS}) == len(SECTIONS)
+    validate_sections(SECTION_REGISTRY)
 
 
-def test_invalid_ownership_and_selectors_are_rejected():
-    binding = BINDINGS[0]
-    spec = binding.projections[0]
-    single = replace(binding, projections=(spec,))
-    primitive = {spec.source_path: object()}
-    validate_bindings((single,), primitive)
-    with pytest.raises(ValueError, match="Duplicate binding"):
-        validate_bindings((single, replace(single, order=9999)), primitive)
-    with pytest.raises(ValueError, match="Duplicate source ownership"):
-        validate_bindings((single, replace(single, binding_id="other", order=9999)), primitive)
-    with pytest.raises(ValueError, match="Missing primitive schema"):
-        validate_bindings((single,), {})
-    with pytest.raises(ValueError, match="Incomplete binding"):
-        validate_bindings((replace(single, handler=None),), primitive)
-    with pytest.raises(ValueError, match="Invalid invocation"):
-        validate_bindings((replace(single, invocations=(("unexpected",) * 20,)),), primitive)
+def test_invalid_destinations_and_ownership_are_rejected():
+    spec = SECTION_REGISTRY["firewall ippool"]
     for invalid in (
-        replace(spec, config_path=(binding.domain, "missing")),
-        replace(spec, object_field="missing"),
-        replace(spec, filter_field="address_family", filter_value="invalid"),
+        replace(spec, destination=("nat", "missing")),
+        replace(spec, owner="missing"),
+        replace(spec, model=None, cli_fields=()),
+        replace(spec, filter_value="invalid"),
     ):
-        with pytest.raises(ValueError, match="Invalid"):
-            validate_bindings((replace(single, projections=(invalid,)),), primitive)
+        with pytest.raises(ValueError):
+            validate_sections({invalid.path: invalid})
 
 
-def test_multiple_projections_require_an_explicit_reason():
-    binding = next(item for item in BINDINGS if item.binding_id == "objects.addresses")
-    spec = binding.projections[0]
-    other = replace(spec, config_path=("objects", "address_groups"), inventory_order=9999)
-    multiple = replace(binding, projections=(spec, other))
-    primitive = {spec.source_path: object()}
-    with pytest.raises(ValueError, match="Undeclared"):
-        validate_bindings((multiple,), primitive)
-    documented = replace(multiple, multi_projection_paths=((spec.source_path, "Synthetic test"),))
-    validate_bindings((documented,), primitive)
+def test_cli_shapes_are_bounded_by_source_metadata():
+    spec = SECTION_REGISTRY["firewall ippool"]
+    assert spec.fields["startport"] is FieldShape.INTEGER
+    assert spec.fields["exclude-ip"] is FieldShape.LIST
+    assert spec.fields["block-size"] is FieldShape.INTEGER
+    assert "address-family" not in spec.fields
+    assert infer_shape(str | None) is FieldShape.SCALAR
+    assert infer_shape(list[int]) is FieldShape.INTEGER_LIST
+    assert infer_shape(bool) is None

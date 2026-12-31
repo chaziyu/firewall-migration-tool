@@ -35,6 +35,7 @@ TARGET_MODULES: tuple[str, ...] = (
     "fwmigrate.vendors.fortigate.extraction.source_inventory",
     "fwmigrate.vendors.fortigate.extraction.primitives",
     "fwmigrate.vendors.fortigate.extraction.evaluation",
+    "fwmigrate.vendors.fortigate.extraction.generic",
     "fwmigrate.vendors.fortigate.extraction.certificates.certificate",
     "fwmigrate.vendors.fortigate.extraction.certificates.keytab",
     "fwmigrate.vendors.fortigate.extraction.certificates.kmip",

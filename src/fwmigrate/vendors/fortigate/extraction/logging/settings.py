@@ -16,8 +16,6 @@ from fwmigrate.vendors.fortigate.model.logging.fortianalyzer import (
 )
 from fwmigrate.vendors.fortigate.model.logging.settings import (
     FGLogDiskSettings,
-    FGLogMemorySettings,
-    FGLogSettings,
 )
 from fwmigrate.vendors.fortigate.model.logging.syslog import FGSyslogSettings
 
@@ -44,11 +42,3 @@ def extract_fortianalyzer_settings(index: SectionIndex, config: FGLoggingConfig,
         index, config, path, "fortianalyzer_settings", FGFortiAnalyzerSettings,
         fixed_fields={"target_name": target_name},
     )
-
-
-def extract_log_memory_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
-    extract_settings(index, config, 'log memory setting', 'log_memory_settings', FGLogMemorySettings)
-
-
-def extract_log_settings(index: SectionIndex, config: FGLoggingConfig) -> None:
-    extract_settings(index, config, 'log setting', 'log_settings', FGLogSettings)
