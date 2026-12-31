@@ -137,7 +137,9 @@ def _build_pure_package_zip(
     wheels.mkdir(parents=True, exist_ok=True)
     site_packages.mkdir(parents=True, exist_ok=True)
 
-    resolved = [specs.get(name.split(">")[0].split("<")[0].split("=")[0].lower().replace("_", "-"), name) for name in packages]
+    # Explicit browser constraints take precedence over host dependency ranges.
+    # Bare package names still inherit their requirement from pyproject.toml.
+    resolved = [specs.get(name.lower().replace("_", "-"), name) for name in packages]
     subprocess.run(
         [
             sys.executable,
