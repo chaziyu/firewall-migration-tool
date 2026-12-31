@@ -50,7 +50,7 @@ def get_session_id() -> str:
 
 
 def initialize(origin: str, *, wasm_enabled: bool = True, wasm_modules: str = "[]", export_formats=None) -> str:
-    """Initialize standalone FastAPI ASGI runtime with zero Flask/WSGI dependency."""
+    """Initialize the standalone FastAPI ASGI runtime."""
     global _app, _origin, _session_id
     if not wasm_enabled:
         raise RuntimeError("Static Web requires compiled WASM extensions.")

@@ -242,6 +242,59 @@ async def import_collection_snapshot(request: Request):
         return error_json(400, "Invalid or unsupported collection snapshot.")
 
 
+def _require_collection_request(request: Request, data: dict[str, Any]):
+    from fwmigrate.application.contracts import CollectionRequest
+    from fwmigrate.web_support.request_controls import is_live_access_allowed
+
+    remote_addr = request.client.host if request.client else None
+    host_header = request.headers.get("host") or request.url.netloc
+    if not is_live_access_allowed(
+        request.app.state.config, remote_addr=remote_addr, host_url=f"{request.url.scheme}://{host_header}/",
+    ):
+        raise PermissionError("Remote live collection is disabled on this server.")
+    return CollectionRequest(vendor=data.get("vendor"), params=data.get("connection") or {})
+
+
+@router.post("/api/collection/test")
+async def test_collection_connection(request: Request, data: SourcePayload):
+    from fwmigrate.application.collection.connection import CollectionConnectionService
+
+    try:
+        req = _require_collection_request(request, data.model_dump())
+        return CollectionConnectionService(dependencies_from(request)).test_connection(req)
+    except PermissionError:
+        return error_json(403, "Remote live collection is disabled on this server.")
+    except ValueError:
+        return error_json(400, "Invalid collection request.")
+
+
+@router.post("/api/collection/discover")
+async def discover_collection_targets(request: Request, data: SourcePayload):
+    from fwmigrate.application.collection.connection import CollectionConnectionService
+
+    try:
+        req = _require_collection_request(request, data.model_dump())
+        return CollectionConnectionService(dependencies_from(request)).discover_targets(req)
+    except PermissionError:
+        return error_json(403, "Remote live collection is disabled on this server.")
+    except ValueError as exc:
+        msg = str(exc) if "Target discovery is not supported" in str(exc) else "Invalid collection request."
+        return error_json(400, msg)
+
+
+@router.post("/api/collection/collect")
+async def collect_configuration(request: Request, data: SourcePayload):
+    from fwmigrate.application.collection.collect import CollectionService
+
+    try:
+        req = _require_collection_request(request, data.model_dump())
+        return CollectionService(dependencies_from(request)).collect(req, session_id=session_id_from(request))
+    except PermissionError:
+        return error_json(403, "Remote live collection is disabled on this server.")
+    except ValueError:
+        return error_json(400, "Invalid collection request.")
+
+
 @router.post("/api/extract/excel")
 async def extract_excel(request: Request, data: SourcePayload):
     from fwmigrate.application.source.export import SourceExportService

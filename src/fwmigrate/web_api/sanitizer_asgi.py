@@ -24,7 +24,7 @@ def _parse_keywords(raw: object) -> tuple[str, ...]:
 
 
 class SanitizeRequest(BaseModel):
-    """JSON body contract matching the existing Flask /api/source/sanitize route."""
+    """JSON body contract for POST /api/source/sanitize."""
 
     model_config = ConfigDict(extra="ignore")
     source_vendor: str | None = None

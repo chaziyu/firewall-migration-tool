@@ -143,7 +143,7 @@ function parseRequestTarget(request, body) {
   return {route, isTsf, format};
 }
 
-// Install compiled packages asynchronously before synchronous Flask dispatch.
+// Install compiled packages asynchronously before ASGI dispatch.
 async function prepareWasm(request, target) {
   const groups = manifest.wasmPackages || [];
   if (!groups.length) return;

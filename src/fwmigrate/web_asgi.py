@@ -298,7 +298,7 @@ def _create_tsf_bridge(host: Any) -> dict[str, Any]:
 
 
 def clear_temporary_state(host: Any) -> None:
-    """Release all session-scoped caches and temporary resources without importing Flask."""
+    """Release all session-scoped caches and temporary resources."""
     if host is None:
         return
     coordinator = host.extensions.get("source_session_coordinator")
@@ -321,7 +321,7 @@ def clear_temporary_state(host: Any) -> None:
 
 
 def touch_temporary_state(host: Any, owner_id: str | None) -> bool:
-    """Refresh idle deadlines for live resources owned by ``owner_id`` without importing Flask."""
+    """Refresh idle deadlines for live resources owned by ``owner_id``."""
     if host is None or not owner_id:
         return False
     touched = False
@@ -490,7 +490,7 @@ def create_asgi_app(
         from fwmigrate.web_api.source_asgi import router as source_router
         from fwmigrate.web_api.tsf_asgi import router as tsf_router
 
-        routers = (
+        router_list: list[APIRouter] = [
             reference_router,
             source_router,
             sanitizer_router,
@@ -500,7 +500,13 @@ def create_asgi_app(
             conversion_router,
             backup_router,
             tsf_router,
-        )
+        ]
+        if not app.state.config.get("BROWSER_RUNTIME", False):
+            from fwmigrate.web_api.frontend_asgi import router as frontend_router
+            from fwmigrate.web_api.update_asgi import router as update_router
+
+            router_list.extend([frontend_router, update_router])
+        routers = tuple(router_list)
     for router in routers:
         app.include_router(router)
 
