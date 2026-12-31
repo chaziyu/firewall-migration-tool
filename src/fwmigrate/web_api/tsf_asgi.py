@@ -68,6 +68,27 @@ def _require_scan_owner(request: Request, ctx: dict[str, Any], scan_id: str) -> 
         raise AccessDeniedError("Access denied for this TSF scan.")
 
 
+@router.post("/api/tsf/open-local")
+async def tsf_open_local(request: Request, data: TsfPayload):
+    consume = request.scope.get("fwmigrate.consume_tsf_file")
+    if (
+        request.app.state.config.get("BROWSER_RUNTIME")
+        or request.app.state.config.get("WEB_MODE") != "local"
+        or not request.scope.get("fwmigrate.authenticated_desktop")
+        or not callable(consume)
+    ):
+        return error_json(403, "Native TSF file selection is unavailable.")
+    token = data.model_dump().get("file_token")
+    selected = consume(token) if isinstance(token, str) and len(token) == 32 else None
+    if selected is None:
+        return error_json(400, "TSF selection expired or changed. Select the archive again.")
+    ctx = _ctx(request)
+    bridge = request.app.state.tsf_bridge
+    payload = bridge["start_upload"](selected[0].name, owner=session_id_from(request), mounted_path=selected[0])
+    del ctx
+    return JSONResponse(content=payload, status_code=202)
+
+
 @router.post("/api/tsf/upload")
 async def tsf_upload(request: Request):
     bridge = request.app.state.tsf_bridge

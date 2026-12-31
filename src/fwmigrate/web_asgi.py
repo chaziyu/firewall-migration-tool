@@ -502,10 +502,11 @@ def create_asgi_app(
             tsf_router,
         ]
         if not app.state.config.get("BROWSER_RUNTIME", False):
+            from fwmigrate.web_api.chat_asgi import router as chat_router
             from fwmigrate.web_api.frontend_asgi import router as frontend_router
             from fwmigrate.web_api.update_asgi import router as update_router
 
-            router_list.extend([frontend_router, update_router])
+            router_list.extend([frontend_router, update_router, chat_router])
         routers = tuple(router_list)
     for router in routers:
         app.include_router(router)
