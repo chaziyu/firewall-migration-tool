@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -11,8 +10,8 @@ from pydantic import BaseModel, ConfigDict
 from fwmigrate.application.sanitizer import SanitizerService
 from fwmigrate.web_api.sanitizer import _parse_keywords
 from fwmigrate.web_asgi import dependencies_from, session_id_from
-from fwmigrate.web_support.file_source import read_bounded
-from fwmigrate.web_support.reporting import SourceSizeError, _parse_bool
+from fwmigrate.web_support.asgi_transport import mounted_file_from, read_mounted_file
+from fwmigrate.web_support.reporting import _parse_bool
 
 router = APIRouter()
 
@@ -35,17 +34,12 @@ class SanitizeRequest(BaseModel):
 async def source_sanitize(request: Request, data: SanitizeRequest | None = None) -> dict[str, Any]:
     deps = dependencies_from(request)
     svc = SanitizerService(deps)
-    mounted = request.scope.get("fwmigrate.browser_mount")
-    if mounted:
-        limit = int(deps.max_source_bytes)
-        if os.stat(mounted).st_size > limit:
-            raise SourceSizeError("Source configuration exceeds the size limit.")
-        form = request.scope.get("fwmigrate.browser_form") or {}
+    mount = mounted_file_from(request)
+    if mount is not None:
+        path, form = mount
         mask_raw = form.get("mask_comments")
-        with open(mounted, "rb") as stream:
-            raw_bytes = read_bounded(stream, max_bytes=limit)
         return svc.sanitize(
-            raw_bytes=raw_bytes,
+            raw_bytes=read_mounted_file(path, max_bytes=int(deps.max_source_bytes)),
             filename=str(form.get("filename") or "configuration"),
             source_vendor=str(form.get("source_vendor") or form.get("vendor") or ""),
             mode=str(form.get("mode") or "secrets_only").strip(),

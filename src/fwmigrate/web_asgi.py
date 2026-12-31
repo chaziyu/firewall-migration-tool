@@ -34,7 +34,6 @@ from fwmigrate.web_support.request_controls import (
 from fwmigrate.web_support.request_source import build_app_dependencies_from_app
 
 _LOGGER = logging.getLogger(__name__)
-_STREAM_CHUNK = 64 * 1024
 _SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
@@ -46,31 +45,7 @@ _SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 )
 
 
-def error_json(
-    status: int,
-    message: str,
-    *,
-    error_code: str | None = None,
-    headers: dict[str, str] | None = None,
-) -> JSONResponse:
-    """Return the standard safe JSON error envelope."""
-    body: dict[str, Any] = {"success": False, "error": message}
-    if error_code:
-        body["error_code"] = error_code
-    return JSONResponse(status_code=status, content=body, headers=headers)
-
-
-async def iter_stream_and_close(stream: Any, on_close: Any = None):
-    """Yield bounded chunks from a file/artifact stream and always close resources."""
-    try:
-        while chunk := stream.read(_STREAM_CHUNK):
-            yield chunk
-    finally:
-        try:
-            stream.close()
-        finally:
-            if on_close is not None:
-                on_close()
+from fwmigrate.web_support.asgi_transport import error_json, iter_stream_and_close  # noqa: F401
 
 
 def session_id_from(request: Request) -> str | None:
