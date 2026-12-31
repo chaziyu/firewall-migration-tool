@@ -128,6 +128,65 @@ def register_tsf_routes(app) -> None:
         atexit.register(sessions.cleanup_all)
         app.extensions["tsf_cleanup_all"] = sessions.cleanup_all
 
+    def _asgi_start_upload(filename, *, owner, mounted_path=None, stream=None, progress=None):
+        initialize_services()
+        from fwmigrate.application.tsf.ingestion import TsfBusyError
+
+        extract_budget = None
+        max_active = app.config.get("TSF_MAX_ACTIVE_SESSIONS")
+        retained_budget = app.config.get("TSF_RETAINED_BYTES_BUDGET")
+        if max_active is not None or retained_budget is not None:
+            sessions.prune_missing_sessions()
+            if max_active is not None and len(sessions.active_sessions) >= int(max_active):
+                raise TsfBusyError("Close an existing TSF archive before opening another.")
+            if retained_budget is not None:
+                remaining = int(retained_budget) - sessions.retained_bytes()
+                if remaining <= 0:
+                    raise SourceLimitError("TSF extraction budget exhausted. Close an archive first.")
+                extract_budget = min(int(app.config["TSF_MAX_EXTRACT_BYTES"]), remaining)
+        payload = ingestion.start_upload(
+            filename=filename, stream=stream, mounted_path=mounted_path, progress=progress,
+            extract_budget=extract_budget,
+            max_zip_mb=int(app.config["TSF_MAX_ZIP_MB"]),
+            ttl_hours=float(app.config.get("TSF_SESSION_TTL_HOURS", 6)),
+        )
+        if owner and payload.get("job_id"):
+            with shared_lock:
+                job_owners[payload["job_id"]] = owner
+        if browser:
+            prog = job_tracker.get_job(payload["job_id"])
+            sid = prog.get("session_id")
+            if sid:
+                with shared_lock:
+                    session_owners[sid] = owner
+                    session_info[sid] = {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)}
+                sessions.set_owner(sid, owner)
+        return payload
+
+    def _asgi_resolve_download(session_id: str, path: str, *, caller: str | None):
+        initialize_services()
+        if session_id:
+            with shared_lock:
+                owner = session_owners.get(session_id)
+            if owner is not None and owner != caller:
+                raise AccessDeniedError("Access denied for this TSF session.")
+            sessions.touch_session(session_id, owner=owner)
+        readers = ExitStack()
+        try:
+            if session_id:
+                readers.enter_context(sessions.pin_session(session_id))
+            resolved, download_name = sessions.resolve_download_file(session_id, path)
+            return resolved, download_name, readers
+        except BaseException:
+            readers.close()
+            raise
+
+    app.extensions["tsf_asgi_bridge"] = {
+        "ensure_initialized": initialize_services,
+        "start_upload": _asgi_start_upload,
+        "resolve_download": _asgi_resolve_download,
+    }
+
     if not browser:
         initialize_services()
 

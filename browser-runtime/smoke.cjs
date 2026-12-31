@@ -190,6 +190,7 @@ function syntheticFmcArchive() {
           evidence_id: data.evidence_id, source_name: 'synthetic.conf', excel_profile: 'fast',
         })});
       if (!exportResponse.ok) throw new Error('Excel: ' + exportResponse.status + ' ' + (await exportResponse.text()).slice(0, 500));
+      if (exportResponse.headers.get('x-fmt-dispatch') !== 'asgi') throw new Error('Excel export did not run via ASGI');
       const bytes = new Uint8Array(await exportResponse.arrayBuffer());
       if (!globalThis.fwmigrateBrowserDiagnostics().some(row => row.excelPackageLoaded)) throw new Error('Excel package did not load on export');
       const fullResponse = await fetch('/api/extract/excel', {method: 'POST',
@@ -273,15 +274,19 @@ function syntheticFmcArchive() {
         return response;
       };
       const jsonPost = (path, payload) => get(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-      const upload = await (await get('/api/tsf/upload', {method:'POST',
-        headers:{'Content-Type':'application/octet-stream'}, body:file})).json();
+      const uploadRes = await get('/api/tsf/upload', {method:'POST',
+        headers:{'Content-Type':'application/octet-stream'}, body:file});
+      if (uploadRes.headers.get('x-fmt-dispatch') !== 'asgi') throw new Error('TSF upload did not run via ASGI');
+      const upload = await uploadRes.json();
       const job = await (await get('/api/tsf/progress/' + upload.job_id)).json();
       if (job.status !== 'done') throw new Error('TSF job: ' + JSON.stringify(job));
       const sid = job.session_id;
       try {
         const files = await (await get('/api/tsf/files?session_id=' + sid)).json();
         const preview = await (await get('/api/tsf/file?session_id=' + sid + '&path=show_system_info.txt')).json();
-        const downloaded = await (await get('/api/tsf/download?session_id=' + sid + '&path=show_system_info.txt')).text();
+        const downloadRes = await get('/api/tsf/download?session_id=' + sid + '&path=show_system_info.txt');
+        if (downloadRes.headers.get('x-fmt-dispatch') !== 'asgi') throw new Error('TSF download did not run via ASGI');
+        const downloaded = await downloadRes.text();
         const signatures = {};
         for (const format of ['excel','word','pdf']) {
           const out = await jsonPost('/api/tsf/health/export', {session_id:sid, format});

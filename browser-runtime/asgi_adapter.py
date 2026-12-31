@@ -10,14 +10,32 @@ _app = None
 _origin = None
 _max_request_bytes = 64 * 1024 * 1024
 _max_response_bytes = 48 * 1024 * 1024
-_ALLOWED_ROUTE = "/api/source/sanitize"
+_ALLOWED_ROUTES = frozenset({
+    ("POST", "/api/source/sanitize"),
+    ("POST", "/api/extract/excel"),
+    ("POST", "/api/tsf/upload"),
+    ("GET", "/api/tsf/download"),
+    ("POST", "/api/session/reset"),
+})
+_MOUNT_ROUTES = frozenset({
+    ("POST", "/api/source/sanitize"),
+    ("POST", "/api/tsf/upload"),
+})
 _STRIP_REQ = frozenset({"host", "cookie", "content-length", "authorization"})
 _STRIP_RESP = frozenset({"set-cookie", "content-length", "content-encoding", "transfer-encoding", "connection"})
 _MIB = 1024 * 1024
 
 
+class _ResponseLimitExceeded(BaseException):
+    """Aborts ASGI streaming immediately without triggering app Exception handlers."""
+
+    def __init__(self, size_bytes: int) -> None:
+        super().__init__(size_bytes)
+        self.size_bytes = size_bytes
+
+
 def initialize() -> str:
-    """Lazily construct the FastAPI sanitizer app sharing WSGI runtime state."""
+    """Lazily construct the FastAPI PoC app sharing WSGI runtime state."""
     global _app, _origin, _max_request_bytes, _max_response_bytes
     if _app is not None:
         return json.dumps({"asgiInitMs": 0, "reused": True})
@@ -37,22 +55,27 @@ def _reply(status: int, payload: dict):
 
 
 async def dispatch(metadata: str, body: bytes, mounted=None, progress=None):
-    """Dispatch POST /api/source/sanitize directly to FastAPI with bounded I/O."""
-    del progress
+    """Dispatch allowlisted PoC routes directly to FastAPI with bounded streaming."""
     if _app is None:
         initialize()
     request = json.loads(metadata)
     if not isinstance(request, dict) or not isinstance(request.get("path"), str) or not isinstance(request.get("method"), str):
         return _reply(400, {"success": False, "error": "Invalid local API request"})
     parsed = urlsplit(request["path"])
-    if parsed.scheme or parsed.netloc or parsed.path.rstrip("/") != _ALLOWED_ROUTE:
+    route = parsed.path.rstrip("/")
+    method = request["method"]
+    if parsed.scheme or parsed.netloc or not route.startswith("/api/"):
         return _reply(404, {"success": False, "error": "Unknown local API"})
-    if request["method"] != "POST":
-        return _reply(405, {"success": False, "error": "Method not allowed"})
+    if (method, route) not in _ALLOWED_ROUTES:
+        if any(p == route for _, p in _ALLOWED_ROUTES):
+            return _reply(405, {"success": False, "error": "Method not allowed"})
+        return _reply(404, {"success": False, "error": "Unknown local API"})
     if len(body) > _max_request_bytes:
         return _reply(413, {"success": False, "error": "Browser request exceeds 64 MiB. Use the desktop application for this configuration."})
     if mounted is not None and not isinstance(mounted, str):
         return _reply(400, {"success": False, "error": "Invalid mounted file path"})
+    if mounted and (method, route) not in _MOUNT_ROUTES:
+        return _reply(403, {"success": False, "error": "Unsupported mounted file operation"})
 
     origin = urlsplit(_origin or "http://localhost")
     scheme, host = origin.scheme or "http", origin.hostname or "localhost"
@@ -64,15 +87,16 @@ async def dispatch(metadata: str, body: bytes, mounted=None, progress=None):
 
     scope = {
         "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1",
-        "method": "POST", "scheme": scheme, "path": parsed.path, "raw_path": parsed.path.encode("latin-1"),
+        "method": method, "scheme": scheme, "path": parsed.path, "raw_path": parsed.path.encode("latin-1"),
         "query_string": parsed.query.encode("latin-1"), "root_path": "", "headers": headers,
         "client": ("192.0.2.1", 0), "server": (host, origin.port or (443 if scheme == "https" else 80)),
+        "fwmigrate.browser_progress": progress,
     }
     if mounted:
         scope["fwmigrate.browser_mount"] = mounted
         scope["fwmigrate.browser_form"] = request.get("form") if isinstance(request.get("form"), dict) else {}
 
-    sent, status, out_headers, declared, exceeded = False, 500, [], None, None
+    sent, status, out_headers, declared = False, 500, [], None
     payload = bytearray()
 
     async def receive():
@@ -83,7 +107,7 @@ async def dispatch(metadata: str, body: bytes, mounted=None, progress=None):
         return {"type": "http.disconnect"}
 
     async def send(message):
-        nonlocal status, out_headers, declared, exceeded
+        nonlocal status, out_headers, declared
         if message["type"] == "http.response.start":
             status = int(message.get("status", 500))
             for rk, rv in message.get("headers") or ():
@@ -97,20 +121,21 @@ async def dispatch(metadata: str, body: bytes, mounted=None, progress=None):
                 if low not in _STRIP_RESP:
                     out_headers.append([k, v])
             if declared is not None and declared > _max_response_bytes:
-                exceeded = declared
-        elif message["type"] == "http.response.body" and exceeded is None:
+                raise _ResponseLimitExceeded(declared)
+        elif message["type"] == "http.response.body":
             chunk = message.get("body") or b""
             if chunk:
                 if len(payload) + len(chunk) > _max_response_bytes:
-                    exceeded = declared or (len(payload) + len(chunk))
+                    size = declared or (len(payload) + len(chunk))
                     payload.clear()
-                else:
-                    payload.extend(chunk)
+                    raise _ResponseLimitExceeded(size)
+                payload.extend(chunk)
 
-    await _app(scope, receive, send)
-    if exceeded is not None:
+    try:
+        await _app(scope, receive, send)
+    except _ResponseLimitExceeded as exc:
         return _reply(413, {
-            "success": False, "error_code": "browser_response_limit", "response_bytes": exceeded,
-            "error": f"Local response exceeds 48 MiB during local operation ({exceeded / _MIB:.1f} MiB). Use the desktop application for this configuration.",
+            "success": False, "error_code": "browser_response_limit", "response_bytes": exc.size_bytes,
+            "error": f"Local response exceeds 48 MiB during local operation ({exc.size_bytes / _MIB:.1f} MiB). Use the desktop application for this configuration.",
         })
     return status, json.dumps(out_headers), bytes(payload)

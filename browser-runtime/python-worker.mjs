@@ -303,7 +303,14 @@ self.onmessage = ({data}) => {
         self.postMessage({type: 'archive-progress', id, stage: 'indexing', fraction: null});
       }
       stage = 'dispatch';
-      const isAsgi = request.method === 'POST' && target.route === '/api/source/sanitize';
+      const asgiRoutes = new Set([
+        'POST /api/source/sanitize',
+        'POST /api/extract/excel',
+        'POST /api/tsf/upload',
+        'GET /api/tsf/download',
+        'POST /api/session/reset',
+      ]);
+      const isAsgi = asgiRoutes.has(request.method + ' ' + target.route);
       let asgiInitMs = null;
       setGlobal('browser_request', JSON.stringify(request));
       setGlobal('browser_body', new Uint8Array(body));

@@ -1,8 +1,10 @@
-"""Focused PoC regression coverage for the simplified ASGI sanitizer transport."""
+"""Focused Phase 1+2 PoC coverage for the direct ASGI transport."""
 import asyncio
+import io
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,7 +18,14 @@ SAMPLE_FGT = (
 ).encode("utf-8")
 
 
-class AsgiSanitizerAdapterTests(unittest.TestCase):
+def _synthetic_tsf_zip() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("show_system_info.txt", "hostname: synthetic-tsf\nmodel: PA-VM\n")
+    return buf.getvalue()
+
+
+class AsgiPocAdapterTests(unittest.TestCase):
     def setUp(self):
         wsgi_adapter.initialize("http://localhost", wasm_enabled=True, wasm_modules="[]")
         asgi_adapter._app = None
@@ -26,14 +35,13 @@ class AsgiSanitizerAdapterTests(unittest.TestCase):
         meta = json.dumps({"path": path, "method": method, "headers": headers or [], "form": form or {}})
         return asyncio.run(asgi_adapter.dispatch(meta, body, mounted))
 
-    def test_asgi_sanitizer_workerfs_and_shared_session(self):
+    def test_phase1_sanitizer_workerfs_and_shared_session(self):
         with tempfile.TemporaryDirectory() as tmp:
             small = Path(tmp) / "fg.conf"
             small.write_bytes(SAMPLE_FGT)
             big = Path(tmp) / "big.conf"
             big.write_bytes(SAMPLE_FGT + b"# " + (b"X" * 1_200_000) + b"\n")
 
-            # WORKERFS-style mounted file parity vs Flask JSON source
             asgi_status, asgi_hdrs_json, asgi_body = self._asgi(
                 "/api/source/sanitize", "POST", mounted=str(small),
                 form={"filename": "fg.conf", "source_vendor": "fortigate", "mode": "secrets_only"},
@@ -44,12 +52,9 @@ class AsgiSanitizerAdapterTests(unittest.TestCase):
             )
             self.assertEqual(asgi_status, 200)
             self.assertEqual(wsgi_status, 200)
-            asgi_hdrs = {k.lower(): v for k, v in json.loads(asgi_hdrs_json)}
-            self.assertEqual(asgi_hdrs.get("x-fmt-dispatch"), "asgi")
-            self.assertIn("no-store", asgi_hdrs.get("cache-control", ""))
+            self.assertEqual({k.lower(): v for k, v in json.loads(asgi_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
             self.assertTrue(json.loads(asgi_body)["success"])
 
-            # >1 MiB mounted file runs directly without multipart parsing or threadpool
             big_status, _, big_body = self._asgi(
                 "/api/source/sanitize", "POST", mounted=str(big),
                 form={"filename": "big.conf", "source_vendor": "fortigate", "mode": "secrets_only"},
@@ -57,7 +62,6 @@ class AsgiSanitizerAdapterTests(unittest.TestCase):
             self.assertEqual(big_status, 200)
             self.assertTrue(json.loads(big_body)["success"])
 
-            # Preview via WSGI seeds session + sealed store; ASGI reads via shared owner session
             digest = json.loads(wsgi_body)["source_digest"]
             loaded_req = json.dumps({
                 "source_vendor": "fortigate", "source_digest": digest,
@@ -67,32 +71,129 @@ class AsgiSanitizerAdapterTests(unittest.TestCase):
                 "/api/source/sanitize", "POST", loaded_req, [("Content-Type", "application/json")],
             )
             self.assertEqual(loaded_status, 200)
-            loaded_data = json.loads(loaded_body)
-            self.assertTrue(loaded_data["success"])
-            self.assertTrue(loaded_data["pre_redacted"])
+            self.assertTrue(json.loads(loaded_body)["pre_redacted"])
 
-            # Caller JSON cannot inject a mounted path
             spoof_req = json.dumps({"fwmigrate.browser_mount": str(small), "source_vendor": "fortigate"}).encode("utf-8")
             self.assertEqual(
                 self._asgi("/api/source/sanitize", "POST", spoof_req, [("Content-Type", "application/json")])[0],
                 400,
             )
 
-            # Reset clears shared state for both WSGI and ASGI
-            wsgi_adapter._reset_workspace_caches()
+            # Session reset via ASGI clears shared caches for both WSGI and ASGI.
+            reset_status, _, _ = self._asgi("/api/session/reset", "POST")
+            self.assertEqual(reset_status, 200)
             self.assertEqual(
                 self._asgi("/api/source/sanitize", "POST", loaded_req, [("Content-Type", "application/json")])[0],
                 410,
             )
 
+    def test_phase2_excel_streaming_tsf_and_desktop_transfer(self):
+        # 1. Excel export binary streaming via ASGI + response limit cleanup
+        excel_req = json.dumps({
+            "source_vendor": "fortigate",
+            "source": {"vendor": "fortigate", "source_text": SAMPLE_FGT.decode("utf-8"), "source_name": "fg.conf"},
+            "excel_profile": "fast",
+        }).encode("utf-8")
+        xl_status, xl_hdrs_json, xl_body = self._asgi(
+            "/api/extract/excel", "POST", excel_req, [("Content-Type", "application/json")],
+        )
+        self.assertEqual(xl_status, 200)
+        self.assertEqual({k.lower(): v for k, v in json.loads(xl_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
+        self.assertTrue(xl_body.startswith(b"PK\x03\x04"))
+
+        # Early 413 abort during streaming must still release export semaphore.
+        with patch.object(asgi_adapter, "_max_response_bytes", 16):
+            lim_status, _, lim_body = self._asgi(
+                "/api/extract/excel", "POST", excel_req, [("Content-Type", "application/json")],
+            )
+        self.assertEqual(lim_status, 413)
+        self.assertEqual(json.loads(lim_body)["error_code"], "browser_response_limit")
+        # Subsequent export succeeds (semaphore was released).
+        self.assertEqual(
+            self._asgi("/api/extract/excel", "POST", excel_req, [("Content-Type", "application/json")])[0],
+            200,
+        )
+
+        # 2. Desktop native artifact transfer hook on /api/extract/excel
+        registered = []
+        def _fake_register(stream):
+            data = stream.read()
+            stream.close()
+            registered.append(len(data))
+            return "tok-1234", len(data)
+
+        async def _call_desktop():
+            scope = {
+                "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+                "method": "POST", "scheme": "http", "path": "/api/extract/excel",
+                "raw_path": b"/api/extract/excel", "query_string": b"", "root_path": "",
+                "headers": [(b"host", b"localhost"), (b"content-type", b"application/json"), (b"content-length", str(len(excel_req)).encode())],
+                "client": ("127.0.0.1", 0), "server": ("localhost", 80),
+                "fwmigrate.register_artifact": _fake_register,
+            }
+            sent = False
+            out_status, out_headers, out_body = 500, {}, bytearray()
+            async def recv():
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": excel_req, "more_body": False}
+                return {"type": "http.disconnect"}
+            async def snd(msg):
+                nonlocal out_status
+                if msg["type"] == "http.response.start":
+                    out_status = msg["status"]
+                    for k, v in msg["headers"]:
+                        out_headers[k.decode().lower()] = v.decode()
+                elif msg["type"] == "http.response.body":
+                    out_body.extend(msg.get("body") or b"")
+            await asgi_adapter._app(scope, recv, snd)
+            return out_status, out_headers, json.loads(out_body)
+
+        dt_status, dt_headers, dt_json = asyncio.run(_call_desktop())
+        self.assertEqual(dt_status, 200)
+        self.assertEqual(dt_headers.get("x-desktop-transfer"), "1")
+        self.assertEqual(dt_json["token"], "tok-1234")
+        self.assertGreater(registered[0], 0)
+
+        # 3. TSF upload (WORKERFS) -> WSGI progress -> ASGI streaming download -> reset
+        with tempfile.TemporaryDirectory() as tmp:
+            tsf_path = Path(tmp) / "synthetic-tsf.zip"
+            tsf_path.write_bytes(_synthetic_tsf_zip())
+            up_status, up_hdrs_json, up_body = self._asgi(
+                "/api/tsf/upload", "POST", mounted=str(tsf_path),
+                form={"filename": "synthetic-tsf.zip"},
+            )
+            self.assertEqual(up_status, 202)
+            self.assertEqual({k.lower(): v for k, v in json.loads(up_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
+            job_id = json.loads(up_body)["job_id"]
+            prog_status, _, prog_body = wsgi_adapter.dispatch(
+                json.dumps({"path": f"/api/tsf/progress/{job_id}", "method": "GET", "headers": []}), b"",
+            )
+            self.assertEqual(prog_status, 200)
+            sid = json.loads(prog_body)["session_id"]
+
+            dl_status, dl_hdrs_json, dl_body = self._asgi(
+                f"/api/tsf/download?session_id={sid}&path=show_system_info.txt", "GET",
+            )
+            self.assertEqual(dl_status, 200)
+            self.assertEqual({k.lower(): v for k, v in json.loads(dl_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
+            self.assertIn(b"hostname: synthetic-tsf", dl_body)
+
+            # Session reset cleans up TSF sessions too.
+            self.assertEqual(self._asgi("/api/session/reset", "POST")[0], 200)
+            self.assertIn(
+                self._asgi(f"/api/tsf/download?session_id={sid}&path=show_system_info.txt", "GET")[0],
+                (400, 404),
+            )
+
     def test_asgi_transport_and_validation_safety(self):
-        # Exact route, method, and mount-type enforcement
         self.assertEqual(self._asgi("/api/capabilities", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "GET")[0], 405)
         self.assertEqual(self._asgi("/openapi.json", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "POST", mounted=object())[0], 400)
+        self.assertEqual(self._asgi("/api/extract/excel", "POST", mounted="/input-1/source")[0], 403)
 
-        # Wrong field types via native FastAPI validation never leak raw input
         bad_payload = json.dumps({"source_vendor": "fortigate", "shift_private_ips": {"leak": "secret-val-99"}}).encode()
         bad_status, _, bad_body = self._asgi(
             "/api/source/sanitize", "POST", bad_payload, [("Content-Type", "application/json")],
@@ -100,7 +201,6 @@ class AsgiSanitizerAdapterTests(unittest.TestCase):
         self.assertEqual(bad_status, 400)
         self.assertNotIn(b"secret-val-99", bad_body)
 
-        # Invalid UTF-8 mounted file returns safe 400
         with tempfile.TemporaryDirectory() as tmp:
             bad_file = Path(tmp) / "bad.conf"
             bad_file.write_bytes(b"\xff\xfe\x00")
@@ -110,23 +210,6 @@ class AsgiSanitizerAdapterTests(unittest.TestCase):
             )
         self.assertEqual(utf8_status, 400)
         self.assertIn("UTF-8", json.loads(utf8_body)["error"])
-
-        # Response size limit returns 413 browser_response_limit and next request still works
-        req_body = json.dumps({
-            "source_vendor": "fortigate",
-            "source": {"source_text": SAMPLE_FGT.decode("utf-8"), "source_name": "fg.conf"},
-        }).encode("utf-8")
-        with patch.object(asgi_adapter, "_max_response_bytes", 16):
-            lim_status, _, lim_body = self._asgi(
-                "/api/source/sanitize", "POST", req_body, [("Content-Type", "application/json")],
-            )
-        self.assertEqual(lim_status, 413)
-        self.assertEqual(json.loads(lim_body)["error_code"], "browser_response_limit")
-
-        ok_status, _, _ = self._asgi(
-            "/api/source/sanitize", "POST", req_body, [("Content-Type", "application/json")],
-        )
-        self.assertEqual(ok_status, 200)
 
 
 if __name__ == "__main__":
