@@ -33,7 +33,14 @@ def _ctx(request: Request) -> dict[str, Any]:
     bridge = request.app.state.tsf_bridge
     if bridge is None:
         raise ValidationError("TSF service is unavailable.")
-    return bridge["context"]()
+    bridge["ensure_initialized"]()
+    ext = request.app.state.extensions
+    return {
+        "lock": ext["tsf_jobs_lock"],
+        "job_tracker": ext["tsf_job_tracker"],
+        "sessions": ext["tsf_session_manager"],
+        "log_service": ext["tsf_log_service"],
+    }
 
 
 def _check_export_format(request: Request, fmt: str) -> None:
@@ -46,8 +53,7 @@ def _check_export_format(request: Request, fmt: str) -> None:
 def _pin_session(request: Request, ctx: dict[str, Any], session_id: str, *, touch: bool = True, pin: bool = True):
     if session_id:
         caller = session_id_from(request)
-        with ctx["lock"]:
-            owner = ctx["session_owners"].get(session_id)
+        owner = ctx["sessions"].get_owner(session_id)
         if owner is not None and owner != caller:
             raise AccessDeniedError("Access denied for this TSF session.")
         if touch:
@@ -63,8 +69,7 @@ def _require_scan_owner(request: Request, ctx: dict[str, Any], scan_id: str) -> 
     if not scan_id:
         return
     caller = session_id_from(request)
-    with ctx["lock"]:
-        owner = ctx["scan_owners"].get(scan_id)
+    owner = ctx["log_service"].get_scan_owner(scan_id)
     if owner is not None and owner != caller:
         raise AccessDeniedError("Access denied for this TSF scan.")
 
@@ -156,21 +161,17 @@ async def tsf_download(request: Request, session_id: str = "", path: str = ""):
 async def tsf_progress(request: Request, job_id: str):
     ctx = _ctx(request)
     caller = session_id_from(request)
-    with ctx["lock"]:
-        owner = ctx["job_owners"].get(job_id)
+    owner = ctx["job_tracker"].get_owner(job_id)
     if owner is not None and owner != caller:
         raise AccessDeniedError("Access denied for this TSF job.")
     prog = ctx["job_tracker"].get_job(job_id)
     tsf_sid = prog.get("session_id")
     if tsf_sid:
         sessions = ctx["sessions"]
-        with ctx["lock"]:
-            owner = ctx["job_owners"].get(job_id) or caller
-            if tsf_sid in sessions.active_sessions:
-                ctx["session_info"].setdefault(tsf_sid, {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)})
-            if owner and tsf_sid in sessions.active_sessions:
-                ctx["session_owners"].setdefault(tsf_sid, owner)
-        sessions.set_owner(tsf_sid, owner)
+        resolved_owner = owner or caller
+        sessions.set_metadata(tsf_sid, {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)})
+        if sessions.get_owner(tsf_sid) is None:
+            sessions.set_owner(tsf_sid, resolved_owner)
     return prog
 
 
@@ -352,8 +353,7 @@ async def tsf_tac_export(request: Request, data: TsfPayload):
     try:
         ctx = _ctx(request)
         with _pin_session(request, ctx, data.session_id):
-            with ctx["lock"]:
-                info = dict(ctx["session_info"].get(data.session_id, {}))
+            info = ctx["sessions"].get_metadata(data.session_id)
             artifact = export_tsf_tac_report(ctx["sessions"].require_index(data.session_id), payload, info)
         return stream_artifact_response(request, artifact, on_close=release)
     except BaseException:
@@ -479,8 +479,7 @@ async def tsf_logs_analyze(request: Request):
                 cursor=payload.get("cursor"),
             )
     if owner and result.get("scan_id"):
-        with ctx["lock"]:
-            ctx["scan_owners"][result["scan_id"]] = owner
+        ctx["log_service"].set_scan_owner(result["scan_id"], owner)
     return result
 
 

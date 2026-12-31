@@ -234,6 +234,52 @@ class _DesktopTransferStore:
             self._remove(path)
             raise
 
+    async def register_async_stream(self, receive: Any, size: int) -> str:
+        """Stream an ASGI HTTP body directly to disk without buffering it in memory."""
+        import asyncio
+
+        if not 0 <= size <= MAX_DESKTOP_SAVE_BYTES:
+            raise ValueError("Export exceeds desktop save size limit")
+        now = time.monotonic()
+        with self._lock:
+            self._prune_locked(now)
+            if len(self._entries) + self._pending >= self._max_entries:
+                raise ValueError("Too many pending desktop transfers")
+            self._pending += 1
+        path = Path(self._temp_dir.name) / (secrets.token_hex(24) + ".bin")
+        written = 0
+        reserved = True
+        try:
+            with path.open("xb") as output:
+                while True:
+                    message = await receive()
+                    if message["type"] == "http.disconnect":
+                        break
+                    chunk = message.get("body") or b""
+                    if chunk:
+                        written += len(chunk)
+                        if written > size:
+                            raise ValueError("Export exceeds desktop save size limit")
+                        await asyncio.to_thread(output.write, chunk)
+                    if not message.get("more_body", False):
+                        break
+                if written != size:
+                    raise ValueError("Export upload ended before its declared size")
+                await asyncio.to_thread(output.flush)
+                await asyncio.to_thread(os.fsync, output.fileno())
+            with self._lock:
+                self._pending -= 1
+                reserved = False
+                token = secrets.token_urlsafe(32)
+                self._entries[token] = (path, now + self._ttl_seconds)
+            return token
+        except BaseException:
+            if reserved:
+                with self._lock:
+                    self._pending -= 1
+            self._remove(path)
+            raise
+
     def consume(self, token: str) -> Path | None:
         """Consume a staged file, rejecting and closing stream-only transfers."""
         entry = self.consume_transfer(token)

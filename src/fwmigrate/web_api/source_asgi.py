@@ -18,6 +18,7 @@ from fwmigrate.application.source.intake import (
 from fwmigrate.web_asgi import dependencies_from, session_id_from
 from fwmigrate.web_support.asgi_transport import (
     error_json,
+    json_fast_response,
     mounted_file_from,
     read_mounted_file,
     read_source_upload_or_mount,
@@ -86,7 +87,7 @@ async def preview_source(request: Request):
 
             return SourcePreviewService(deps_local).build_preview(entry, defer_details=_parse_bool(form.get("defer_details")))
 
-        return await run_blocking(request, _exec)
+        return json_fast_response(await run_blocking(request, _exec))
     except VendorAutoDetectError as exc:
         return error_json(400, str(exc))
     except KeyError:
@@ -103,6 +104,17 @@ async def preview_section(request: Request, data: SourcePayload):
         return error_json(409, "Speculative loading is no longer supported")
     from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
 
+    def _exec_section():
+        entry, deps = _analyze(request, payload, vendor, use_cache=True)
+        service = SourcePreviewService(deps)
+        if relationship_id is not None:
+            return service.policy_relationships(entry, section, relationship_id)
+        if identity_request:
+            return service.identity_references(entry, section, identity_id)
+        if "page" in payload:
+            return service.build_section_page(entry, section, payload["page"])
+        return service.build_section(entry, section)
+
     if relationship_id is not None:
         from fwmigrate.source_reporting.policy_relationships import supported_relationship_section
 
@@ -114,8 +126,7 @@ async def preview_section(request: Request, data: SourcePayload):
             or any(ch not in "0123456789abcdef" for ch in relationship_id)
         ):
             return error_json(400, "Unsupported relationship request")
-        entry, deps = _analyze(request, payload, vendor, use_cache=True)
-        return SourcePreviewService(deps).policy_relationships(entry, section, relationship_id)
+        return json_fast_response(await run_blocking(request, _exec_section))
 
     identity_request = (
         vendor in ("fortigate", "palo_alto")
@@ -128,13 +139,7 @@ async def preview_section(request: Request, data: SourcePayload):
         identity_id is None and not is_supported_preview_section(vendor, section)
     ):
         return error_json(400, "Unsupported preview section")
-    entry, deps = _analyze(request, payload, vendor, use_cache=True)
-    service = SourcePreviewService(deps)
-    if identity_request:
-        return service.identity_references(entry, section, identity_id)
-    if "page" in payload:
-        return service.build_section_page(entry, section, payload["page"])
-    return service.build_section(entry, section)
+    return json_fast_response(await run_blocking(request, _exec_section))
 
 
 @router.post("/api/source-objects/analysis")
@@ -162,7 +167,7 @@ async def analyze_source_objects(request: Request, data: SourcePayload):
         result = await run_blocking(request, _exec)
         if "content" in result:
             return Response(content=result["content"], media_type=result["mime"])
-        return result
+        return json_fast_response(result)
     except OverflowError:
         return error_json(400, "Narrow the filters to export at most 1,048,575 results.")
 
@@ -199,7 +204,7 @@ async def _run_where_used(request: Request, data: SourcePayload, forced_vendor: 
     if vendor == "cisco_ftd" and isinstance(evidence, dict) and evidence.get("format") == "fmc-backup-session-v1":
         from fwmigrate.collection.contracts import CollectionError
 
-        workspace = request.app.state.host_app.extensions.get("fmc_backup_workspace")
+        workspace = request.app.state.extensions.get("fmc_backup_workspace")
         if workspace is None:
             return error_json(400, "FMC workspace expired.")
         try:
@@ -220,7 +225,7 @@ async def _run_where_used(request: Request, data: SourcePayload, forced_vendor: 
         entry, deps = _analyze(request, payload, vendor, use_cache=True)
         return {"success": True, **SourceAnalysisService(deps).search_where_used(entry, query)}
 
-    return await run_blocking(request, _exec)
+    return json_fast_response(await run_blocking(request, _exec))
 
 
 @router.post("/api/source/where-used")
@@ -361,10 +366,16 @@ async def extract_excel(request: Request):
             release_export()
             return error_json(400, "excel_profile must be one of: fast, full")
         vendor = deps.source_reporters.get(payload.get("source_vendor") or "fortigate").vendor_id
-        entry, deps = _analyze(request, payload, vendor, raw_bytes=raw_bytes, filename=filename, use_cache=True)
-        output = artifact_file_for_app(request.app.state.host_app)
-        artifact = SourceExportService(deps).export_excel(entry, profile=profile, output=output)
-        output = None
+
+        def _build_excel():
+            nonlocal output
+            entry, deps_local = _analyze(request, payload, vendor, raw_bytes=raw_bytes, filename=filename, use_cache=True)
+            output = artifact_file_for_app(request.app.state)
+            artifact_local = SourceExportService(deps_local).export_excel(entry, profile=profile, output=output)
+            output = None
+            return artifact_local
+
+        artifact = await run_blocking(request, _build_excel)
         return stream_artifact_response(request, artifact, on_close=release_export)
     except ExcelReportLimitError:
         if output is not None:

@@ -99,6 +99,17 @@ class TsfLogService:
         self.lock = lock or sessions.lock
         self._max_log_scans = max(1, int(max_log_scans))
         self.log_scans: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._scan_owners: dict[str, str] = {}
+
+    def set_scan_owner(self, scan_id: str, owner: str | None) -> None:
+        if not owner:
+            return
+        with self.lock:
+            self._scan_owners[scan_id] = owner
+
+    def get_scan_owner(self, scan_id: str) -> str | None:
+        with self.lock:
+            return self._scan_owners.get(scan_id)
 
     def _store_scan(self, rows: list[dict[str, Any]], limited: bool, session_id: str) -> str:
         scan_id = uuid.uuid4().hex
@@ -109,7 +120,8 @@ class TsfLogService:
                 "limited": limited,
             }
             while len(self.log_scans) > self._max_log_scans:
-                self.log_scans.popitem(last=False)
+                evicted_id, _ = self.log_scans.popitem(last=False)
+                self._scan_owners.pop(evicted_id, None)
         return scan_id
 
     def drop_session_scans(self, session_id: str) -> None:
@@ -117,10 +129,12 @@ class TsfLogService:
             stale_keys = [k for k, v in self.log_scans.items() if v.get("session_id") == session_id]
             for k in stale_keys:
                 self.log_scans.pop(k, None)
+                self._scan_owners.pop(k, None)
 
     def clear(self) -> None:
         with self.lock:
             self.log_scans.clear()
+            self._scan_owners.clear()
 
     def analyze_uploaded_stream(
         self,

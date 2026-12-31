@@ -38,6 +38,7 @@ class TsfSessionManager:
         self._session_locks: dict[str, OwnerLock] = {}
         self._session_expires: dict[str, float] = {}
         self._session_owners: dict[str, str] = {}
+        self._session_metadata: dict[str, dict[str, Any]] = {}
         self._session_pins: dict[str, int] = {}
         self._ttl_seconds = float(ttl_seconds)
         self._clock = clock
@@ -101,6 +102,19 @@ class TsfSessionManager:
         with self.lock:
             if session_id in self.active_sessions:
                 self._session_owners[session_id] = owner
+
+    def get_owner(self, session_id: str) -> str | None:
+        with self.lock:
+            return self._session_owners.get(session_id)
+
+    def set_metadata(self, session_id: str, info: dict[str, Any]) -> None:
+        with self.lock:
+            if session_id in self.active_sessions:
+                self._session_metadata.setdefault(session_id, info)
+
+    def get_metadata(self, session_id: str) -> dict[str, Any]:
+        with self.lock:
+            return dict(self._session_metadata.get(session_id, {}))
 
     @contextmanager
     def pin_session(self, session_id: str) -> Iterator[None]:
@@ -228,6 +242,7 @@ class TsfSessionManager:
             self._session_bytes.pop(session_id, None)
             self._session_expires.pop(session_id, None)
             self._session_owners.pop(session_id, None)
+            self._session_metadata.pop(session_id, None)
             self._session_pins.pop(session_id, None)
             lock = self._session_locks.pop(session_id, None)
         if lock is not None:
@@ -244,6 +259,7 @@ class TsfSessionManager:
             self._session_locks.clear()
             self._session_expires.clear()
             self._session_owners.clear()
+            self._session_metadata.clear()
             self._session_pins.clear()
         if self._on_cleanup_all is not None:
             self._on_cleanup_all()

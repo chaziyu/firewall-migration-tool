@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from fwmigrate.web_asgi import recover_app_orphans
 
-            recover_app_orphans(getattr(getattr(app, "state", None), "host_app", app))
+            recover_app_orphans(app.state)
         except Exception:
             pass
 
@@ -226,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
             if app is not None:
                 from fwmigrate.web_asgi import clear_temporary_state
 
-                clear_temporary_state(getattr(getattr(app, "state", None), "host_app", app))
+                clear_temporary_state(app.state)
         except Exception:
             pass
         try:

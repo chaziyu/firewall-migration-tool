@@ -132,15 +132,15 @@ def _start_maintenance_timer(
     def _run() -> None:
         from fwmigrate.web_asgi import recover_app_orphans, sweep_expired_workspaces
 
-        host = getattr(getattr(app, "state", None), "host_app", app)
+        state = getattr(app, "state", app)
         try:
-            recover_app_orphans(host)
+            recover_app_orphans(state)
         except Exception:
             pass
         while not stop.wait(interval_seconds):
             try:
-                sweep_expired_workspaces(host)
-                recover_app_orphans(host)
+                sweep_expired_workspaces(state)
+                recover_app_orphans(state)
             except Exception:
                 pass
 
@@ -171,8 +171,7 @@ def create_local_server(
         try:
             from fwmigrate.web_asgi import clear_temporary_state
 
-            host_obj = getattr(getattr(app, "state", None), "host_app", app)
-            clear_temporary_state(host_obj)
+            clear_temporary_state(getattr(app, "state", app))
         except Exception:
             pass
 

@@ -312,7 +312,7 @@ def test_desktop_config_upload(tmp_path: Path, case_id: str) -> None:
         elif result["kind"] == "tsf":
             assert client.delete(f"/api/tsf/session/{result['session_id']}", headers=AUTH_HEADERS).status_code == 200
     finally:
-        ext = app.state.host_app.extensions
+        ext = app.state.extensions
         if "fmc_backup_workspace" in ext:
             ext["fmc_backup_workspace"].clear()
 

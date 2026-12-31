@@ -33,11 +33,11 @@ class DiagnosticRequest(BaseModel):
 def _diagnostics_service(request: Request):
     from fwmigrate.application.diagnostics import DiagnosticsService
 
-    host_app = request.app.state.host_app
-    svc = host_app.extensions.get("diagnostics_service")
+    extensions = request.app.state.extensions
+    svc = extensions.get("diagnostics_service")
     if svc is None:
-        svc = DiagnosticsService(analysis_cache=host_app.extensions.get("analysis_cache"))
-        host_app.extensions["diagnostics_service"] = svc
+        svc = DiagnosticsService(analysis_cache=extensions.get("analysis_cache"))
+        extensions["diagnostics_service"] = svc
     return svc
 
 

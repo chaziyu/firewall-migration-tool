@@ -657,4 +657,4 @@ def test_excel_artifact_limit_returns_413_and_releases_budget():
         files={"file": ("sample.conf", FORTIGATE_SOURCE.encode(), "text/plain")},
     )
     assert response.status_code == 413
-    assert app.state.host_app.extensions["artifact_storage_budget"].reserved_bytes == 0
+    assert app.state.extensions["artifact_storage_budget"].reserved_bytes == 0

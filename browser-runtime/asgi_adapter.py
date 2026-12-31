@@ -107,14 +107,14 @@ def _reset_workspace_caches() -> None:
     from fwmigrate.web_asgi import clear_temporary_state
 
     if _app is not None:
-        clear_temporary_state(_app.state.host_app)
+        clear_temporary_state(_app.state)
     gc.collect()
 
 
 def active_archive_path():
     if _app is None:
         return None
-    workspace = _app.state.host_app.extensions.get("fmc_backup_workspace")
+    workspace = _app.state.extensions.get("fmc_backup_workspace")
     return workspace.active_path() if workspace else None
 
 
@@ -126,7 +126,7 @@ def finish_archive_request() -> str:
     active = active_archive_path()
     if active:
         paths.append(str(active))
-    sessions = _app.state.host_app.extensions.get("tsf_session_manager")
+    sessions = _app.state.extensions.get("tsf_session_manager")
     if sessions is not None:
         for storage in sessions.archive_storages():
             storage.trim()

@@ -872,7 +872,7 @@ def test_fmc_backup_select_preview_export_and_session_isolation(tmp_path):
         assert client.delete(f"/api/fmc-backup/{token}").status_code == 200
         assert client.post("/api/fmc-backup/section", json=section).status_code == 400
     finally:
-        app.state.host_app.extensions["fmc_backup_workspace"].clear()
+        app.state.extensions["fmc_backup_workspace"].clear()
 
 
 def test_tgz_upload_endpoint_reads_bounded_request_stream(local_client):

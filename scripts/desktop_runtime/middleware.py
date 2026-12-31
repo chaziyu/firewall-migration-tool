@@ -295,10 +295,7 @@ class _LazyDesktopASGI:
             await _send_json(send, 503, {"error": "Application is shutting down"})
             return
         try:
-            import io
-
-            raw_body = await _read_bounded_body(receive, size)
-            token = await asyncio.to_thread(self._transfer_store.register_stream, io.BytesIO(raw_body), size)
+            token = await self._transfer_store.register_async_stream(receive, size)
         except ValueError as exc:
             status = 413 if "limit" in str(exc).lower() else 400
             await _send_json(send, status, {"error": str(exc)})

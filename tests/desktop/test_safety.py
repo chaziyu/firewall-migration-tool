@@ -142,7 +142,7 @@ def test_config_upload_lifecycle(tmp_path: Path, case_id: str) -> None:
     app = create_asgi_app(config={"TESTING": True, "WEB_MODE": "local", "TSF_SESSIONS_DIR": str(tsf_root)})
     store = _DesktopTransferStore()
     client = make_desktop_client(app, store, tmp_path)
-    ext = app.state.host_app.extensions
+    ext = app.state.extensions
     budget = ext["artifact_storage_budget"]
     try:
         cycles = 2 if case_id == "tsf" else 1
@@ -282,7 +282,7 @@ def test_desktop_transfer_safety(tmp_path: Path) -> None:
     })
     store = _DesktopTransferStore()
     client = make_desktop_client(app, store, tmp_path)
-    budget = app.state.host_app.extensions["artifact_storage_budget"]
+    budget = app.state.extensions["artifact_storage_budget"]
     preview = client.post(
         "/api/preview",
         headers=AUTH_HEADERS,

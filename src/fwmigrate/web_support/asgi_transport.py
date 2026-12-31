@@ -15,7 +15,8 @@ from typing import Any, Callable
 from urllib.parse import quote
 
 from fastapi import Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+import orjson
 
 from fwmigrate.application.contracts import ArtifactResult
 from fwmigrate.infrastructure.artifact_storage import artifact_file_for_app
@@ -40,28 +41,49 @@ async def run_blocking(request: Request, fn: Callable[..., Any], *args: Any, **k
     return fn(*args, **kwargs)
 
 
+def json_fast_response(
+    payload: Any,
+    *,
+    status_code: int = 200,
+    headers: dict[str, str] | None = None,
+) -> Response:
+    """Serialize payload with orjson directly, skipping FastAPI's recursive jsonable_encoder."""
+    return Response(
+        content=orjson.dumps(payload, option=orjson.OPT_NON_STR_KEYS),
+        status_code=status_code,
+        media_type="application/json",
+        headers=headers,
+    )
+
+
 def error_json(
     status: int,
     message: str,
     *,
     error_code: str | None = None,
     headers: dict[str, str] | None = None,
-) -> JSONResponse:
+) -> Response:
     """Return the standard safe JSON error envelope."""
     body: dict[str, Any] = {"success": False, "error": message}
     if error_code:
         body["error_code"] = error_code
-    return JSONResponse(status_code=status, content=body, headers=headers)
+    return json_fast_response(body, status_code=status, headers=headers)
+
+
+async def _iter_stream_chunks(stream: Any):
+    """Read and yield bounded chunks from a stream; ownership stays with _OwnedStreamingResponse."""
+    while chunk := stream.read(_STREAM_CHUNK):
+        yield chunk
 
 
 class _OwnedStreamingResponse(StreamingResponse):
-    """Guarantee stream close and permit release even if ASGI send() aborts mid-yield."""
+    """Single idempotent resource owner guaranteeing close/release on completion, 413, disconnect, or error."""
 
     def __init__(self, stream: Any, *, on_close: Callable[[], Any] | None = None, **kwargs: Any) -> None:
         self._owned_stream = stream
         self._owned_on_close = on_close
         self._cleaned = False
-        super().__init__(iter_stream_and_close(stream, on_close=self._cleanup), **kwargs)
+        super().__init__(_iter_stream_chunks(stream), **kwargs)
 
     def _cleanup(self) -> None:
         if self._cleaned:
@@ -80,19 +102,6 @@ class _OwnedStreamingResponse(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             self._cleanup()
-
-
-async def iter_stream_and_close(stream: Any, on_close: Callable[[], Any] | None = None):
-    """Yield bounded chunks from a stream and always close resources."""
-    try:
-        while chunk := stream.read(_STREAM_CHUNK):
-            yield chunk
-    finally:
-        try:
-            stream.close()
-        finally:
-            if on_close is not None:
-                on_close()
 
 
 def mounted_file_from(request: Request) -> tuple[Path, dict[str, Any]] | None:
@@ -189,8 +198,7 @@ def stream_artifact_response(
     register = request.scope.get("fwmigrate.register_artifact")
     content = artifact.content
     if callable(register):
-        host_app = request.app.state.host_app
-        stream = artifact_file_for_app(host_app) if isinstance(content, bytes) else content
+        stream = artifact_file_for_app(request.app.state) if isinstance(content, bytes) else content
         try:
             if isinstance(content, bytes):
                 stream.write(content)

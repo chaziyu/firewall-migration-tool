@@ -17,6 +17,7 @@ class TsfJobTracker:
         self.lock = lock or threading.Lock()
         self._max_tracked_jobs = max(1, int(max_tracked_jobs))
         self.jobs: dict[str, dict[str, Any]] = {}
+        self._owners: dict[str, str] = {}
 
     def _prune_locked(self) -> None:
         if len(self.jobs) <= self._max_tracked_jobs:
@@ -24,6 +25,22 @@ class TsfJobTracker:
         finished = [jid for jid, info in self.jobs.items() if info.get("status") != "running"]
         for jid in finished[: max(0, len(self.jobs) - self._max_tracked_jobs)]:
             self.jobs.pop(jid, None)
+            self._owners.pop(jid, None)
+
+    def set_owner(self, job_id: str, owner: str | None) -> None:
+        if not owner:
+            return
+        with self.lock:
+            self._owners[job_id] = owner
+
+    def get_owner(self, job_id: str) -> str | None:
+        with self.lock:
+            return self._owners.get(job_id)
+
+    def clear(self) -> None:
+        with self.lock:
+            self.jobs.clear()
+            self._owners.clear()
 
     def create_job(self, job_id: str, filename: str) -> None:
         with self.lock:

@@ -48,7 +48,7 @@ _SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 )
 
 
-from fwmigrate.web_support.asgi_transport import error_json, iter_stream_and_close  # noqa: F401
+from fwmigrate.web_support.asgi_transport import error_json  # noqa: F401
 
 _SESSION_COOKIE_NAME = "fwmigrate_session"
 
@@ -79,8 +79,8 @@ def session_id_from(request: Request) -> str | None:
 
 
 def dependencies_from(request: Request) -> ApplicationDependencies:
-    """Build request dependencies from the shared host state on ``app.state``."""
-    return build_app_dependencies_from_app(request.app.state.host_app, use_cache=True)
+    """Build request dependencies directly from ``app.state``."""
+    return build_app_dependencies_from_app(request.app.state, use_cache=True)
 
 
 def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id: Any) -> None:
@@ -187,16 +187,15 @@ def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id:
             max_source_bytes=resolved["MAX_SOURCE_BYTES"],
         ),
     }
-    host = SimpleNamespace(config=resolved, extensions=extensions)
-    app.state.host_app = host
     app.state.config = resolved
+    app.state.extensions = extensions
     app.state.controls = controls
-    app.state.tsf_bridge = _create_tsf_bridge(host)
+    app.state.tsf_bridge = _create_tsf_bridge(app.state)
     app.state.get_session_id = get_session_id
 
 
 def _create_tsf_bridge(host: Any) -> dict[str, Any]:
-    """Create lazy standalone TSF state shared by all /api/tsf/* FastAPI routes."""
+    """Lazy initializer for the four existing TSF services on ``app.state.extensions``."""
     import atexit
     import threading
     from contextlib import ExitStack
@@ -206,24 +205,14 @@ def _create_tsf_bridge(host: Any) -> dict[str, Any]:
     browser = bool(host.config.get("BROWSER_RUNTIME"))
     lock = threading.Lock()
     job_tracker = sessions = log_service = ingestion = None
-    job_owners: dict[str, str] = {}
-    session_owners: dict[str, str] = {}
-    session_info: dict[str, dict[str, Any]] = {}
-    scan_owners: dict[str, str] = {}
 
     def _on_deleted(sid: str) -> None:
-        session_owners.pop(sid, None)
-        session_info.pop(sid, None)
         if log_service is not None:
             log_service.drop_session_scans(sid)
 
     def _on_cleanup() -> None:
-        job_owners.clear()
-        session_owners.clear()
-        session_info.clear()
-        scan_owners.clear()
         if browser and job_tracker is not None:
-            job_tracker.jobs.clear()
+            job_tracker.clear()
         if log_service is not None:
             log_service.clear()
 
@@ -255,6 +244,7 @@ def _create_tsf_bridge(host: Any) -> dict[str, Any]:
         host.extensions["tsf_jobs_lock"] = lock
         host.extensions["tsf_active_sessions"] = sessions.active_sessions
         host.extensions["tsf_log_scans"] = log_service.log_scans
+        host.extensions["tsf_log_service"] = log_service
         host.extensions["tsf_cleanup_all"] = sessions.cleanup_all
         atexit.register(sessions.cleanup_all)
 
@@ -281,23 +271,19 @@ def _create_tsf_bridge(host: Any) -> dict[str, Any]:
             ttl_hours=float(host.config.get("TSF_SESSION_TTL_HOURS", 6)),
         )
         if owner and payload.get("job_id"):
-            with lock:
-                job_owners[payload["job_id"]] = owner
+            job_tracker.set_owner(payload["job_id"], owner)
         if browser:
             prog = job_tracker.get_job(payload["job_id"])
             sid = prog.get("session_id")
             if sid:
-                with lock:
-                    session_owners[sid] = owner
-                    session_info[sid] = {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)}
                 sessions.set_owner(sid, owner)
+                sessions.set_metadata(sid, {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)})
         return payload
 
     def resolve_download(session_id: str, path: str, *, caller: str | None):
         ensure_initialized()
         if session_id:
-            with lock:
-                owner = session_owners.get(session_id)
+            owner = sessions.get_owner(session_id)
             if owner is not None and owner != caller:
                 raise AccessDeniedError("Access denied for this TSF session.")
             sessions.touch_session(session_id, owner=owner)
@@ -311,24 +297,10 @@ def _create_tsf_bridge(host: Any) -> dict[str, Any]:
             readers.close()
             raise
 
-    def context():
-        ensure_initialized()
-        return {
-            "lock": lock,
-            "job_tracker": job_tracker,
-            "sessions": sessions,
-            "log_service": log_service,
-            "job_owners": job_owners,
-            "session_owners": session_owners,
-            "session_info": session_info,
-            "scan_owners": scan_owners,
-        }
-
     return {
         "ensure_initialized": ensure_initialized,
         "start_upload": start_upload,
         "resolve_download": resolve_download,
-        "context": context,
     }
 
 
@@ -393,18 +365,18 @@ def sweep_expired_workspaces(host: Any) -> None:
     if host is None:
         return
     coordinator = host.extensions.get("source_session_coordinator")
-    if coordinator is not None and hasattr(coordinator, "sweep_expired"):
-        coordinator.sweep_expired()
+    if coordinator is not None:
+        coordinator.prune_expired()
     engine = host.extensions.get("conversion_engine")
     conv_cache = getattr(engine, "cache", None)
-    if conv_cache is not None and hasattr(conv_cache, "sweep_expired"):
-        conv_cache.sweep_expired()
+    if conv_cache is not None:
+        conv_cache.prune_expired()
     workspace = host.extensions.get("fmc_backup_workspace")
-    if workspace is not None and hasattr(workspace, "sweep_expired"):
-        workspace.sweep_expired()
+    if workspace is not None:
+        workspace.expire_if_needed()
     tsf_manager = host.extensions.get("tsf_session_manager")
-    if tsf_manager is not None and hasattr(tsf_manager, "sweep_expired"):
-        tsf_manager.sweep_expired()
+    if tsf_manager is not None:
+        tsf_manager.prune_expired_sessions()
 
 
 def touch_temporary_state(host: Any, owner_id: str | None) -> bool:
@@ -553,8 +525,7 @@ def create_asgi_app(
 
     @asynccontextmanager
     async def _lifespan(fastapi_app: FastAPI):
-        # Ensure state is bound when running under a standard ASGI server.
-        if getattr(fastapi_app.state, "host_app", None) is None:
+        if getattr(fastapi_app.state, "extensions", None) is None:
             _bind(fastapi_app)
         yield
 
@@ -607,7 +578,7 @@ def create_asgi_app(
         from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS
 
         owner_id = session_id_from(request)
-        if not owner_id or not touch_temporary_state(request.app.state.host_app, owner_id):
+        if not owner_id or not touch_temporary_state(request.app.state, owner_id):
             return error_json(410, "Cached source expired; please re-send configuration.", error_code="source_expired")
         return {"success": True, "idle_ttl_seconds": int(SESSION_IDLE_TTL_SECONDS)}
 
@@ -615,11 +586,11 @@ def create_asgi_app(
     async def session_reset(request: Request):
         cfg = request.app.state.config
         if cfg.get("BROWSER_RUNTIME", False):
-            clear_temporary_state(request.app.state.host_app)
+            clear_temporary_state(request.app.state)
         elif cfg.get("WEB_MODE") == "local":
             owner_id = session_id_from(request)
             if owner_id:
-                clear_owner_state(request.app.state.host_app, owner_id)
+                clear_owner_state(request.app.state, owner_id)
         else:
             return error_json(403, "Session reset is only allowed in local/desktop mode.")
         gc.collect()
@@ -629,11 +600,11 @@ def create_asgi_app(
     async def session_close(request: Request):
         cfg = request.app.state.config
         if cfg.get("BROWSER_RUNTIME", False):
-            clear_temporary_state(request.app.state.host_app)
+            clear_temporary_state(request.app.state)
         elif cfg.get("WEB_MODE") == "local":
             owner_id = session_id_from(request)
             if owner_id:
-                clear_owner_state(request.app.state.host_app, owner_id)
+                clear_owner_state(request.app.state, owner_id)
         else:
             return error_json(403, "Session close is only allowed in local/desktop mode.")
         gc.collect()
