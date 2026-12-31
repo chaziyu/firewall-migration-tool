@@ -46,7 +46,6 @@ BUILT = [
 PURE_CORE = [
     "flask",
     "fastapi==0.136.1",
-    "python-multipart==0.0.37",
     "tzdata",
     "werkzeug>=3.1",
     "blinker>=1.9",

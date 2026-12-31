@@ -303,10 +303,11 @@ self.onmessage = ({data}) => {
         self.postMessage({type: 'archive-progress', id, stage: 'indexing', fraction: null});
       }
       stage = 'dispatch';
-      const isAsgi = request.method === 'POST' && target.route === '/api/source/sanitize' && !mountPath;
+      const isAsgi = request.method === 'POST' && target.route === '/api/source/sanitize';
       let asgiInitMs = null;
       setGlobal('browser_request', JSON.stringify(request));
       setGlobal('browser_body', new Uint8Array(body));
+      setGlobal('browser_mount', mountPath);
       setGlobal('browser_progress', (stage, fraction) => {
         self.postMessage({type: 'archive-progress', id, stage: String(stage),
           fraction: typeof fraction === 'number' ? fraction : null});
@@ -317,9 +318,8 @@ self.onmessage = ({data}) => {
           asgiInitMs = initMeta.asgiInitMs;
           asgiAdapterInitialized = true;
         }
-        result = await python.runPythonAsync("await asgi_adapter.dispatch(browser_request, bytes(browser_body.to_py()), browser_progress)");
+        result = await python.runPythonAsync("await asgi_adapter.dispatch(browser_request, bytes(browser_body.to_py()), browser_mount, browser_progress)");
       } else {
-        setGlobal('browser_mount', mountPath);
         result = python.runPython("wsgi_adapter.dispatch(browser_request, bytes(browser_body.to_py()), browser_mount, browser_progress)");
       }
       stage = 'response';

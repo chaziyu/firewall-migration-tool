@@ -232,7 +232,7 @@
     if (mountable && ['/api/fmc-backup/upload', '/api/checkpoint-backup/upload', '/api/tsf/upload'].includes(target.pathname) && init?.body instanceof File) {
       mountedFile = init.body;
       form = {filename: mountedFile.name};
-    } else if (mountable && target.pathname === '/api/preview' && init?.body instanceof FormData) {
+    } else if (mountable && ['/api/preview', '/api/source/sanitize'].includes(target.pathname) && init?.body instanceof FormData) {
       const file = init.body.get('file');
       if (file instanceof File) {
         mountedFile = file;
