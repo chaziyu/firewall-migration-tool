@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from fwmigrate.application.sanitizer import SanitizerService
 from fwmigrate.web_asgi import dependencies_from, session_id_from
-from fwmigrate.web_support.asgi_transport import mounted_file_from, read_mounted_file
+from fwmigrate.web_support.asgi_transport import read_source_upload_or_mount
 from fwmigrate.web_support.reporting import _parse_bool
 
 router = APIRouter()
@@ -38,24 +38,32 @@ class SanitizeRequest(BaseModel):
 
 
 @router.post("/api/source/sanitize")
-async def source_sanitize(request: Request, data: SanitizeRequest | None = None) -> dict[str, Any]:
+async def source_sanitize(request: Request) -> dict[str, Any]:
     deps = dependencies_from(request)
     svc = SanitizerService(deps)
-    mount = mounted_file_from(request)
-    if mount is not None:
-        path, form = mount
+    uploaded = await read_source_upload_or_mount(request, max_bytes=int(deps.max_source_bytes))
+    if uploaded is not None:
+        raw_bytes, filename, form = uploaded
         mask_raw = form.get("mask_comments")
         return svc.sanitize(
-            raw_bytes=read_mounted_file(path, max_bytes=int(deps.max_source_bytes)),
-            filename=str(form.get("filename") or "configuration"),
+            raw_bytes=raw_bytes,
+            filename=filename,
             source_vendor=str(form.get("source_vendor") or form.get("vendor") or ""),
             mode=str(form.get("mode") or "secrets_only").strip(),
             shift_private_ips=_parse_bool(form.get("shift_private_ips")),
             mask_comments=True if mask_raw is None else _parse_bool(mask_raw),
             custom_keywords=_parse_keywords(form.get("custom_keywords")),
         )
-    if data is None:
+    try:
+        raw_json = await request.json()
+    except Exception:
         raise ValueError("Upload a configuration file or send a JSON sanitization request.")
+    if not isinstance(raw_json, dict):
+        raise ValueError("Upload a configuration file or send a JSON sanitization request.")
+    try:
+        data = SanitizeRequest.model_validate(raw_json)
+    except Exception:
+        raise ValueError("Invalid request")
     return svc.sanitize(
         source_vendor=data.source_vendor,
         source=data.source,

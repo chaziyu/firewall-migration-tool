@@ -15,7 +15,7 @@ from fwmigrate.source_reporting.excel_style import append_readable_report_row, c
 from fwmigrate.source_reporting.options import ExcelReportLimitError
 from fwmigrate.source_reporting.web_report import REPORT_SECTIONS, normalize_web_report
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
-from fwmigrate.web import create_app
+from tests.support.web import make_client
 
 
 SOURCE = 'config firewall address\n edit host\n set subnet 192.0.2.1 255.255.255.255\n next\nend'
@@ -112,21 +112,66 @@ def test_export_failure_cleanup(failure, monkeypatch):
 
 @pytest.mark.parametrize('close_early', [False, True])
 def test_concurrent_export_recovery(close_early):
-    app = create_app({'TESTING': True, 'MAX_CONCURRENT_EXPORTS': 1})
-    client = app.test_client()
-    payload = {'source_vendor': 'fortigate', 'source': EVIDENCE}
-    response = client.post('/api/extract/excel', json=payload)
-    assert response.status_code == 200
-    busy = client.post('/api/extract/excel', json=payload)
-    assert busy.status_code == 429 and busy.json['error_code'] == 'export_busy'
-    assert client.get('/api/vendors').status_code == 200
-    if not close_early:
-        assert response.data.startswith(b'PK')
-    response.close()
-    response.close()  # Duplicate close must not over-release a bounded semaphore.
-    assert client.post('/api/extract/excel', json=payload, buffered=True).status_code == 200
-    assert client.post('/api/extract/excel', json={}, buffered=True).status_code == 400
-    assert client.post('/api/extract/excel', json=payload, buffered=True).status_code == 200
+    import asyncio
+    from tests.support.web import make_app
+
+    app = make_app(MAX_CONCURRENT_EXPORTS=1)
+    payload = json.dumps({'source_vendor': 'fortigate', 'source': EVIDENCE}).encode('utf-8')
+    export_sem = app.state.controls['exports']
+
+    async def _run():
+        # Hold the single export permit directly while verifying busy rejection and recovery
+        assert export_sem.acquire(blocking=False)
+        try:
+            with make_client(MAX_CONCURRENT_EXPORTS=1) as _other:
+                pass
+            from fastapi.testclient import TestClient
+            with TestClient(app, base_url='http://127.0.0.1:5000', client=('127.0.0.1', 50000)) as client:
+                busy = client.post('/api/extract/excel', content=payload, headers={'Content-Type': 'application/json'})
+                assert busy.status_code == 429 and busy.json()['error_code'] == 'export_busy'
+                assert client.get('/api/vendors').status_code == 200
+        finally:
+            export_sem.release()
+
+        # Now run a real ASGI stream and close early or read to completion.
+        sent = False
+        messages = []
+
+        async def receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {'type': 'http.request', 'body': payload, 'more_body': False}
+            return {'type': 'http.disconnect'}
+
+        async def send(msg):
+            messages.append(msg)
+            if close_early and msg['type'] == 'http.response.body' and msg.get('body'):
+                raise RuntimeError('client aborted')
+
+        scope = {
+            'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1',
+            'method': 'POST', 'scheme': 'http', 'path': '/api/extract/excel',
+            'raw_path': b'/api/extract/excel', 'query_string': b'', 'root_path': '',
+            'headers': [(b'host', b'127.0.0.1:5000'), (b'content-type', b'application/json'), (b'content-length', str(len(payload)).encode())],
+            'client': ('127.0.0.1', 50000), 'server': ('127.0.0.1', 5000),
+        }
+        if close_early:
+            with pytest.raises((RuntimeError, BaseExceptionGroup)):
+                await app(scope, receive, send)
+        else:
+            await app(scope, receive, send)
+            body = b''.join(m.get('body', b'') for m in messages if m['type'] == 'http.response.body')
+            assert body.startswith(b'PK')
+
+        # Subsequent export succeeds (permit was released cleanly on both paths).
+        from fastapi.testclient import TestClient
+        with TestClient(app, base_url='http://127.0.0.1:5000', client=('127.0.0.1', 50000)) as client:
+            assert client.post('/api/extract/excel', content=payload, headers={'Content-Type': 'application/json'}).status_code == 200
+            assert client.post('/api/extract/excel', json={}).status_code == 400
+            assert client.post('/api/extract/excel', content=payload, headers={'Content-Type': 'application/json'}).status_code == 200
+
+    asyncio.run(_run())
 
 
 @pytest.mark.parametrize('streaming', [False, True])

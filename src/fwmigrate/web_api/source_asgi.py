@@ -16,7 +16,12 @@ from fwmigrate.application.source.intake import (
     detect_source_vendor,
 )
 from fwmigrate.web_asgi import dependencies_from, session_id_from
-from fwmigrate.web_support.asgi_transport import error_json, mounted_file_from, read_mounted_file
+from fwmigrate.web_support.asgi_transport import (
+    error_json,
+    mounted_file_from,
+    read_mounted_file,
+    read_source_upload_or_mount,
+)
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _parse_bool
 
 router = APIRouter()
@@ -63,13 +68,11 @@ def _analyze(
 
 @router.post("/api/preview")
 async def preview_source(request: Request):
-    mount = mounted_file_from(request)
-    if mount is None:
-        return error_json(400, "A configuration file is required")
-    path, form = mount
     deps = dependencies_from(request)
-    raw_bytes = read_mounted_file(path, max_bytes=int(deps.max_source_bytes))
-    filename = str(form.get("filename") or "configuration")
+    uploaded = await read_source_upload_or_mount(request, max_bytes=int(deps.max_source_bytes))
+    if uploaded is None:
+        return error_json(400, "A configuration file is required")
+    raw_bytes, filename, form = uploaded
     source_vendor = str(form.get("source_vendor") or "fortigate")
     try:
         if source_vendor.strip().lower() == "auto":
@@ -242,8 +245,7 @@ async def import_collection_snapshot(request: Request):
         return error_json(400, "Invalid or unsupported collection snapshot.")
 
 
-def _require_collection_request(request: Request, data: dict[str, Any]):
-    from fwmigrate.application.contracts import CollectionRequest
+def _check_live_collection_allowed(request: Request) -> None:
     from fwmigrate.web_support.request_controls import is_live_access_allowed
 
     remote_addr = request.client.host if request.client else None
@@ -252,15 +254,27 @@ def _require_collection_request(request: Request, data: dict[str, Any]):
         request.app.state.config, remote_addr=remote_addr, host_url=f"{request.url.scheme}://{host_header}/",
     ):
         raise PermissionError("Remote live collection is disabled on this server.")
+
+
+async def _require_collection_request(request: Request):
+    from fwmigrate.application.contracts import CollectionRequest
+
+    _check_live_collection_allowed(request)
+    try:
+        data = await request.json()
+    except Exception:
+        raise ValueError("Invalid collection request.")
+    if not isinstance(data, dict):
+        raise ValueError("Invalid collection request.")
     return CollectionRequest(vendor=data.get("vendor"), params=data.get("connection") or {})
 
 
 @router.post("/api/collection/test")
-async def test_collection_connection(request: Request, data: SourcePayload):
+async def test_collection_connection(request: Request):
     from fwmigrate.application.collection.connection import CollectionConnectionService
 
     try:
-        req = _require_collection_request(request, data.model_dump())
+        req = await _require_collection_request(request)
         return CollectionConnectionService(dependencies_from(request)).test_connection(req)
     except PermissionError:
         return error_json(403, "Remote live collection is disabled on this server.")
@@ -269,11 +283,11 @@ async def test_collection_connection(request: Request, data: SourcePayload):
 
 
 @router.post("/api/collection/discover")
-async def discover_collection_targets(request: Request, data: SourcePayload):
+async def discover_collection_targets(request: Request):
     from fwmigrate.application.collection.connection import CollectionConnectionService
 
     try:
-        req = _require_collection_request(request, data.model_dump())
+        req = await _require_collection_request(request)
         return CollectionConnectionService(dependencies_from(request)).discover_targets(req)
     except PermissionError:
         return error_json(403, "Remote live collection is disabled on this server.")
@@ -283,11 +297,11 @@ async def discover_collection_targets(request: Request, data: SourcePayload):
 
 
 @router.post("/api/collection/collect")
-async def collect_configuration(request: Request, data: SourcePayload):
+async def collect_configuration(request: Request):
     from fwmigrate.application.collection.collect import CollectionService
 
     try:
-        req = _require_collection_request(request, data.model_dump())
+        req = await _require_collection_request(request)
         return CollectionService(dependencies_from(request)).collect(req, session_id=session_id_from(request))
     except PermissionError:
         return error_json(403, "Remote live collection is disabled on this server.")
@@ -296,7 +310,7 @@ async def collect_configuration(request: Request, data: SourcePayload):
 
 
 @router.post("/api/extract/excel")
-async def extract_excel(request: Request, data: SourcePayload):
+async def extract_excel(request: Request):
     from fwmigrate.application.source.export import SourceExportService
     from fwmigrate.infrastructure.artifact_storage import artifact_file_for_app
     from fwmigrate.source_reporting import ExcelExportProfile, ExcelExportUnavailableError
@@ -308,15 +322,29 @@ async def extract_excel(request: Request, data: SourcePayload):
         return busy
     output = None
     try:
-        payload = data.model_dump()
+        deps = dependencies_from(request)
+        uploaded = await read_source_upload_or_mount(request, max_bytes=int(deps.max_source_bytes))
+        raw_bytes = None
+        filename = None
+        if uploaded is not None:
+            raw_bytes, filename, payload = uploaded
+        else:
+            try:
+                raw_json = await request.json()
+            except Exception:
+                release_export()
+                return error_json(400, "Invalid request")
+            if not isinstance(raw_json, dict):
+                release_export()
+                return error_json(400, "Invalid request")
+            payload = raw_json
         try:
             profile = ExcelExportProfile(payload.get("excel_profile") or "fast")
         except (TypeError, ValueError):
             release_export()
             return error_json(400, "excel_profile must be one of: fast, full")
-        deps = dependencies_from(request)
         vendor = deps.source_reporters.get(payload.get("source_vendor") or "fortigate").vendor_id
-        entry, deps = _analyze(request, payload, vendor, use_cache=True)
+        entry, deps = _analyze(request, payload, vendor, raw_bytes=raw_bytes, filename=filename, use_cache=True)
         output = artifact_file_for_app(request.app.state.host_app)
         artifact = SourceExportService(deps).export_excel(entry, profile=profile, output=output)
         output = None

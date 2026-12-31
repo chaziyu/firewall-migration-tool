@@ -14,7 +14,7 @@ from fwmigrate.application.simulator_contracts import (
 )
 from fwmigrate.web_api.source_asgi import _analyze
 from fwmigrate.web_asgi import dependencies_from
-from fwmigrate.web_support.asgi_transport import mounted_file_from, read_mounted_file
+from fwmigrate.web_support.asgi_transport import read_source_upload_or_mount
 
 router = APIRouter()
 
@@ -55,22 +55,33 @@ async def source_packet_trace(request: Request, data: SimulatorRequest):
 
 
 @router.post("/api/source/config-diff")
-async def source_config_diff(request: Request, data: SimulatorRequest | None = None):
-    mount = mounted_file_from(request)
-    if mount is not None:
-        path, form = mount
+async def source_config_diff(request: Request):
+    deps = dependencies_from(request)
+    uploaded = await read_source_upload_or_mount(
+        request,
+        max_bytes=int(deps.max_source_bytes),
+        file_fields=("compare_file", "file"),
+    )
+    if uploaded is not None:
+        compare_bytes, compare_name, form = uploaded
         payload: dict[str, Any] = {
             "source_vendor": form.get("source_vendor", ""),
             "source": form.get("source") or None,
             "source_digest": form.get("source_digest") or None,
             "source_name": form.get("source_name") or None,
         }
-        compare_bytes = read_mounted_file(path, max_bytes=int(dependencies_from(request).max_source_bytes))
-        compare_name = str(form.get("filename") or "compare.conf")
         compare_src = None
     else:
-        if data is None:
+        try:
+            raw_json = await request.json()
+        except Exception:
             raise ValueError("Config diff request must be multipart form data or JSON")
+        if not isinstance(raw_json, dict):
+            raise ValueError("Config diff request must be multipart form data or JSON")
+        try:
+            data = SimulatorRequest.model_validate(raw_json)
+        except Exception:
+            raise ValueError("Invalid request")
         payload = data.model_dump()
         compare_bytes = None
         compare_name = None

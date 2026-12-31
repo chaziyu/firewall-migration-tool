@@ -5,15 +5,9 @@ from pathlib import Path
 import sys
 import threading
 
-from werkzeug.serving import WSGIRequestHandler, make_server
-
-from fwmigrate.web import create_app
+from fwmigrate.web_asgi import create_asgi_app
+from fwmigrate.web_support.local_server import create_local_server
 from tests.support.analysis import make_zip_bytes
-
-
-class QuietHandler(WSGIRequestHandler):
-    def log_request(self, *args, **kwargs):
-        pass
 
 
 def main():
@@ -42,8 +36,8 @@ def main():
     (root / "synthetic-tsf.zip").write_bytes(make_zip_bytes(files))
     files["running-config.xml"] = config.format(address="192.0.2.2").encode()
     (root / "synthetic-comparison.zip").write_bytes(make_zip_bytes(files))
-    app = create_app({"WEB_MODE": "local", "TSF_SESSIONS_DIR": str(root / "sessions")})
-    server = make_server("127.0.0.1", 0, app, threaded=True, request_handler=QuietHandler)
+    app = create_asgi_app(config={"WEB_MODE": "local", "TSF_SESSIONS_DIR": str(root / "sessions")})
+    server = create_local_server(app, host="127.0.0.1", port=0)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     print(server.server_port, flush=True)
@@ -51,7 +45,7 @@ def main():
         sys.stdin.readline()
     finally:
         server.shutdown()
-        worker.join()
+        worker.join(timeout=5)
         server.server_close()
 
 

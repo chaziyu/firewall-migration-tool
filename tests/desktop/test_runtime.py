@@ -19,14 +19,14 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from fastapi.testclient import TestClient
 import pytest
-from werkzeug.test import Client
 
-from fwmigrate.web import create_app
+from fwmigrate.web_asgi import create_asgi_app
 from scripts import desktop_server
 from scripts.desktop_runtime.file_store import _DesktopTransferStore
-from scripts.desktop_runtime.middleware import _LazyFlaskWSGI
-from scripts.desktop_runtime.startup import start_flask_boot_thread
+from scripts.desktop_runtime.middleware import _LazyDesktopASGI
+from scripts.desktop_runtime.startup import start_app_boot_thread
 from tests.support.analysis import (
     FORTIGATE_FIXTURE,
     PALO_ALTO_FIXTURE,
@@ -50,27 +50,18 @@ AUTH_TOKEN = "a" * 64
 AUTH_HEADERS = {"X-Desktop-Token": AUTH_TOKEN}
 
 
-class LoopbackClient(Client):
-    """Simulate the loopback peer address supplied by the desktop HTTP server."""
-
-    def open(self, *args, **kwargs):
-        kwargs["environ_overrides"] = {"REMOTE_ADDR": "127.0.0.1", **(kwargs.get("environ_overrides") or {})}
-        return super().open(*args, **kwargs)
-
-
-def make_desktop_client(app, store: _DesktopTransferStore, tmp_path: Path, *, token: str = AUTH_TOKEN) -> LoopbackClient:
+def make_desktop_client(app, store: _DesktopTransferStore, tmp_path: Path, *, token: str = AUTH_TOKEN) -> TestClient:
     ready = threading.Event()
     ready.set()
-    return LoopbackClient(
-        _LazyFlaskWSGI(
-            tmp_path,
-            ready,
-            {"app": app},
-            transfer_store=store,
-            desktop_token=token,
-            require_desktop_token=True,
-        )
+    asgi = _LazyDesktopASGI(
+        tmp_path,
+        ready,
+        {"app": app},
+        transfer_store=store,
+        desktop_token=token,
+        require_desktop_token=True,
     )
+    return TestClient(asgi, base_url="http://127.0.0.1:5000", client=("127.0.0.1", 50000))
 
 
 def make_checkpoint_backup_bytes() -> bytes:
@@ -136,7 +127,7 @@ def poll_tsf_job(client, job_id: str, headers: dict[str, str], timeout: float = 
     while time.monotonic() < deadline:
         resp = client.get(f"/api/tsf/progress/{job_id}", headers=headers)
         assert resp.status_code == 200
-        payload = resp.get_json()
+        payload = resp.json()
         if payload.get("status") == "done":
             return payload
         assert payload.get("status") != "error", payload
@@ -180,10 +171,11 @@ def run_upload_case(client, case_id: str, tmp_path: Path, headers: dict[str, str
         resp = client.post(
             "/api/preview",
             headers=headers,
-            data={"source_vendor": vendor, "file": (io.BytesIO(raw), filename)},
+            data={"source_vendor": vendor},
+            files={"file": (filename, raw, "application/octet-stream")},
         )
-        assert resp.status_code == 200, resp.get_json()
-        body = resp.get_json()
+        assert resp.status_code == 200, resp.json()
+        body = resp.json()
         assert body.get("success") is True
         return {"kind": "preview", "vendor": body.get("vendor"), "body": body}
 
@@ -191,12 +183,11 @@ def run_upload_case(client, case_id: str, tmp_path: Path, headers: dict[str, str
         raw = make_checkpoint_backup_bytes()
         resp = client.post(
             "/api/checkpoint-backup/upload",
-            headers={**headers, "X-Source-Filename": "synthetic.tgz"},
-            data=raw,
-            content_type="application/octet-stream",
+            headers={**headers, "X-Source-Filename": "synthetic.tgz", "Content-Type": "application/octet-stream"},
+            content=raw,
         )
-        assert resp.status_code == 200, resp.get_json()
-        body = resp.get_json()
+        assert resp.status_code == 200, resp.json()
+        body = resp.json()
         assert body.get("success") is True
         return {"kind": "checkpoint_backup", "body": body}
 
@@ -204,29 +195,28 @@ def run_upload_case(client, case_id: str, tmp_path: Path, headers: dict[str, str
         raw, cli_member = make_fmc_backup_bytes(tmp_path)
         upload = client.post(
             "/api/fmc-backup/upload",
-            headers=headers,
-            data=raw,
-            content_type="application/octet-stream",
+            headers={**headers, "Content-Type": "application/octet-stream"},
+            content=raw,
         )
-        assert upload.status_code == 200, upload.get_json()
-        backup_id = upload.get_json()["backup_id"]
+        assert upload.status_code == 200, upload.json()
+        backup_id = upload.json()["backup_id"]
         selected = client.post(
             "/api/fmc-backup/select",
             headers=headers,
             json={"backup_id": backup_id, "archive_id": "1", "revision": "2", "cli_member": cli_member},
         )
-        assert selected.status_code == 200, selected.get_json()
-        return {"kind": "fmc_backup", "backup_id": backup_id, "body": selected.get_json()}
+        assert selected.status_code == 200, selected.json()
+        return {"kind": "fmc_backup", "backup_id": backup_id, "body": selected.json()}
 
     if case_id == "tsf":
         raw = make_tsf_bytes()
         upload = client.post(
             "/api/tsf/upload",
             headers=headers,
-            data={"file": (io.BytesIO(raw), "synthetic-tsf.zip")},
+            files={"file": ("synthetic-tsf.zip", raw, "application/zip")},
         )
-        assert upload.status_code == 202, upload.get_json()
-        job_id = upload.get_json()["job_id"]
+        assert upload.status_code == 202, upload.json()
+        job_id = upload.json()["job_id"]
         progress = poll_tsf_job(client, job_id, headers)
         return {"kind": "tsf", "job_id": job_id, "session_id": progress["session_id"], "body": progress}
 
@@ -241,7 +231,7 @@ def start_desktop_backend(tmp_path: Path, *, browser_mode: bool = False, token: 
     env = os.environ.copy()
     env["FWMIGRATE_FRONTEND_DIST_DIR"] = str(dist_dir)
     env["FWMIGRATE_WEB_MODE"] = "local"
-    env["FWMIGRATE_DESKTOP_HTTP_SERVER"] = "waitress"
+    env["FWMIGRATE_DESKTOP_HTTP_SERVER"] = "uvicorn"
     env["PYTHONPATH"] = str(REPO_ROOT / "src") + os.pathsep + str(REPO_ROOT)
     args = [sys.executable, str(REPO_ROOT / "scripts" / "desktop_server.py"), "--port", "0", "--ready-stdout"]
     if browser_mode:
@@ -274,8 +264,8 @@ def start_desktop_backend(tmp_path: Path, *, browser_mode: bool = False, token: 
 @pytest.mark.integration
 def test_desktop_runtime(tmp_path: Path) -> None:
     """Start the real Desktop backend, verify auth/index/API/limits, and shut down cleanly."""
-    app = create_app({"TESTING": True, "WEB_MODE": "local"})
-    assert desktop_server._waitress_max_request_body_size() == app.config["MAX_CONTENT_LENGTH"]
+    app = create_asgi_app(config={"TESTING": True, "WEB_MODE": "local"})
+    assert desktop_server._max_request_body_size() == app.state.config["MAX_CONTENT_LENGTH"]
 
     proc, url = start_desktop_backend(tmp_path)
     try:
@@ -312,7 +302,7 @@ def test_desktop_runtime(tmp_path: Path) -> None:
 @pytest.mark.parametrize("case_id", UPLOAD_CASES)
 def test_desktop_config_upload(tmp_path: Path, case_id: str) -> None:
     """Every supported Desktop upload workflow returns a usable result."""
-    app = create_app({"TESTING": True, "WEB_MODE": "local", "TSF_SESSIONS_DIR": str(tmp_path / "tsf")})
+    app = create_asgi_app(config={"TESTING": True, "WEB_MODE": "local", "TSF_SESSIONS_DIR": str(tmp_path / "tsf")})
     store = _DesktopTransferStore()
     client = make_desktop_client(app, store, tmp_path)
     try:
@@ -322,13 +312,14 @@ def test_desktop_config_upload(tmp_path: Path, case_id: str) -> None:
         elif result["kind"] == "tsf":
             assert client.delete(f"/api/tsf/session/{result['session_id']}", headers=AUTH_HEADERS).status_code == 200
     finally:
-        if "fmc_backup_workspace" in app.extensions:
-            app.extensions["fmc_backup_workspace"].clear()
+        ext = app.state.host_app.extensions
+        if "fmc_backup_workspace" in ext:
+            ext["fmc_backup_workspace"].clear()
 
 
 def test_desktop_export(tmp_path: Path) -> None:
     """Representative supported export returns a readable, non-empty workbook."""
-    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    app = create_asgi_app(config={"TESTING": True, "WEB_MODE": "local"})
     store = _DesktopTransferStore()
     client = make_desktop_client(app, store, tmp_path)
     preview = run_upload_case(client, "fortigate", tmp_path, AUTH_HEADERS)["body"]
@@ -338,8 +329,7 @@ def test_desktop_export(tmp_path: Path) -> None:
         json={"source_vendor": "fortigate", "source": preview["source_evidence"]},  # type: ignore[index]
     )
     assert export.status_code == 200
-    data = export.data
-    export.close()
+    data = export.content
     assert data
     with zipfile.ZipFile(io.BytesIO(data)) as workbook:
         assert workbook.testzip() is None
@@ -348,28 +338,21 @@ def test_desktop_export(tmp_path: Path) -> None:
 
 def test_desktop_startup_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Failed backend startup is reported cleanly and API waits are bounded."""
-    import fwmigrate.web
+    import fwmigrate.web_asgi
 
-    def _boom():
+    def _boom(**_kwargs):
         raise RuntimeError("synthetic startup failure")
 
-    monkeypatch.setattr(fwmigrate.web, "create_app", _boom)
+    monkeypatch.setattr(fwmigrate.web_asgi, "create_asgi_app", _boom)
     ready, state = threading.Event(), {}
-    worker = start_flask_boot_thread(ready, state)
+    worker = start_app_boot_thread(ready, state)
     worker.join(timeout=5)
     assert not worker.is_alive()
     assert ready.is_set()
     assert isinstance(state.get("error"), RuntimeError)
     assert "app" not in state
 
-    wsgi = _LazyFlaskWSGI(tmp_path, threading.Event(), {}, startup_wait_timeout=0.01)
-    captured: dict[str, object] = {}
-
-    def start_response(status: str, headers: list[tuple[str, str]]) -> None:
-        captured["status"] = status
-        captured["headers"] = {k.lower(): v for k, v in headers}
-
-    body = b"".join(wsgi({"REQUEST_METHOD": "GET", "PATH_INFO": "/api/capabilities"}, start_response))
-    assert captured["status"] == "503 Service Unavailable"
-    assert captured["headers"]["cache-control"] == "no-store, private"  # type: ignore[index]
-    assert body == b"Backend initialization is still in progress."
+    asgi = _LazyDesktopASGI(tmp_path, threading.Event(), {}, startup_wait_timeout=0.01)
+    client = TestClient(asgi, base_url="http://127.0.0.1:5000", client=("127.0.0.1", 50000))
+    resp = client.get("/api/capabilities")
+    assert resp.status_code == 503

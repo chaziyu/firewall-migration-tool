@@ -11,6 +11,7 @@ import io
 import os
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -21,6 +22,14 @@ from fwmigrate.web_support.file_source import read_bounded
 from fwmigrate.web_support.reporting import SourceSizeError
 
 _STREAM_CHUNK = 64 * 1024
+
+
+def _content_disposition_attachment(filename: str | None) -> str:
+    base = os.path.basename(filename or "download").replace("\r", "").replace("\n", "")
+    ascii_name = base.encode("ascii", "replace").decode("ascii").replace('"', "_") or "download"
+    if base == ascii_name:
+        return f'attachment; filename="{ascii_name}"'
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(base, safe='')}"
 
 
 def error_json(
@@ -35,6 +44,34 @@ def error_json(
     if error_code:
         body["error_code"] = error_code
     return JSONResponse(status_code=status, content=body, headers=headers)
+
+
+class _OwnedStreamingResponse(StreamingResponse):
+    """Guarantee stream close and permit release even if ASGI send() aborts mid-yield."""
+
+    def __init__(self, stream: Any, *, on_close: Callable[[], Any] | None = None, **kwargs: Any) -> None:
+        self._owned_stream = stream
+        self._owned_on_close = on_close
+        self._cleaned = False
+        super().__init__(iter_stream_and_close(stream, on_close=self._cleanup), **kwargs)
+
+    def _cleanup(self) -> None:
+        if self._cleaned:
+            return
+        self._cleaned = True
+        try:
+            close = getattr(self._owned_stream, "close", None)
+            if callable(close):
+                close()
+        finally:
+            if self._owned_on_close is not None:
+                self._owned_on_close()
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._cleanup()
 
 
 async def iter_stream_and_close(stream: Any, on_close: Callable[[], Any] | None = None):
@@ -65,6 +102,51 @@ def read_mounted_file(path: Path, *, max_bytes: int) -> bytes:
         raise SourceSizeError("Source configuration exceeds the size limit.")
     with open(path, "rb") as stream:
         return read_bounded(stream, max_bytes=max_bytes)
+
+
+def is_multipart_request(request: Request) -> bool:
+    return "multipart/form-data" in (request.headers.get("content-type") or "").lower()
+
+
+async def read_upload_bytes(upload: Any, *, max_bytes: int) -> bytes:
+    """Read at most ``max_bytes`` from a FastAPI/Starlette UploadFile."""
+    buf = bytearray()
+    while chunk := await upload.read(_STREAM_CHUNK):
+        if len(buf) + len(chunk) > max_bytes:
+            raise SourceSizeError("Source configuration exceeds the size limit.")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+async def read_source_upload_or_mount(
+    request: Request,
+    *,
+    max_bytes: int,
+    file_fields: tuple[str, ...] = ("file",),
+) -> tuple[bytes, str, dict[str, Any]] | None:
+    """Normalize trusted WORKERFS mounts and native HTTP multipart uploads."""
+    mount = mounted_file_from(request)
+    if mount is not None:
+        path, form = mount
+        return read_mounted_file(path, max_bytes=max_bytes), str(form.get("filename") or path.name or "configuration"), form
+    if not is_multipart_request(request):
+        return None
+    form = await request.form()
+    upload = None
+    for field in file_fields:
+        candidate = form.get(field)
+        if candidate is not None and hasattr(candidate, "read"):
+            upload = candidate
+            break
+    if upload is None:
+        return None
+    filename = str(getattr(upload, "filename", None) or form.get("filename") or "configuration")
+    try:
+        raw_bytes = await read_upload_bytes(upload, max_bytes=max_bytes)
+    finally:
+        await upload.close()
+    form_dict: dict[str, Any] = {k: v for k, v in form.items() if not hasattr(v, "read")}
+    return raw_bytes, filename, form_dict
 
 
 def acquire_export_permit(request: Request) -> tuple[Callable[[], None], JSONResponse | None]:
@@ -116,11 +198,11 @@ def stream_artifact_response(
         )
 
     stream = io.BytesIO(content) if isinstance(content, bytes) else content
-    safe_name = os.path.basename(artifact.filename or "download")
-    return StreamingResponse(
-        iter_stream_and_close(stream, on_close=on_close),
+    return _OwnedStreamingResponse(
+        stream,
+        on_close=on_close,
         media_type=artifact.mimetype,
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+        headers={"Content-Disposition": _content_disposition_attachment(artifact.filename)},
     )
 
 
@@ -133,9 +215,9 @@ def stream_file_response(
 ) -> StreamingResponse:
     """Stream an existing file with guaranteed close and optional release callback."""
     handle = open(path, "rb")
-    safe_name = os.path.basename(filename or "download")
-    return StreamingResponse(
-        iter_stream_and_close(handle, on_close=on_close),
+    return _OwnedStreamingResponse(
+        handle,
+        on_close=on_close,
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+        headers={"Content-Disposition": _content_disposition_attachment(filename)},
     )

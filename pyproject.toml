@@ -33,9 +33,11 @@ dev = [
     "psutil>=7.2.2",
     "uvicorn>=0.30",
     "httpx>=0.28",
+    "python-multipart>=0.0.20",
 ]
 desktop = [
     "uvicorn>=0.30",
+    "python-multipart>=0.0.20",
 ]
 collection = [
     "netmiko>=4.8.0",

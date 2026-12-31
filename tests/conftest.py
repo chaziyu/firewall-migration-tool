@@ -20,26 +20,30 @@ def _cached_rsa_3072_pair():
 
 @pytest.fixture(scope="session")
 def public_app():
-    """Shared read-only/stateless Flask app in public mode."""
+    """Shared read-only/stateless FastAPI app in public mode."""
     return make_app(WEB_MODE="public", API_RATE_LIMIT_PER_MINUTE=10_000)
 
 
 @pytest.fixture(scope="session")
 def local_app():
-    """Shared Flask app in local mode with high test rate limit."""
+    """Shared FastAPI app in local mode with high test rate limit."""
     return make_app(WEB_MODE="local", API_RATE_LIMIT_PER_MINUTE=10_000)
 
 
 @pytest.fixture(scope="session")
 def public_client(public_app):
     """Test client bound to ``public_app``."""
-    return public_app.test_client()
+    from fastapi.testclient import TestClient
+
+    return TestClient(public_app, base_url="http://127.0.0.1:5000", client=("127.0.0.1", 50000))
 
 
 @pytest.fixture(scope="session")
 def local_client(local_app):
     """Test client bound to ``local_app``."""
-    return local_app.test_client()
+    from fastapi.testclient import TestClient
+
+    return TestClient(local_app, base_url="http://127.0.0.1:5000", client=("127.0.0.1", 50000))
 
 
 @pytest.fixture(scope="session")

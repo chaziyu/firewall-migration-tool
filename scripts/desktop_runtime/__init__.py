@@ -13,12 +13,11 @@ from .file_store import (
 )
 from .file_stream import _OwnedFileStream
 from .http_server import (
+    _UvicornServerAdapter,
     _bind_local_server,
-    _create_wsgiref_server,
-    _waitress_max_request_body_size,
-    _WaitressServerAdapter,
+    _max_request_body_size,
 )
-from .middleware import _STATIC_MIME_TYPES, _LazyFlaskWSGI
+from .middleware import _STATIC_MIME_TYPES, _LazyDesktopASGI
 from .preferences import (
     _desktop_prefs_path,
     _load_last_save_dir,
@@ -28,7 +27,7 @@ from .preferences import (
     _save_last_upload_dir,
     _save_pref_dir,
 )
-from .startup import _wait_for_frontend_index, start_flask_boot_thread
+from .startup import _wait_for_frontend_index, start_app_boot_thread, start_flask_boot_thread
 
 __all__ = [
     "MAX_DESKTOP_INLINE_OPEN_BYTES",
@@ -36,23 +35,23 @@ __all__ = [
     "MAX_DESKTOP_SAVE_BYTES",
     "_DesktopOpenFileStore",
     "_DesktopTransferStore",
-    "_LazyFlaskWSGI",
+    "_LazyDesktopASGI",
     "_OwnedFileStream",
     "_STATIC_MIME_TYPES",
-    "_WaitressServerAdapter",
+    "_UvicornServerAdapter",
     "_bind_local_server",
     "_configure_environment",
-    "_create_wsgiref_server",
     "_default_max_desktop_open_bytes",
     "_desktop_prefs_path",
     "_load_last_save_dir",
     "_load_last_upload_dir",
     "_load_pref_dir",
+    "_max_request_body_size",
     "_resolve_frontend_dist",
     "_save_last_save_dir",
     "_save_last_upload_dir",
     "_save_pref_dir",
     "_wait_for_frontend_index",
-    "_waitress_max_request_body_size",
+    "start_app_boot_thread",
     "start_flask_boot_thread",
 ]

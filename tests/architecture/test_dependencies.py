@@ -14,8 +14,9 @@ def _forbidden_imports(root, forbidden):
 
 def test_core_layer_isolation():
     transport = (
-        "flask", "werkzeug", "click", "fwmigrate.web",
-        "fwmigrate.web_api", "fwmigrate.web_support", "fwmigrate.main",
+        "flask", "werkzeug", "fastapi", "starlette", "uvicorn", "click",
+        "fwmigrate.web", "fwmigrate.web_asgi", "fwmigrate.web_api",
+        "fwmigrate.web_support", "fwmigrate.main",
     )
     violations = []
     for layer in (

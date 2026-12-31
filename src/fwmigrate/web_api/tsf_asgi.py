@@ -15,6 +15,7 @@ from fwmigrate.web_asgi import dependencies_from, session_id_from
 from fwmigrate.web_support.asgi_transport import (
     acquire_export_permit,
     error_json,
+    is_multipart_request,
     mounted_file_from,
     stream_artifact_response,
     stream_file_response,
@@ -92,24 +93,46 @@ async def tsf_open_local(request: Request, data: TsfPayload):
 @router.post("/api/tsf/upload")
 async def tsf_upload(request: Request):
     bridge = request.app.state.tsf_bridge
-    mount = mounted_file_from(request)
-    if bridge is None or mount is None:
+    if bridge is None:
         return error_json(400, "A TSF (.zip, .tgz, .tar.gz) file is required.")
     from fwmigrate.application.tsf.ingestion import TsfBusyError
 
-    path, form = mount
+    mount = mounted_file_from(request)
+    if mount is not None:
+        path, form = mount
+        try:
+            payload = bridge["start_upload"](
+                str(form.get("filename") or ""),
+                owner=session_id_from(request),
+                mounted_path=Path(path),
+                progress=request.scope.get("fwmigrate.browser_progress"),
+            )
+            return JSONResponse(content=payload, status_code=202)
+        except TsfBusyError as exc:
+            return error_json(429, str(exc), error_code="tsf_busy", headers={"Retry-After": "5"})
+        except (RuntimeError, OSError):
+            return error_json(500, "Failed to open TSF archive.")
+
+    if not is_multipart_request(request):
+        return error_json(400, "A TSF (.zip, .tgz, .tar.gz) file is required.")
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        return error_json(400, "A TSF (.zip, .tgz, .tar.gz) file is required.")
+    filename = str(getattr(upload, "filename", None) or form.get("filename") or "")
     try:
         payload = bridge["start_upload"](
-            str(form.get("filename") or ""),
+            filename,
             owner=session_id_from(request),
-            mounted_path=Path(path),
-            progress=request.scope.get("fwmigrate.browser_progress"),
+            stream=upload.file,
         )
         return JSONResponse(content=payload, status_code=202)
     except TsfBusyError as exc:
         return error_json(429, str(exc), error_code="tsf_busy", headers={"Retry-After": "5"})
     except (RuntimeError, OSError):
         return error_json(500, "Failed to open TSF archive.")
+    finally:
+        await upload.close()
 
 
 @router.get("/api/tsf/download")
@@ -404,7 +427,7 @@ async def tsf_events_search(request: Request, data: TsfPayload):
 
 
 @router.post("/api/tsf/logs/analyze")
-async def tsf_logs_analyze(request: Request, data: TsfPayload | None = None):
+async def tsf_logs_analyze(request: Request):
     ctx = _ctx(request)
     owner = session_id_from(request)
     mount = mounted_file_from(request)
@@ -419,7 +442,31 @@ async def tsf_logs_analyze(request: Request, data: TsfPayload | None = None):
                     max_upload_mb=int(request.app.state.config["MAX_UPLOAD_MB"]),
                     session_id=sid,
                 )
+    elif is_multipart_request(request):
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return error_json(400, "A log file or TSF session path is required.")
+        sid = str(form.get("session_id") or "")
+        filename = str(getattr(upload, "filename", None) or form.get("filename") or "logs.txt")
+        try:
+            with _pin_session(request, ctx, sid):
+                result = ctx["log_service"].analyze_uploaded_stream(
+                    filename=filename,
+                    stream=upload.file,
+                    max_upload_mb=int(request.app.state.config["MAX_UPLOAD_MB"]),
+                    session_id=sid,
+                )
+        finally:
+            await upload.close()
     else:
+        try:
+            raw_json = await request.json()
+        except Exception:
+            return error_json(400, "A log file or TSF session path is required.")
+        if not isinstance(raw_json, dict):
+            return error_json(400, "A log file or TSF session path is required.")
+        data = TsfPayload.model_validate(raw_json)
         if data is None:
             return error_json(400, "Invalid log analysis request.")
         payload = data.model_dump()

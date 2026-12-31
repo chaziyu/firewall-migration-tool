@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 from dataclasses import replace
+import os
 from typing import Any
 from urllib.parse import unquote
 
@@ -16,7 +17,9 @@ from fwmigrate.web_asgi import dependencies_from, session_id_from
 from fwmigrate.web_support.asgi_transport import (
     acquire_export_permit,
     error_json,
+    is_multipart_request,
     mounted_file_from,
+    read_upload_bytes,
     stream_artifact_response,
 )
 from fwmigrate.web_support.request_controls import is_offline_backup_allowed
@@ -118,7 +121,10 @@ async def fmc_start_operation(request: Request):
 @router.get("/api/fmc-backup/operation/{token}")
 async def fmc_operation_progress(request: Request, token: str):
     _require_offline(request)
-    return {"success": True, **_fmc_operations(request).get(session_id_from(request), token).snapshot()}
+    try:
+        return {"success": True, **_fmc_operations(request).get(session_id_from(request), token).snapshot()}
+    except CollectionError as exc:
+        return error_json(400, str(exc))
 
 
 @router.delete("/api/fmc-backup/operation/{token}")
@@ -192,30 +198,57 @@ async def checkpoint_open_local(request: Request):
 @router.post("/api/checkpoint-backup/upload")
 async def checkpoint_upload(request: Request):
     _require_offline(request)
-    mount = mounted_file_from(request)
-    if mount is None:
-        return error_json(415, "A binary Check Point ZIP or TGZ upload is required.")
-    path, form = mount
     from fwmigrate.collection.source_limits import checkpoint_intake_bytes
 
     limit = checkpoint_intake_bytes(request.app.state.config["MAX_SOURCE_BYTES"])
-    if not 0 < path.stat().st_size <= limit:
-        return error_json(413, "Check Point backup exceeds the upload limit or has no length.")
-    encoded_name = request.headers.get("x-source-filename") or str(form.get("filename") or "")
+    mount = mounted_file_from(request)
+    raw_bytes: bytes | None = None
+    encoded_name = request.headers.get("x-source-filename") or ""
+    if mount is not None:
+        path, form = mount
+        if not 0 < path.stat().st_size <= limit:
+            return error_json(413, "Check Point backup exceeds the upload limit or has no length.")
+        encoded_name = encoded_name or str(form.get("filename") or "")
+    elif is_multipart_request(request):
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return error_json(415, "A binary Check Point ZIP or TGZ upload is required.")
+        encoded_name = encoded_name or str(getattr(upload, "filename", None) or form.get("filename") or "")
+        try:
+            raw_bytes = await read_upload_bytes(upload, max_bytes=limit)
+        finally:
+            await upload.close()
+        if not raw_bytes:
+            return error_json(413, "Check Point backup exceeds the upload limit or has no length.")
+    else:
+        buf = bytearray()
+        async for chunk in request.stream():
+            if len(buf) + len(chunk) > limit:
+                return error_json(413, "Check Point backup exceeds the upload limit or has no length.")
+            buf.extend(chunk)
+        if not buf:
+            return error_json(415, "A binary Check Point ZIP or TGZ upload is required.")
+        raw_bytes = bytes(buf)
+
     try:
         name = _backup_basename(unquote(encoded_name, errors="strict")) if encoded_name else None
     except UnicodeError:
         name = None
-    if encoded_name and not name and not encoded_name.lower().endswith(_CHECKPOINT_BACKUP_SUFFIXES):
+    if encoded_name and not name:
         return error_json(400, "Invalid backup filename.")
     try:
+        import io
         from fwmigrate.application.source.intake import SourceIntakeService
         from fwmigrate.application.source.preview import SourcePreviewService
         from fwmigrate.collection.checkpoint.backup_archive import read_checkpoint_backup_bundle
         from fwmigrate.collection.snapshot import prepare_collected_bundle_data
 
-        with open(path, "rb") as stream:
-            collected, bundle = read_checkpoint_backup_bundle(stream)
+        if mount is not None:
+            with open(mount[0], "rb") as stream:
+                collected, bundle = read_checkpoint_backup_bundle(stream)
+        else:
+            collected, bundle = read_checkpoint_backup_bundle(io.BytesIO(raw_bytes or b""))
         if name:
             collected = replace(collected, source_name=name)
         snapshot, validated, sanitized_bundle = prepare_collected_bundle_data(collected, bundle)
@@ -235,16 +268,72 @@ async def checkpoint_upload(request: Request):
 
 @router.post("/api/fmc-backup/upload")
 async def fmc_upload(request: Request, workspace=Depends(_fmc_workspace)):
-    mount = mounted_file_from(request)
-    if mount is None:
-        return error_json(415, "A binary FMC TAR upload is required.")
-    path, _ = mount
     from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import MAX_ARCHIVE_BYTES
 
+    mount = mounted_file_from(request)
+    if mount is not None:
+        path, _ = mount
+        try:
+            return {"success": True, **workspace.stage_mounted(session_id_from(request), str(path), max_bytes=MAX_ARCHIVE_BYTES, operation=_fmc_operation(request))}
+        except CollectionError as exc:
+            return error_json(400, str(exc))
+
+    import tempfile
+    from pathlib import Path as _Path
+
+    tmp_path = None
     try:
-        return {"success": True, **workspace.stage_mounted(session_id_from(request), str(path), max_bytes=MAX_ARCHIVE_BYTES, operation=_fmc_operation(request))}
+        fd, tmp_name = tempfile.mkstemp(prefix="fmc-upload-", suffix=".tar")
+        tmp_path = _Path(tmp_name)
+        written = 0
+        with os.fdopen(fd, "wb") as out:
+            if is_multipart_request(request):
+                form = await request.form()
+                upload = form.get("file")
+                if upload is None or not hasattr(upload, "read"):
+                    return error_json(415, "A binary FMC TAR upload is required.")
+                try:
+                    while chunk := await upload.read(64 * 1024):
+                        written += len(chunk)
+                        if written > MAX_ARCHIVE_BYTES:
+                            return error_json(413, "FMC backup exceeds the upload limit.")
+                        out.write(chunk)
+                finally:
+                    await upload.close()
+            else:
+                async for chunk in request.stream():
+                    written += len(chunk)
+                    if written > MAX_ARCHIVE_BYTES:
+                        return error_json(413, "FMC backup exceeds the upload limit.")
+                    out.write(chunk)
+        if written == 0:
+            return error_json(415, "A binary FMC TAR upload is required.")
+        raw_total = request.headers.get("x-fmc-total")
+        raw_offset = request.headers.get("x-fmc-offset")
+        upload_token = request.headers.get("x-fmc-upload")
+        total = int(raw_total) if raw_total is not None and raw_total.isdecimal() else None
+        offset = int(raw_offset) if raw_offset is not None and raw_offset.isdecimal() else 0
+        with open(tmp_path, "rb") as stream:
+            return {
+                "success": True,
+                **workspace.stage(
+                    session_id_from(request),
+                    stream,
+                    written,
+                    total=total,
+                    offset=offset,
+                    token=upload_token,
+                    operation=_fmc_operation(request),
+                ),
+            }
     except CollectionError as exc:
         return error_json(400, str(exc))
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 @router.post("/api/fmc-backup/select")

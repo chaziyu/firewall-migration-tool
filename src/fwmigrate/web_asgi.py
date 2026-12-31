@@ -10,6 +10,9 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import gc
 import logging
+import os
+from pathlib import Path
+import secrets
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -47,11 +50,32 @@ _SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 
 from fwmigrate.web_support.asgi_transport import error_json, iter_stream_and_close  # noqa: F401
 
+_SESSION_COOKIE_NAME = "fwmigrate_session"
+
+
+def _default_frontend_dist() -> Path:
+    env_dist = os.environ.get("FWMIGRATE_FRONTEND_DIST_DIR", "").strip()
+    if env_dist:
+        return Path(env_dist)
+    return Path(__file__).resolve().parents[1] / "frontend" / "dist"
+
 
 def session_id_from(request: Request) -> str | None:
-    """Resolve the trusted session identity from explicit ``app.state``."""
+    """Resolve the trusted session identity from injected getter or server-issued cookie."""
     getter = getattr(request.app.state, "get_session_id", None)
-    return getter() if callable(getter) else None
+    if callable(getter):
+        return getter()
+    existing = getattr(request.state, "session_id", None)
+    if isinstance(existing, str) and existing:
+        return existing
+    cookie_val = request.cookies.get(_SESSION_COOKIE_NAME)
+    if isinstance(cookie_val, str) and len(cookie_val) >= 32 and cookie_val.isascii():
+        request.state.session_id = cookie_val
+        return cookie_val
+    new_id = secrets.token_urlsafe(32)
+    request.state.session_id = new_id
+    request.state._set_session_cookie = True
+    return new_id
 
 
 def dependencies_from(request: Request) -> ApplicationDependencies:
@@ -95,12 +119,23 @@ def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id:
     register_builtin_conversion_pairs()
 
     resolved = dict(config)
-    resolved.setdefault("WEB_MODE", "public")
+    resolved.setdefault("WEB_MODE", os.environ.get("FWMIGRATE_WEB_MODE", "public"))
+    if resolved["WEB_MODE"] not in {"public", "local"}:
+        raise ValueError("WEB_MODE must be 'public' or 'local'")
     resolved.setdefault("ALLOWED_HOSTS", ["localhost", "127.0.0.1", "::1"])
+    resolved.setdefault("FRONTEND_DIST_DIR", str(_default_frontend_dist()))
     resolved.update(resolve_app_runtime_config(resolved))
     resolved.setdefault("MAX_EXPORT_ARTIFACT_BYTES", DEFAULT_MAX_EXPORT_ARTIFACT_BYTES)
     resolved.setdefault("MAX_EXPORT_ARTIFACT_STORAGE_BYTES", DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES)
     resolved.setdefault("EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES", DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES)
+
+    from fwmigrate.analysis.maintenance import catalog_snapshot
+
+    catalog_snapshot.configure(
+        storage_dir=resolved.get("WORKSPACE_ROOT"),
+        browser=bool(resolved.get("BROWSER_RUNTIME", False)),
+        online=bool(resolved.get("LIFECYCLE_CATALOG_ONLINE", not resolved.get("TESTING", False))),
+    )
 
     holder = SimpleNamespace(config=resolved)
     cache_max, cache_ttl = cache_settings_from_app(holder)
@@ -320,6 +355,58 @@ def clear_temporary_state(host: Any) -> None:
         cleanup()
 
 
+def clear_owner_state(host: Any, owner_id: str) -> None:
+    """Release temporary resources owned by a single session identity."""
+    if host is None or not owner_id:
+        return
+    coordinator = host.extensions.get("source_session_coordinator")
+    if coordinator is not None:
+        coordinator.reset_session(owner_id)
+    engine = host.extensions.get("conversion_engine")
+    if engine is not None:
+        engine.clear_session(owner_id)
+    workspace = host.extensions.get("fmc_backup_workspace")
+    if workspace is not None:
+        workspace.clear_owner(owner_id)
+    tsf_manager = host.extensions.get("tsf_session_manager")
+    if tsf_manager is not None:
+        tsf_manager.clear_owner(owner_id)
+
+
+def recover_app_orphans(host: Any) -> None:
+    """Clean up orphaned temporary files from previous crashed runs."""
+    if host is None:
+        return
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import cleanup_stale_upload_dirs
+    from fwmigrate.web_support.update_service import cleanup_update_staging
+
+    ttl_hours = float(host.config.get("TSF_SESSION_TTL_HOURS", 6)) if hasattr(host, "config") else 6.0
+    tsf_manager = host.extensions.get("tsf_session_manager") if hasattr(host, "extensions") else None
+    if tsf_manager is not None and hasattr(tsf_manager, "recover_orphans"):
+        tsf_manager.recover_orphans(max_age_hours=ttl_hours)
+    cleanup_stale_upload_dirs(max_age_seconds=0)
+    cleanup_update_staging()
+
+
+def sweep_expired_workspaces(host: Any) -> None:
+    """Reclaim idle/expired source, conversion, FMC, and TSF workspaces."""
+    if host is None:
+        return
+    coordinator = host.extensions.get("source_session_coordinator")
+    if coordinator is not None and hasattr(coordinator, "sweep_expired"):
+        coordinator.sweep_expired()
+    engine = host.extensions.get("conversion_engine")
+    conv_cache = getattr(engine, "cache", None)
+    if conv_cache is not None and hasattr(conv_cache, "sweep_expired"):
+        conv_cache.sweep_expired()
+    workspace = host.extensions.get("fmc_backup_workspace")
+    if workspace is not None and hasattr(workspace, "sweep_expired"):
+        workspace.sweep_expired()
+    tsf_manager = host.extensions.get("tsf_session_manager")
+    if tsf_manager is not None and hasattr(tsf_manager, "sweep_expired"):
+        tsf_manager.sweep_expired()
+
+
 def touch_temporary_state(host: Any, owner_id: str | None) -> bool:
     """Refresh idle deadlines for live resources owned by ``owner_id``."""
     if host is None or not owner_id:
@@ -367,6 +454,17 @@ class _SecurityAndAdmissionMiddleware:
                 raw = list(message.get("headers") or ())
                 existing = {k.lower() for k, _ in raw}
                 raw.extend((k, v) for k, v in _SECURITY_HEADERS if k not in existing)
+                req_state = scope.get("state")
+                if (
+                    isinstance(req_state, dict)
+                    and req_state.get("_set_session_cookie")
+                    and req_state.get("session_id")
+                    and not self._state.config.get("BROWSER_RUNTIME", False)
+                ):
+                    sid = req_state["session_id"]
+                    secure = "; Secure" if scope.get("scheme") == "https" else ""
+                    cookie = f"{_SESSION_COOKIE_NAME}={sid}; Path=/; HttpOnly; SameSite=Lax{secure}"
+                    raw.append((b"set-cookie", cookie.encode("latin-1")))
                 message = {**message, "headers": raw}
             await send(message)
 
@@ -522,17 +620,29 @@ def create_asgi_app(
 
     @app.post("/api/session/reset")
     async def session_reset(request: Request):
-        if not request.app.state.config.get("BROWSER_RUNTIME", False):
+        cfg = request.app.state.config
+        if cfg.get("BROWSER_RUNTIME", False):
+            clear_temporary_state(request.app.state.host_app)
+        elif cfg.get("WEB_MODE") == "local":
+            owner_id = session_id_from(request)
+            if owner_id:
+                clear_owner_state(request.app.state.host_app, owner_id)
+        else:
             return error_json(403, "Session reset is only allowed in local/desktop mode.")
-        clear_temporary_state(request.app.state.host_app)
         gc.collect()
         return {"success": True}
 
     @app.post("/api/session/close")
     async def session_close(request: Request):
-        if not request.app.state.config.get("BROWSER_RUNTIME", False):
+        cfg = request.app.state.config
+        if cfg.get("BROWSER_RUNTIME", False):
+            clear_temporary_state(request.app.state.host_app)
+        elif cfg.get("WEB_MODE") == "local":
+            owner_id = session_id_from(request)
+            if owner_id:
+                clear_owner_state(request.app.state.host_app, owner_id)
+        else:
             return error_json(403, "Session close is only allowed in local/desktop mode.")
-        clear_temporary_state(request.app.state.host_app)
         gc.collect()
         return {"success": True}
 

@@ -1,21 +1,27 @@
-"""Shared Flask app/client factories and migration workflow helpers for web tests."""
+"""Shared FastAPI app/client factories and migration workflow helpers for web tests."""
 
 from __future__ import annotations
 
 import json
 
-from fwmigrate.web import create_app
+from fastapi.testclient import TestClient
+
+from fwmigrate.web_asgi import create_asgi_app
 
 
 def make_app(**config_overrides):
-    """Create a Flask test app with TESTING=True and optional config overrides."""
+    """Create a FastAPI test app with TESTING=True and optional config overrides."""
     config = {"TESTING": True, **config_overrides}
-    return create_app(config)
+    return create_asgi_app(config=config)
 
 
 def make_client(**config_overrides):
-    """Create a Flask test client with TESTING=True and optional config overrides."""
-    return make_app(**config_overrides).test_client()
+    """Create a native FastAPI TestClient bound to loopback."""
+    return TestClient(
+        make_app(**config_overrides),
+        base_url="http://127.0.0.1:5000",
+        client=("127.0.0.1", 50000),
+    )
 
 
 def cp_sample_bundle_text() -> str:

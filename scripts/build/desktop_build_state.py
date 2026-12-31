@@ -157,8 +157,9 @@ def dependency_fingerprint() -> str:
         "pyinstaller",
         "ordered-set",
         "zstandard",
-        "flask",
-        "waitress",
+        "fastapi",
+        "uvicorn",
+        "python-multipart",
         "openpyxl",
         "cryptography",
     ):
@@ -185,7 +186,7 @@ def web_start_ready(*, fast: bool = False) -> bool:
             return False
         if fast:
             return importlib.util.find_spec("fwmigrate") is not None and all(
-                importlib.util.find_spec(name) is not None for name in ("flask", "waitress")
+                importlib.util.find_spec(name) is not None for name in ("fastapi", "uvicorn")
             )
         return (
             runtime_stamp.read_text(encoding="ascii").strip() == web_runtime_fingerprint()

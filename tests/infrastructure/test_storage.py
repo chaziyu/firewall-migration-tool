@@ -262,20 +262,16 @@ def test_fmc_cleanup_stale_upload_dirs_respects_owner_lock(tmp_path: Path) -> No
 
 
 def test_session_close_endpoint_lifecycle(tmp_path: Path) -> None:
-    from fwmigrate.web import create_app
+    from tests.support.web import make_client
 
-    app = create_app({
-        "WEB_MODE": "local",
-        "TSF_SESSIONS_DIR": str(tmp_path / "tsf"),
-    })
-    client = app.test_client()
-    resp = client.post("/api/session/close")
-    assert resp.status_code == 200
-    assert resp.get_json() == {"success": True}
+    with make_client(WEB_MODE="local", TSF_SESSIONS_DIR=str(tmp_path / "tsf")) as client:
+        resp = client.post("/api/session/close")
+        assert resp.status_code == 200
+        assert resp.json() == {"success": True}
 
-    public_app = create_app({"WEB_MODE": "public"})
-    pub_resp = public_app.test_client().post("/api/session/close")
-    assert pub_resp.status_code == 403
+    with make_client(WEB_MODE="public") as pub_client:
+        pub_resp = pub_client.post("/api/session/close")
+        assert pub_resp.status_code == 403
 
 
 def test_artifact_lifecycle():

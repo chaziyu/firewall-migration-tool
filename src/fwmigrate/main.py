@@ -119,14 +119,14 @@ def migrate(input, output, source_vendor, target_vendor, scope, options, output_
               type=click.Choice(['127.0.0.1', '::1', 'localhost']))
 def serve(port, host):
     """Start the loopback-only development web interface."""
-    import uvicorn
     from fwmigrate.web_asgi import create_asgi_app
+    from fwmigrate.web_support.local_server import run_local_server
 
     context = click.get_current_context().obj or {}
     app = create_asgi_app(config={'WEB_MODE': 'local', 'LOCAL_AI_TOKEN': context.get('local_ai_token')})
     url_host = f'[{host}]' if ':' in host else host
     click.echo(f"Starting development server on http://{url_host}:{port}")
-    uvicorn.run(app, host=host, port=port, log_level='warning', server_header=False)
+    run_local_server(app, host=host, port=port)
 
 
 if __name__ == '__main__':

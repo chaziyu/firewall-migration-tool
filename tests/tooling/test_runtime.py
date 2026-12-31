@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
-from fwmigrate.web import create_app
+from tests.support.web import make_client
 from tests.web.source_reporting_fixtures import ALL_VENDOR_SOURCE_CASES
 
 
@@ -18,28 +18,29 @@ from tests.web.source_reporting_fixtures import ALL_VENDOR_SOURCE_CASES
     ids=[case[0] for case in ALL_VENDOR_SOURCE_CASES],
 )
 def test_configuration_runtime(vendor, filename, source):
-    app = create_app({"TESTING": True, "WEB_MODE": "local", "LIFECYCLE_CATALOG_ONLINE": False})
-    with app.test_client() as client:
+    with make_client(WEB_MODE="local", LIFECYCLE_CATALOG_ONLINE=False) as client:
         assert client.get("/api/capabilities").status_code == 200
 
         def upload(route, **fields):
             return client.post(
                 route,
-                data={
-                    "source_vendor": vendor,
-                    "file": (io.BytesIO(source.encode()), filename),
-                    **fields,
-                },
-                content_type="multipart/form-data",
+                data={"source_vendor": vendor, **fields},
+                files={"file": (filename, source.encode(), "application/octet-stream")},
             )
 
         preview = upload("/api/preview")
-        assert preview.status_code == 200, preview.get_json()
-        assert preview.get_json()["sections"]
+        assert preview.status_code == 200, preview.json()
+        assert preview.json()["sections"]
         for profile in ("fast", "full"):
-            with upload("/api/extract/excel", excel_profile=profile) as exported:
-                assert exported.status_code == 200, (vendor, profile, exported.get_json())
-                workbook = load_workbook(io.BytesIO(exported.data), read_only=True)
+            with client.stream(
+                "POST",
+                "/api/extract/excel",
+                data={"source_vendor": vendor, "excel_profile": profile},
+                files={"file": (filename, source.encode(), "application/octet-stream")},
+            ) as exported:
+                body = exported.read()
+                assert exported.status_code == 200, (vendor, profile, body)
+                workbook = load_workbook(io.BytesIO(body), read_only=True)
                 try:
                     assert "Summary" in workbook.sheetnames
                 finally:
