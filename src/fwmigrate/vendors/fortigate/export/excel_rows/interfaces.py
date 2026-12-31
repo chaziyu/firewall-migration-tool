@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_dhcp_servers,
     ipv6_dhcp_servers,
 )

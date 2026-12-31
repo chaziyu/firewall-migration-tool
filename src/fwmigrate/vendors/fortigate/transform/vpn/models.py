@@ -28,30 +28,21 @@ class NormalizedVPNPhase2:
     source_ranges6: tuple[str, ...] = ()
     destination_ranges6: tuple[str, ...] = ()
 
-class _VPNIssueCodeOwner:
-    __slots__ = ("_code",)
-
-    @property
-    def code(self) -> str | None:
-        return getattr(self, "_code", None)
-
-
 @dataclass(frozen=True, slots=True)
-class VPNSelectorIssue(_VPNIssueCodeOwner):
+class VPNSelectorIssue:
     vdom: str
     phase2: str
     selector: str
     message: str
     vpn_type: str = "route-based"
+    code: str | None = field(default=None, metadata={"snapshot": False})
 
 
 def make_vpn_selector_issue(
     vdom: str, phase2: str, selector: str, message: str, vpn_type: str = "route-based", *, code: str | None = None,
 ) -> VPNSelectorIssue:
-    issue = VPNSelectorIssue(vdom=vdom, phase2=phase2, selector=selector, message=message, vpn_type=vpn_type)
-    if code is not None:
-        object.__setattr__(issue, "_code", code)
-    return issue
+    return VPNSelectorIssue(vdom=vdom, phase2=phase2, selector=selector, message=message,
+                            vpn_type=vpn_type, code=code)
 
 @dataclass(slots=True)
 class VPNTransformResult:

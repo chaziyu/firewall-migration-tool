@@ -135,7 +135,7 @@ def build_firewall_policy_rows(
         row["profile_protocol_options"] = item.profile_protocol_options
         row["per_ip_shaper"] = item.per_ip_shaper
         row["action"] = item.action
-        row.update(policy_decision(item, derived.effective_values))
+        row.update(policy_decision(item, derived))
         row["nat"] = item.nat
         row["nat_mode"] = modes.get(scope, "Unverified")
         row["status"] = item.status

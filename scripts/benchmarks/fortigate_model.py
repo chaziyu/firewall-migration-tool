@@ -40,10 +40,10 @@ def measure() -> dict[str, float | int]:
     source = synthetic_source()
     extraction = []
     for _ in range(5):
-        tree = parse_fortigate_config(source)
-        start = time.perf_counter()
-        extract_fortigate_config(tree)
-        extraction.append((time.perf_counter() - start) * 1000)
+        with parse_fortigate_config(source) as tree:
+            start = time.perf_counter()
+            extract_fortigate_config(tree)
+            extraction.append((time.perf_counter() - start) * 1000)
 
     reporter = FortiGateSourceReporter()
     tracemalloc.start()

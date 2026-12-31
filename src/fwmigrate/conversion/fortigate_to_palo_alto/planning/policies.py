@@ -7,7 +7,7 @@ from ipaddress import IPv4Address
 import hashlib
 import json
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vips
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedSecurityRule
 from fwmigrate.conversion.fortigate_to_palo_alto.planning.services import service_target, verified_native_all_scopes
 from fwmigrate.vendors.fortigate.fortios.predefined_services import (
@@ -62,10 +62,8 @@ def snat_precedence_warnings(source, options, derived=None):
     source_proof = SourceAddressProof(source)
     zone_names = {(item.vdom or 'root', item.name) for item in source.network.zones}
     for policy in source.firewall.firewall_policies:
-        action = getattr(policy, 'action', None)
-        if action is None:
-            action = effective_value(derived, policy.vdom, 'policy', policy.policy_id, 'action')
-        if getattr(policy, 'status', None) in {'disable', 'disabled', 'no', '0'} or action == 'deny':
+        semantic = derived.policy_view(policy)
+        if semantic.state == 'DISABLED' or semantic.action.effective_value == 'deny':
             continue
         vdom = policy.vdom or 'root'
         warnings = []
@@ -98,10 +96,10 @@ def _vip_policy_fragments(source, policy, destinations, derived, proof):
     addresses, policy SNAT, or negation can be decomposed in this way.
     """
     vdom = policy.vdom or "root"
-    nat = policy.nat if policy.nat is not None else effective_value(derived, policy.vdom, "policy", policy.policy_id, "nat")
-    state = policy.status if policy.status is not None else effective_value(derived, policy.vdom, "policy", policy.policy_id, "status")
-    if (policy.policy_id is None or policy.action != "accept" or nat != "disable"
-            or state != "enable" or policy.schedule != "always"
+    nat = policy.nat if policy.nat is not None else effective_value(derived, policy, "nat")
+    semantic = derived.policy_view(policy)
+    if (policy.policy_id is None or semantic.action.effective_value != "accept" or nat != "disable"
+            or semantic.state != "ACTIVE" or policy.schedule != "always"
             or policy.dstaddr_negate not in {None, "disable"}
             or policy.srcaddr_negate not in {None, "disable"}
             or policy.service_negate not in {None, "disable"}
@@ -152,9 +150,10 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
     if (any((vdom, key) not in eligible for vdom, values in settings.get('identity_mappings', {}).items() for key in values)
             or set(settings.get('identity_prerequisites', ())) - {vdom for vdom, _ in eligible}):
         raise ValueError('Identity mappings and prerequisites must select current source identities')
+    from .service_splitting import split_service_definitions
+    service_rows, service_groups = split_service_definitions(derived.services)
     services_by_vdom = {}
-    for item in (*getattr(getattr(derived, "services", None), "services", ()),
-                 *getattr(getattr(derived, "services", None), "groups", ())):
+    for item in (*service_rows, *service_groups):
         services_by_vdom.setdefault(item.vdom, set()).add(item.name)
     native_all = verified_native_all_scopes(source, derived, options)
     zone_names = {(item.vdom or "root", item.name) for item in source.network.zones}
@@ -162,9 +161,12 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
     precedence = snat_precedence_warnings(source, options, derived)
     split_proof = SourceAddressProof(source)
     for policy in source.firewall.firewall_policies:
+        semantic = derived.policy_view(policy)
         ipv6_warnings = ipv6_match_warnings(policy)
         ipv6_configured = bool(ipv6_warnings)
         warnings = list(ipv6_warnings)
+        if semantic.state == "UNRESOLVED":
+            warnings.append("policy status is unverified and requires manual review")
         destinations, group_warnings = vip_group_addresses(source, policy.vdom, policy.dstaddr or ())
         warnings.extend(group_warnings)
         warnings.extend(precedence.get((policy.vdom or 'root', policy.policy_id), ()))
@@ -264,7 +266,7 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
         for key in policy.raw_extra:
             if key not in {"uuid", "global-label", "label", "send-deny-packet"}:
                 warnings.append(f"unclassified policy setting {key!r} requires manual review")
-        action_value = policy.action if policy.action is not None else effective_value(derived, policy.vdom, 'policy', policy.policy_id, 'action')
+        action_value = semantic.action.effective_value
         action = {"accept": "allow", "deny": "drop"}.get((action_value or "").lower())
         if action is None:
             warnings.append("unsupported or missing policy action")
@@ -285,7 +287,7 @@ def plan_policies(source: Any, options: Any, derived: Any = None, *, explicit_al
             schedule=None if policy.schedule == "always" else policy.schedule, action=action,
             negate_source=getattr(policy, "srcaddr_negate", None) in {"enable", "yes", "1"},
             negate_destination=getattr(policy, "dstaddr_negate", None) in {"enable", "yes", "1"},
-            disabled=getattr(policy, "status", None) in {"disable", "disabled"},
+            disabled=semantic.state == "DISABLED",
             description=getattr(policy, "comments", None),
             log_start=log_start, log_end=log_end,
             profile_group=profile_group,

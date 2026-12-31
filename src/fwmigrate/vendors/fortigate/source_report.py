@@ -44,7 +44,8 @@ class FortiGateSourceResult:
 
     @cached_property
     def source_coverage(self) -> tuple[tuple[str, ...], dict[str, int]]:
-        return self.report_context.source_coverage
+        coverage = self.extracted.coverage
+        return coverage.record_statuses, coverage.typed_counts
 
 
 class FortiGateSourceReporter:
@@ -82,7 +83,7 @@ class FortiGateSourceReporter:
                 "fortigate_extraction",
                 lambda: extract_fortigate_config(tree, metrics=metrics),
             )
-        derived = timed("fortigate_derived_views", lambda: build_derived_views(extracted.config, source_metadata=extracted.source_metadata))
+        derived = timed("fortigate_derived_views", lambda: build_derived_views(extracted))
         validation = timed(
             "fortigate_validation",
             lambda: validate_config(extracted.config, derived=derived, source_metadata=extracted.source_metadata),
@@ -99,30 +100,9 @@ class FortiGateSourceReporter:
 
     def deferred_section_counts(self, analysis: FortiGateSourceResult) -> dict[str, int]:
         """Return non-empty deferred section row counts owned by FortiGate reporting."""
-        from fwmigrate.source_reporting.security_profiles import (
-            PROFILE_KEYS,
-            fortigate_profile_collection,
-        )
+        from .web_report.builder import deferred_section_counts
 
-        config = analysis.extracted.config
-        counts: dict[str, int] = {
-            "addresses": len(config.objects.addresses),
-            "policies": len(config.firewall.firewall_policies),
-        }
-        address_groups = len(config.objects.address_groups)
-        if address_groups:
-            counts["address_groups"] = address_groups
-        services = len(analysis.derived.services.services)
-        if services:
-            counts["services"] = services
-        source_inventory = len(analysis.extracted.source_objects)
-        if source_inventory:
-            counts["source_inventory"] = source_inventory
-        for key in ("certificates", *PROFILE_KEYS["fortigate"], "proxy_policies"):
-            count = len(fortigate_profile_collection(config, key))
-            if count:
-                counts[key] = count
-        return counts
+        return deferred_section_counts(analysis.report_context)
 
     def build_preview(
         self,

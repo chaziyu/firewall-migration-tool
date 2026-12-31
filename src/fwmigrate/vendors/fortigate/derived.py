@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field as dataclass_field
 
 from .model.config import FortiGateConfig
+from .extraction.coverage import TypedSourceInventory, TypedSourceIdentityIndex
+from .extraction.result import ExtractionResult
 from .relationships.references.scope import owned_vdom
 from .relationships.topology.interfaces import (
     InterfaceTopology,
@@ -23,26 +25,24 @@ from .relationships.references import (
     AdministratorRemoteGroupResolution,
     BrokenReference,
     ReferenceIndex,
-    ReferenceKind,
     build_reference_index,
     collect_broken_references,
 )
 from .transform.nat import (
     NormalizedSourceNAT,
-    transform_nat,
     NormalizedCentralSNAT,
-    transform_central_nat,
 )
 from .transform.services import (
     ServiceTransformResult,
-    transform_services,
 )
 from .transform.vpn import (
     VPNTransformResult,
-    normalize_vpn_phase2,
 )
-from .transform.effective_values import FGEffectiveValue, derive_effective_values
-from .transform.context import TransformationContext, build_transformation_context
+from .transform.effective_values import FGEffectiveValue
+from .transform.context import TransformationContext
+from .transform.transformer import transform_config
+from .transform.policies import PolicySemanticView, PolicyViewIndex
+from .policy_lookup import PolicyLookupCache
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +65,12 @@ class DerivedViews:
     native_backup_vdoms: tuple[str, ...] = ()
     vpn_snapshot_records: tuple[tuple[str, str, str], ...] = ()
     native_backup_rejections: tuple[tuple[str, str, str], ...] = ()
+    typed_source_inventory: TypedSourceInventory | None = dataclass_field(
+        default=None, repr=False, compare=False, metadata={"snapshot": False},
+    )
+    typed_source_identity_index: TypedSourceIdentityIndex | None = dataclass_field(
+        default=None, repr=False, compare=False, metadata={"snapshot": False},
+    )
     relationship_context: RelationshipContext | None = dataclass_field(
         default=None,
         repr=False,
@@ -83,34 +89,52 @@ class DerivedViews:
         compare=False,
         metadata={"snapshot": False},
     )
+    fortilink_evidence: tuple = dataclass_field(default=(), repr=False, compare=False, metadata={"snapshot": False})
+    ssl_vpn_observations: tuple = dataclass_field(default=((), ()), repr=False, compare=False, metadata={"snapshot": False})
+    address_semantics: tuple = dataclass_field(default=(), repr=False, compare=False, metadata={"snapshot": False})
+    address_binding_index: tuple | None = dataclass_field(default=None, repr=False, compare=False, metadata={"snapshot": False})
+    policy_lookup_cache: PolicyLookupCache | None = dataclass_field(default=None, repr=False, compare=False, metadata={"snapshot": False})
+    policy_views: PolicyViewIndex | None = dataclass_field(default=None, repr=False, compare=False, metadata={"snapshot": False})
+
+    def policy_view(self, policy) -> PolicySemanticView:
+        if self.policy_views is None:
+            raise ValueError("Policy views require an analyzed FortiGate configuration")
+        return self.policy_views.get(policy)
 
 
-def _multicast_policy_references(config: FortiGateConfig, references: ReferenceIndex):
+def _multicast_policy_references(config: FortiGateConfig, relationships: RelationshipContext):
     result = {}
-    source_kinds = (ReferenceKind.ADDRESS, ReferenceKind.ADDRESS_GROUP, ReferenceKind.WILDCARD_FQDN, ReferenceKind.EXTERNAL_ADDRESS)
     for policy in config.firewall.multicast_policies:
         vdom = owned_vdom(policy)
         if vdom is None:
             continue
+        occurrences = relationships.occurrences_from(policy)
         result[(vdom, policy.policy_id)] = {
-            "srcaddr": tuple((name, "Resolved" if references.resolve_any(vdom=vdom, name=name, kinds=source_kinds) else "Missing") for name in (policy.srcaddr or ())),
-            "dstaddr": tuple((name, "Resolved" if references.resolve_any(vdom=vdom, name=name, kinds=(ReferenceKind.MULTICAST_ADDRESS,)) else "Missing") for name in (policy.dstaddr or ())),
+            field: tuple(
+                (item.reference, relationships.resolve_occurrence(item).status.value)
+                for item in occurrences if item.source_field == field
+            )
+            for field in ("srcaddr", "dstaddr")
         }
     return result
 
 
-def build_derived_views(
-    config: FortiGateConfig,
-    *, source_metadata=None,
-) -> DerivedViews:
+def build_derived_views(extracted: ExtractionResult) -> DerivedViews:
+    """Build downstream views from the authoritative extraction snapshot."""
+    config = extracted.config
+    source_metadata = extracted.source_metadata
+    typed_inventory = extracted.typed_inventory
+    typed_identity_index = extracted.identity_index
+    source_identities = extracted.model_identity_index
     references = build_reference_index(
-        config
+        config, source_identities=source_identities,
     )
     topology_context = build_topology_context(config)
     relationship_context = build_relationship_context(
         config,
         references,
         topology_context=topology_context,
+        source_identities=source_identities,
     )
     interface_topology = build_interface_topology(
         config,
@@ -126,14 +150,15 @@ def build_derived_views(
     )
     administrator_remote_groups = resolve_administrator_remote_groups(config, references)
     fsso_group_evidence = build_fsso_group_evidence(config, references, relationship_context)
-    multicast_policy_references = _multicast_policy_references(config, references)
-    effective_values = derive_effective_values(config, source_metadata)
-    transformation_context = build_transformation_context(
+    multicast_policy_references = _multicast_policy_references(config, relationship_context)
+    transformed = transform_config(
         config,
         references=references,
         relationships=relationship_context,
         topology=topology_context,
-        effective_values=effective_values,
+        interface_topology=interface_topology,
+        source_metadata=source_metadata,
+        source_identities=source_identities,
     )
 
     return DerivedViews(
@@ -150,34 +175,23 @@ def build_derived_views(
         administrator_remote_groups=administrator_remote_groups,
         fsso_group_evidence=fsso_group_evidence,
         multicast_policy_references=multicast_policy_references,
-        services=transform_services(
-            config,
-            context=transformation_context,
-        ),
-        nat=tuple(
-            transform_nat(
-                config,
-                references=references,
-                effective_values=effective_values,
-                topology_context=topology_context,
-                context=transformation_context,
-            )
-        ),
-        vpn=normalize_vpn_phase2(
-            config,
-            references=references,
-            context=transformation_context,
-        ),
-        effective_values=effective_values,
-        central_nat=transform_central_nat(
-            config,
-            effective_values=effective_values,
-            context=transformation_context,
-        ),
+        services=transformed.services,
+        nat=transformed.nat,
+        vpn=transformed.vpn,
+        effective_values=transformed.effective_values,
+        fortilink_evidence=transformed.fortilink_evidence,
+        ssl_vpn_observations=transformed.ssl_vpn_observations,
+        address_semantics=transformed.address_semantics,
+        address_binding_index=transformed.address_binding_index,
+        policy_lookup_cache=PolicyLookupCache(config),
+        policy_views=transformed.policy_views,
+        central_nat=transformed.central_nat,
         native_backup_vdoms=getattr(source_metadata, "native_backup_vdoms", ()),
         vpn_snapshot_records=getattr(source_metadata, "vpn_snapshot_records", ()),
         native_backup_rejections=getattr(source_metadata, "native_backup_rejections", ()),
         relationship_context=relationship_context,
         topology_context=topology_context,
-        transformation_context=transformation_context,
+        transformation_context=transformed.context,
+        typed_source_inventory=typed_inventory,
+        typed_source_identity_index=typed_identity_index,
     )

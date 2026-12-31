@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ..model.common.scope import source_scope
 from ..model.config import FortiGateConfig
-from .dependencies import RelationshipContext, build_relationship_context
+from .dependencies import RelationshipContext
 from .references.index import ReferenceIndex
 from .references.models import (
     AdministratorRemoteGroupResolution,
@@ -92,7 +92,7 @@ class FSSOGroupEvidence:
 def build_fsso_group_evidence(
     config: FortiGateConfig,
     references: ReferenceIndex,
-    relationship_context: RelationshipContext | None = None,
+    relationship_context: RelationshipContext,
     *,
     work_counts: dict[str, int] | None = None,
 ) -> tuple[FSSOGroupEvidence, ...]:
@@ -106,9 +106,6 @@ def build_fsso_group_evidence(
                 "FSSO evidence and relationship context must share the same ReferenceIndex"
             )
         return ()
-    relationship_context = relationship_context or build_relationship_context(
-        config, references
-    )
     if relationship_context.references is not references:
         raise ValueError(
             "FSSO evidence and relationship context must share the same ReferenceIndex"

@@ -14,12 +14,12 @@ from fwmigrate.source_reporting.policy_relationships import _fg_resolve
 from fwmigrate.vendors.cisco_ftd.model.source import CiscoFTDConfig
 from fwmigrate.vendors.cisco_ftd.security_audit import build_ftd_overview
 from fwmigrate.vendors.fortigate.address_semantics import classify_address as classify_fortigate
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, build_reference_index
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from tests.support.fortigate import build_reference_index
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANSecurityRule
@@ -169,8 +169,8 @@ _PA_CHANGED = """<config version="11.1.0">
 @pytest.mark.parametrize("vendor", ["fortigate", "palo_alto"])
 def test_config_diff_runtime_and_redaction(vendor):
     if vendor == "fortigate":
-        before = extract_fortigate_config(parse_fortigate_config(_FG_BASE)).config
-        after = extract_fortigate_config(parse_fortigate_config(_FG_CHANGED)).config
+        before = extract_fortigate_source(_FG_BASE).config
+        after = extract_fortigate_source(_FG_CHANGED).config
         compare = diff_fortigate_configs
         secrets = ("SUPER_SECRET_DO_NOT_LEAK", "NEW_SECRET_DO_NOT_LEAK")
     else:

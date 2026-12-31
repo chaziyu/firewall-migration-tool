@@ -5,15 +5,15 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, TypeVar
 
-from ..model.nat.ip_pool import FGIPPool
-from ..model.nat.ip_pool_ipv6 import FGIPv6Pool
-from ..model.nat.vip import FGVIP, FGVIPGroup
-from ..model.nat.vip_ipv6 import FGIPv6VIP, FGIPv6VIPGroup
-from ..model.network.dhcp import FGDHCPServer
-from ..model.network.dhcp_ipv6 import FGDHCPv6Server
+from .nat.ip_pool import FGIPPool
+from .nat.ip_pool_ipv6 import FGIPv6Pool
+from .nat.vip import FGVIP, FGVIPGroup
+from .nat.vip_ipv6 import FGIPv6VIP, FGIPv6VIPGroup
+from .network.dhcp import FGDHCPServer
+from .network.dhcp_ipv6 import FGDHCPv6Server
 
 if TYPE_CHECKING:
-    from ..model.config import FortiGateConfig
+    from .config import FortiGateConfig
 
 T = TypeVar("T")
 

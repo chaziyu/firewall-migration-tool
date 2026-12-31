@@ -5,7 +5,7 @@ from __future__ import annotations
 from ipaddress import IPv4Address
 from typing import Any
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vips
 from fwmigrate.analysis.traffic.policy_lookup import (
     _ip_matches_literal,
     evaluate_cisco_asa_policy_lookup,
@@ -174,6 +174,7 @@ def trace_fortigate_packet(
     effective_values=(),
     source_nat=(),
     transformation_context=None,
+    policy_lookup_cache=None,
 ) -> dict[str, Any]:
     """Simulate end-to-end packet flow through a FortiGate configuration."""
     s_ip, err = _validate_ipv4(src_ip, "Source")
@@ -502,6 +503,7 @@ def trace_fortigate_packet(
     # No DNAT means no VIP-only destination can match this packet.
     res = evaluate_fortigate_policy_lookup(
         config,
+        lookup_cache=policy_lookup_cache,
         vdom=vdom,
         src_iface=src_candidates[0],
         dst_iface=dst_candidates[0],

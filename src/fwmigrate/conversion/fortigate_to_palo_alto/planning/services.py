@@ -4,10 +4,11 @@
 from typing import Any
 from dataclasses import replace
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vips
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedService, PlannedServiceGroup
 from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .vips import vip_port_translation, vip_service_name
+from .service_splitting import split_service_definitions
 from ..target.name_validation import object_description_issue
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 
@@ -46,7 +47,7 @@ def verified_native_all_scopes(source, derived=None, options=None):
         if len(originals) != 1 or scope in group_scopes or _source_service_warnings(originals):
             continue
         item = originals[0]
-        number = item.protocol_number if item.protocol_number is not None else effective_value(derived, scope, 'service', 'ALL', 'protocol_number')
+        number = item.protocol_number if item.protocol_number is not None else effective_value(derived, item, 'protocol_number')
         names = getattr(options, 'service_names', {}).get(scope, {})
         if (item.protocol == 'IP' and number == 0
                 and not any(getattr(item, field, None) is not None for field in
@@ -76,6 +77,7 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
     if result is None:
         return (), ()
     services = []
+    normalized_services, normalized_groups = split_service_definitions(result)
     native_all = verified_native_all_scopes(source, derived, options)
     source_services = {}
     for original in source.objects.services:
@@ -83,13 +85,18 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
     source_groups = {}
     for original in source.objects.service_groups:
         source_groups.setdefault((original.vdom or "root", original.name), []).append(original)
-    for item in result.services:
+    incomplete = {}
+    for issue in result.issues:
+        if issue.code == "SERVICE_PORT_MALFORMED":
+            incomplete.setdefault((issue.vdom or "root", issue.service), []).append(issue.message)
+    for item in normalized_services:
         supported = item.protocol in {"tcp", "udp"} and item.port is not None
         warnings = () if supported else (_service_protocol_review(item),)
         if item.name == "ALL" and (item.vdom or "root") in native_all:
             warnings = ("Verified native all-traffic match: direct singleton policy/NAT consumers can use PAN-OS any; no standalone service object is emitted. Service-group consumers require separate review.",)
         source_name = item.source_name or item.name
         extra = _source_service_warnings(source_services.get((item.vdom or "root", source_name), ()))
+        extra += tuple(incomplete.get((item.vdom or "root", source_name), ()))
         warnings += extra
         supported = supported and not extra
         services.append(PlannedService(
@@ -101,9 +108,9 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
             source_port=item.source_port,
             description=item.comment,
         ))
-    explicit_names = {(item.vdom, item.name) for item in (*result.services, *result.groups)}
+    explicit_names = {(item.vdom, item.name) for item in (*normalized_services, *normalized_groups)}
     references = {(policy.vdom, name) for policy in source.firewall.firewall_policies for name in policy.service or ()}
-    references.update((group.vdom, name) for group in result.groups for name in group.members or ())
+    references.update((group.vdom, name) for group in normalized_groups for name in group.members or ())
     for vdom, name in sorted(references):
         if (vdom, name) in explicit_names or name not in FORTIOS_PREDEFINED_TCP_UDP_SPECS:
             continue
@@ -137,12 +144,13 @@ def plan_services(derived: Any, options: Any = None, source: Any = None):
             ) else (),
         target_vsys=getattr(getattr(options, "vdoms", {}).get(item.vdom), "vsys", None) if options else getattr(item, "vsys", None), target_name=item.name,
         members=tuple(service_target(name, {n for v, n in explicit_names if v == item.vdom}, getattr(options, "service_names", {}).get(item.vdom, {})) for name in item.members or ()),
-    ) for item in result.groups)
+    ) for item in normalized_groups)
     checked_groups = []
-    for group, normalized in zip(groups, result.groups):
+    for group, normalized in zip(groups, normalized_groups):
         notes = ()
         if normalized.generated:
             extra = _source_service_warnings(source_services.get((group.source_vdom or "root", group.source_name), ()))
+            extra += tuple(incomplete.get((group.source_vdom or "root", group.source_name), ()))
         else:
             extra = _source_service_warnings(source_groups.get((group.source_vdom or "root", group.source_name), ()))
             originals = source_groups.get((group.source_vdom or "root", group.source_name), ())

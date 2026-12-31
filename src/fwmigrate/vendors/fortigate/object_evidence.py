@@ -14,7 +14,7 @@ from .address_semantics import classify_address
 from .model.common.scope import source_scope
 from .relationships.references import ReferenceKind as Kind
 from .relationships.references.scope import owned_vdom
-from .transform.address_families import ipv4_vips
+from .model.address_families import ipv4_vips
 
 
 def fortigate_edges(config, index):

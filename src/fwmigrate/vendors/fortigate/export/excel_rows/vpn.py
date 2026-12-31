@@ -229,12 +229,7 @@ def _policy_vpn_phase2_rows(context: _ExcelContext, headers: Sequence[str]) -> I
     return
 
 def _ssl_settings_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    from ...transform.vpn.ssl_vpn import build_ssl_vpn_observations
-
-    analysis, _ = build_ssl_vpn_observations(
-        context.config, context.extracted.source_metadata.fortios_version,
-        context=context.derived.transformation_context,
-    )
+    analysis, _ = context.derived.ssl_vpn_observations
     rows = _model_rows(
         context,
         context.config.vpn.ssl_vpn_settings,
@@ -303,12 +298,7 @@ def _ssl_client_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator
     }, domains=("ssl_vpn_client",))
 
 def _ssl_portal_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    from ...transform.vpn.ssl_vpn import build_ssl_vpn_observations
-
-    _, analysis = build_ssl_vpn_observations(
-        context.config, context.extracted.source_metadata.fortios_version,
-        context=context.derived.transformation_context,
-    )
+    _, analysis = context.derived.ssl_vpn_observations
     rows = _model_rows(
         context,
         context.config.vpn.ssl_vpn_portals,

@@ -31,6 +31,22 @@ def test_core_layer_isolation():
     assert not violations, violations
 
 
+def test_fortigate_semantic_layer_direction():
+    root = SRC_ROOT / "vendors" / "fortigate"
+    prefix = "fwmigrate.vendors.fortigate"
+    presentation = ("reporting", "web_report", "export")
+    forbidden = {
+        "model": ("extraction", "relationships", "transform", "validation", *presentation),
+        "relationships": ("transform", "validation", *presentation),
+        "transform": ("validation", *presentation),
+        "validation": presentation,
+    }
+    violations = []
+    for layer, targets in forbidden.items():
+        violations.extend(_forbidden_imports(root / layer, tuple(f"{prefix}.{name}" for name in targets)))
+    assert not violations, violations
+
+
 def test_conversion_pair_isolation():
     pairs = sorted(
         path for path in (SRC_ROOT / "conversion").iterdir()

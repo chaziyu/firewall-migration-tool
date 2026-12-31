@@ -3,6 +3,7 @@ from fwmigrate.vendors.fortigate.model.objects.service import FGService
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.transform.services import transform_services
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+from fwmigrate.vendors.fortigate.reporting.service_projection import project_service_rows
 
 
 class Phase2SemanticTest(unittest.TestCase):
@@ -33,7 +34,7 @@ class Phase2SemanticTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            [item.generated for item in result.services],
+            [item.generated for item in project_service_rows(result)[0]],
             [True, True, False],
         )
     def test_explicit_service_protocol_controls_active_fields(self):
@@ -44,7 +45,7 @@ class Phase2SemanticTest(unittest.TestCase):
         ]}))
 
         self.assertEqual(
-            [(item.protocol, item.protocol_number, item.port) for item in result.services],
+            [(item.protocol, item.protocol_number, item.port) for definition in result.definitions for item in definition.transports],
             [("ip", 50, None), ("icmp", None, None), ("tcp", None, "443")],
         )
         self.assertEqual(len(result.issues), 4)
@@ -61,7 +62,7 @@ class Phase2SemanticTest(unittest.TestCase):
 
         self.assertFalse(result.issues)
         self.assertEqual(
-            [(item.source_name, item.protocol) for item in result.services],
+            [(item.source_name, item.protocol) for definition in result.definitions for item in definition.transports],
             [("webproxy", "all")],
         )
 
@@ -75,7 +76,7 @@ class Phase2SemanticTest(unittest.TestCase):
 end
 ''')
         source = analysis.extracted.config.objects.services[0]
-        derived = analysis.derived.services.services[0]
+        derived = analysis.derived.services.definitions[0].transports[0]
 
         self.assertEqual((source.protocol, source.protocol_number), ("IP", 50))
         self.assertEqual((derived.protocol_number, derived.port), (50, None))

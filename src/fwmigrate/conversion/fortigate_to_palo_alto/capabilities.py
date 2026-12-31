@@ -31,22 +31,13 @@ from .decisions import (
     PANMigrationDecisionSet,
     build_decision_set,
 )
-from .models import PANMigrationPlan
+from .approval import approve_plan
 from .options import PANMigrationOptions
 from .plan_dependencies import build_plan_dependency_index, policy_order_predecessors
-from .planning.addresses import plan_addresses
-from .planning.dhcp import plan_dhcp
-from .planning.interfaces import interface_completion_required, plan_interfaces
-from .planning.management_profiles import plan_management_profiles
+from .planning.assembly import assemble_plan
+from .planning.pipeline import plan_unit
+from .planning.interfaces import interface_completion_required
 from .planning.naming import allocate_plan_names
-from .planning.nat import plan_nat
-from .planning.policies import plan_policies
-from .planning.routing import plan_routes
-from .planning.schedules import plan_schedules
-from .planning.services import plan_services
-from .planning.topology import plan_topology
-from .planning.vpn import attach_vpn_interfaces, plan_site_to_site_vpn
-from .vpn_retirement import apply_vpn_retirement
 from .recommendations.support_guidance import build_support_guidance
 from .rendering.renderer import PANSetRenderer
 from .requirements import build_mapping_requirements
@@ -114,109 +105,70 @@ def _options_from_ctx(ctx: UnitContext) -> PANMigrationOptions:
 
 def _handle_addresses(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    addresses, groups, issues = plan_addresses(
-        ctx.config, options, ctx.derived, include_vips=(ctx.scope == "full"),
-    )
-    return UnitResult(
-        family="addresses",
-        payload={"addresses": addresses, "address_groups": groups, "issues": issues},
-        report_fragment={"address_count": len(addresses), "address_group_count": len(groups)},
-    )
+    payload = plan_unit("addresses", ctx.config, ctx.derived, options, scope=ctx.scope)
+    counts = {"address_count": len(payload["addresses"]), "address_group_count": len(payload["address_groups"])}
+    return UnitResult(family="addresses", payload=payload, report_fragment=counts)
 
 
 def _handle_services(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    services, groups = plan_services(ctx.derived, options, ctx.config)
-    return UnitResult(
-        family="services",
-        payload={"services": services, "service_groups": groups, "issues": ()},
-        report_fragment={"service_count": len(services), "service_group_count": len(groups)},
-    )
+    payload = plan_unit("services", ctx.config, ctx.derived, options, scope=ctx.scope)
+    counts = {"service_count": len(payload["services"]), "service_group_count": len(payload["service_groups"])}
+    return UnitResult(family="services", payload=payload, report_fragment=counts)
 
 
 def _handle_schedules(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    schedules = plan_schedules(ctx.config, options)
-    return UnitResult(
-        family="schedules",
-        payload={"schedules": schedules, "issues": ()},
-        report_fragment={"schedule_count": len(schedules)},
-    )
+    payload = plan_unit("schedules", ctx.config, ctx.derived, options, scope=ctx.scope)
+    counts = {"schedule_count": len(payload["schedules"])}
+    return UnitResult(family="schedules", payload=payload, report_fragment=counts)
 
 
 def _handle_topology(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    interfaces = plan_interfaces(ctx.config, options)
-    mgmt_profiles = plan_management_profiles(ctx.config, options)
-    zones = plan_topology(ctx.config, ctx.derived, options, ctx.resolved[3], include_configuration=(ctx.scope == "full"))
-    return UnitResult(
-        family="topology",
-        payload={
-            "interfaces": tuple(interfaces),
-            "zones": tuple(zones),
-            "management_profiles": tuple(mgmt_profiles),
-            "target_zone_references": (),
-            "issues": (),
-        },
-        report_fragment={"interface_count": len(interfaces), "zone_count": len(zones)},
-    )
+    payload = plan_unit("topology", ctx.config, ctx.derived, options, scope=ctx.scope, required_zone_keys=ctx.resolved[3], include_configuration=ctx.scope == "full")
+    counts = {"interface_count": len(payload["interfaces"]), "zone_count": len(payload["zones"])}
+    return UnitResult(family="topology", payload=payload, report_fragment=counts)
 
 
 def _handle_routing(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    routes = plan_routes(ctx.config, options, ctx.derived)
-    return UnitResult(
-        family="routing",
-        payload={"static_routes": routes, "issues": ()},
-        report_fragment={"route_count": len(routes)},
-    )
+    payload = plan_unit("routing", ctx.config, ctx.derived, options, scope=ctx.scope)
+    counts = {"route_count": len(payload["static_routes"])}
+    return UnitResult(family="routing", payload=payload, report_fragment=counts)
 
 
 def _handle_nat(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    source_inventory = getattr(getattr(ctx.analysis, "extracted", None), "source_objects", None)
-    nat_rules = plan_nat(
-        ctx.config, ctx.derived, options, source_inventory=source_inventory,
-    )
-    return UnitResult(
-        family="nat",
-        payload={"nat_rules": nat_rules, "issues": ()},
-        report_fragment={"nat_rule_count": len(nat_rules)},
-    )
+    inventory = getattr(getattr(ctx.analysis, "extracted", None), "source_objects", None)
+    payload = plan_unit("nat", ctx.config, ctx.derived, options, scope=ctx.scope, source_inventory=inventory)
+    counts = {"nat_rule_count": len(payload["nat_rules"])}
+    return UnitResult(family="nat", payload=payload, report_fragment=counts)
 
 
 def _handle_policies(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    rules = plan_policies(ctx.config, options, ctx.derived)
-    return UnitResult(
-        family="policies",
-        payload={"security_rules": rules, "issues": ()},
-        report_fragment={"security_rule_count": len(rules)},
-    )
+    payload = plan_unit("policies", ctx.config, ctx.derived, options, scope=ctx.scope)
+    counts = {"security_rule_count": len(payload["security_rules"])}
+    return UnitResult(family="policies", payload=payload, report_fragment=counts)
 
 
 def _handle_dhcp(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
-    servers = plan_dhcp(ctx.config, options, ctx.derived)
-    return UnitResult(
-        family="dhcp",
-        payload={"dhcp_servers": tuple(servers), "issues": ()},
-        report_fragment={"dhcp_server_count": len(servers)},
-    )
+    payload = plan_unit("dhcp", ctx.config, ctx.derived, options, scope=ctx.scope)
+    counts = {"dhcp_server_count": len(payload["dhcp_servers"])}
+    return UnitResult(family="dhcp", payload=payload, report_fragment=counts)
 
 
 def _handle_vpn(ctx: UnitContext) -> UnitResult:
     options = _options_from_ctx(ctx)
     topology = ctx.dependency_results["topology"].payload.get("interfaces", ())
-    vpn = plan_site_to_site_vpn(ctx.config, ctx.derived, options, topology_context=topology)
+    payload = plan_unit("vpn", ctx.config, ctx.derived, options, scope=ctx.scope, interfaces=topology)
     return UnitResult(
         family="vpn",
-        payload={"ike_crypto_profiles": vpn.ike_crypto_profiles,
-                 "ipsec_crypto_profiles": vpn.ipsec_crypto_profiles,
-                 "ike_gateways": vpn.ike_gateways, "ipsec_tunnels": vpn.ipsec_tunnels,
-                 "issues": vpn.issues},
-        report_fragment={"vpn_candidate_count": len({(t.source_vdom, t.source_name) for t in vpn.ipsec_tunnels}),
-                         "vpn_target_tunnel_count": len(vpn.ipsec_tunnels),
+        payload=payload,
+        report_fragment={"vpn_candidate_count": len({(t.source_vdom, t.source_name) for t in payload["ipsec_tunnels"]}),
+                         "vpn_target_tunnel_count": len(payload["ipsec_tunnels"]),
                          "native_backup_vdoms": list(getattr(ctx.derived, "native_backup_vdoms", ())),
                          "vpn_snapshot_record_count": len(getattr(ctx.derived, "vpn_snapshot_records", ())),
                          "native_backup_rejections": [
@@ -453,42 +405,13 @@ class FortiGateToPaloAltoProvider:
     ) -> AssembledOutput:
         config = analysis.extracted.config
 
-        def _part(family: str, key: str, default=()):
-            res = unit_results.get(family)
-            if res is None or not isinstance(res.payload, dict):
-                return default
-            return res.payload.get(key, default)
-
-        all_issues = []
-        for res in unit_results.values():
-            if isinstance(res.payload, dict):
-                all_issues.extend(res.payload.get("issues", ()))
-
-        plan = PANMigrationPlan(
-            addresses=tuple(_part("addresses", "addresses")),
-            address_groups=tuple(_part("addresses", "address_groups")),
-            services=tuple(_part("services", "services")),
-            service_groups=tuple(_part("services", "service_groups")),
-            schedules=tuple(_part("schedules", "schedules")),
-            interfaces=tuple(_part("topology", "interfaces")),
-            zones=tuple(_part("topology", "zones")),
-            management_profiles=tuple(_part("topology", "management_profiles")),
-            target_zone_references=tuple(_part("topology", "target_zone_references")),
-            static_routes=tuple(_part("routing", "static_routes")),
-            nat_rules=tuple(_part("nat", "nat_rules")),
-            security_rules=tuple(_part("policies", "security_rules")),
-            dhcp_servers=tuple(_part("dhcp", "dhcp_servers")),
-            ike_crypto_profiles=tuple(_part("vpn", "ike_crypto_profiles")),
-            ipsec_crypto_profiles=tuple(_part("vpn", "ipsec_crypto_profiles")),
-            ike_gateways=tuple(_part("vpn", "ike_gateways")),
-            ipsec_tunnels=tuple(_part("vpn", "ipsec_tunnels")),
-            issues=tuple(all_issues),
-        )
-
+        parts = {
+            family: result.payload
+            for family, result in unit_results.items()
+            if isinstance(result.payload, dict)
+        }
         current, settings, service_names, _ = resolved
-        if scope == "full":
-            plan = attach_vpn_interfaces(plan, config, current.to_options())
-            plan = apply_vpn_retirement(plan, config, analysis.derived)
+        plan = assemble_plan(parts, config, analysis.derived, current.to_options(), scope=scope)
         plan = allocate_plan_names(plan, service_names)
         plan = bind_vip_external_zones(plan, settings)
 
@@ -498,11 +421,10 @@ class FortiGateToPaloAltoProvider:
         target_plan_findings = validate_target_plan(plan, (), target_findings, current, dependencies)
         dispositions, render_blockers = assess_target_plan(plan, (), target_findings, current, dependencies)
 
-        rendered, validation = PANSetRenderer()._render_with_validation(
-            plan,
-            predecessors=predecessors,
-            dispositions=dispositions,
-            render_blockers=render_blockers,
+        approved = approve_plan(plan, dependencies=dependencies, predecessors=predecessors,
+                                dispositions=dispositions, blockers=render_blockers)
+        rendered, validation = PANSetRenderer()._render_approved(
+            approved,
             decision_keys=dependencies.decision_keys_by_item,
             virtual_router_names=(),
         )

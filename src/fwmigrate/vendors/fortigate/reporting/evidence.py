@@ -8,13 +8,6 @@ from typing import Any
 from fwmigrate.extraction.diagnostics import ExtractionEvidence, aggregate_diagnostics, classify_extraction
 from fwmigrate.extraction.models import aggregate_record_status
 
-from ..extraction.coverage import (
-    build_typed_source_identity_index,
-    build_typed_source_inventory,
-    extraction_status,
-    find_typed_source_object,
-    supports_path,
-)
 from ..extraction.result import ExtractionResult
 from ..security.extraction import sanitize_source_attributes, sanitize_source_value
 
@@ -31,19 +24,8 @@ def _diagnostic_status(status: str) -> str:
     return classify_extraction(evidence).value
 
 
-def classify_source_evidence(
-    extracted: ExtractionResult,
-    *,
-    typed_inventory: dict[str, list[Any]] | None = None,
-    identity_index: Any | None = None,
-) -> tuple[tuple[str, ...], dict[str, int]]:
-    typed = typed_inventory if typed_inventory is not None else build_typed_source_inventory(extracted.config)
-    index = identity_index if identity_index is not None else build_typed_source_identity_index(typed)
-    statuses = tuple(
-        extraction_status(supports_path(record.source_path), find_typed_source_object(index, record), record)
-        for record in extracted.source_objects
-    )
-    return statuses, {path: len(items) for path, items in typed.items() if items}
+def classify_source_evidence(extracted: ExtractionResult) -> tuple[tuple[str, ...], dict[str, int]]:
+    return extracted.coverage.record_statuses, extracted.coverage.typed_counts
 
 
 def diagnostic_inventory_rows(extracted: ExtractionResult, source_coverage=None):

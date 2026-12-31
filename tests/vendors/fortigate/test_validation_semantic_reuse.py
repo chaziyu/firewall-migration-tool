@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.objects.service import FGService
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1, FGIPsecPhase2
@@ -23,15 +23,15 @@ def test_supplied_derived_views_do_not_recompute_transforms():
     derived = build_derived_views(config)
 
     with (
-        patch("fwmigrate.vendors.fortigate.derived.transform_services", side_effect=AssertionError("recomputed services")),
-        patch("fwmigrate.vendors.fortigate.derived.normalize_vpn_phase2", side_effect=AssertionError("recomputed vpn")),
-        patch("fwmigrate.vendors.fortigate.derived.transform_nat", side_effect=AssertionError("recomputed nat")),
+        patch("fwmigrate.vendors.fortigate.transform.transformer.transform_services", side_effect=AssertionError("recomputed services")),
+        patch("fwmigrate.vendors.fortigate.transform.transformer.normalize_vpn_phase2", side_effect=AssertionError("recomputed vpn")),
+        patch("fwmigrate.vendors.fortigate.transform.transformer.transform_nat", side_effect=AssertionError("recomputed nat")),
         patch("fwmigrate.vendors.fortigate.derived.build_reference_index", side_effect=AssertionError("recomputed refs")),
     ):
         result = validate_config(config, derived=derived)
 
-    svc_findings = [f for f in result.findings if f.issue.domain == "service"]
-    vpn_findings = [f for f in result.findings if f.issue.domain == "vpn_phase2"]
+    svc_findings = [f for f in result.findings if f.domain == "service"]
+    vpn_findings = [f for f in result.findings if f.domain == "vpn_phase2"]
     assert len(svc_findings) == 1
     assert svc_findings[0].evidence.upstream_code == "SERVICE_PORT_MALFORMED"
     assert len(vpn_findings) == 1
@@ -49,8 +49,8 @@ def test_missing_optional_upstream_code_stays_none():
 
     result = validate_config(config, derived=derived)
 
-    svc_findings = [f for f in result.findings if f.issue.domain == "service"]
-    vpn_findings = [f for f in result.findings if f.issue.domain == "vpn_phase2"]
+    svc_findings = [f for f in result.findings if f.domain == "service"]
+    vpn_findings = [f for f in result.findings if f.domain == "vpn_phase2"]
     assert svc_findings[0].evidence.upstream_code is None
     assert vpn_findings[0].evidence.upstream_code is None
     assert derived.services.issues == before_services

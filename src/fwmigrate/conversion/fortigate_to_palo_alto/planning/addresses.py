@@ -5,7 +5,7 @@ from typing import Any
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 import re
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_vip_groups,
     ipv4_vips,
 )
@@ -164,9 +164,9 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
     subnet = source.subnet
     if getattr(source, 'address_family', 'ipv4') == 'ipv4':
         if selected is None:
-            selected = effective_value(derived, source.vdom, 'address', source.name, 'type')
+            selected = effective_value(derived, source, 'type')
         if subnet is None:
-            subnet = effective_value(derived, source.vdom, 'address', source.name, 'subnet')
+            subnet = effective_value(derived, source, 'subnet')
         representations['ipmask'] = bool(subnet)
         if (
             getattr(source, "name", None) == "all"
@@ -239,7 +239,9 @@ def _plan_address(source: Any, options: Any, derived=None, config=None):
     if selected == 'interface-subnet':
         unknown.discard('interface')
     association = getattr(source, 'associated_interface', None)
-    association_safe = association in {None, 'any'} or association_verified(source, config)
+    association_safe = association in {None, 'any'} or association_verified(
+        source, getattr(derived, "address_binding_index", None),
+    )
     if (unknown or not association_safe
             or getattr(source, "allow_routing", None) not in {None, "disable", "enable"}):
         status = PANMigrationStatus.UNSUPPORTED

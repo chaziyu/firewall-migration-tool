@@ -6,19 +6,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..address_semantics import classify_address
 from ..derived import DerivedViews
-from ..extraction.coverage import (
-    build_typed_source_identity_index,
-    build_typed_source_inventory,
-)
 from ..extraction.result import ExtractionResult
 from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
 from ..validation.models import ValidationResult
-from .evidence import classify_source_evidence
 from .nat import policy_nat_entries
 from .system import fctems_inventory_counts
+from .summary import object_counts
+from .service_projection import project_service_rows
 
 
 @dataclass
@@ -37,13 +33,24 @@ class ReportContext:
     top_level_sections: int = 0
 
     _validation_index: ValidationIssueIndex | None = field(default=None, init=False, repr=False)
-    _typed_source_inventory: dict[str, list[Any]] | None = field(default=None, init=False, repr=False)
-    _typed_source_identity_index: Any | None = field(default=None, init=False, repr=False)
-    _source_coverage: tuple[tuple[str, ...], dict[str, int]] | None = field(default=None, init=False, repr=False)
     _policy_nat_index: tuple[Counter, dict[tuple[Any, Any], list[Any]]] | None = field(default=None, init=False, repr=False)
     _fctems_counts: dict[str, int] | None = field(default=None, init=False, repr=False)
     _address_kind_counts: dict[str, int] | None = field(default=None, init=False, repr=False)
     _engineer_audit: Any | None = field(default=None, init=False, repr=False)
+    _object_counts: dict[str, int] | None = field(default=None, init=False, repr=False)
+    _service_rows: tuple | None = field(default=None, init=False, repr=False)
+
+    @property
+    def service_rows(self):
+        if self._service_rows is None:
+            self._service_rows = project_service_rows(self.derived.services)
+        return self._service_rows
+
+    @property
+    def object_counts(self) -> dict[str, int]:
+        if self._object_counts is None:
+            self._object_counts = object_counts(self.config)
+        return self._object_counts
 
     @property
     def version(self) -> str | None:
@@ -61,29 +68,23 @@ class ReportContext:
 
     @property
     def typed_source_inventory(self) -> dict[str, list[Any]]:
-        if self._typed_source_inventory is None:
-            self._typed_source_inventory = build_typed_source_inventory(self.config)
-        return self._typed_source_inventory
+        inventory = self.derived.typed_source_inventory
+        if inventory is None:
+            raise ValueError("Reporting requires the analyzed FortiGate source inventory")
+        return inventory
 
     @property
     def typed_source_identity_index(self) -> Any:
-        if self._typed_source_identity_index is None:
-            self._typed_source_identity_index = build_typed_source_identity_index(
-                self.typed_source_inventory
-            )
-        return self._typed_source_identity_index
+        index = self.derived.typed_source_identity_index
+        if index is None:
+            raise ValueError("Reporting requires the analyzed FortiGate source identity index")
+        return index
 
     @property
     def source_coverage(self) -> tuple[tuple[str, ...], dict[str, int]]:
         if self.extracted is None:
             return (), {}
-        if self._source_coverage is None:
-            self._source_coverage = classify_source_evidence(
-                self.extracted,
-                typed_inventory=self.typed_source_inventory,
-                identity_index=self.typed_source_identity_index,
-            )
-        return self._source_coverage
+        return self.extracted.coverage.record_statuses, self.extracted.coverage.typed_counts
 
     @property
     def policy_nat_index(self) -> tuple[Counter, dict[tuple[Any, Any], list[Any]]]:
@@ -100,11 +101,9 @@ class ReportContext:
     @property
     def address_kind_counts(self) -> dict[str, int]:
         if self._address_kind_counts is None:
-            version = self.version
             self._address_kind_counts = dict(
                 Counter(
-                    classify_address(item, fortios_version=version).address_kind.value
-                    for item in self.config.objects.addresses
+                    item.address_kind.value for item in self.derived.address_semantics
                 )
             )
         return self._address_kind_counts

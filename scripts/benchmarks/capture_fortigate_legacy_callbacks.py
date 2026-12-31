@@ -51,7 +51,8 @@ def capture(revision: str) -> dict[str, object]:
 
     fixtures = {}
     for name in DEFAULT_FIXTURES:
-        config = extract_fortigate_config(parse_fortigate_config(_fixture_source(name))).config
+        with parse_fortigate_config(_fixture_source(name)) as tree:
+            config = extract_fortigate_config(tree).config
         callbacks: list[list[str | None]] = []
         legacy.collect_broken_references(
             config,

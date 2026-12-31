@@ -2,18 +2,8 @@
 
 from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
 from typing import Any
-from .planning.addresses import explicit_all_vdoms, plan_addresses
-from .planning.dhcp import plan_dhcp
-from .planning.nat import plan_nat
-from .planning.interfaces import plan_interfaces
-from .planning.management_profiles import plan_management_profiles
-from .planning.policies import plan_policies
-from .planning.routing import plan_routes
-from .planning.schedules import plan_schedules
-from .planning.services import plan_services
-from .planning.topology import plan_topology
-from .planning.vpn import attach_vpn_interfaces, plan_site_to_site_vpn
-from .vpn_retirement import apply_vpn_retirement
+from .planning.assembly import assemble_plan
+from .planning.pipeline import plan_unit
 from .requirements import build_mapping_requirements
 from .models import MigrationIssue, MigrationSourceRef, PANMigrationPlan, PANMigrationStatus
 from fwmigrate.vendors.fortigate.relationships.references.scope import owned_vdom
@@ -65,61 +55,25 @@ class FortiGateToPaloAltoPlanner:
         )
         if scope_issues:
             return PANMigrationPlan(issues=scope_issues)
-        if scope in {'services', 'objects', 'addresses'}:
-            services, service_groups = (plan_services(derived, options, source)
-                                        if scope != 'addresses' else ((), ()))
-            addresses, groups, issues = (plan_addresses(source, options, derived, include_vips=False)
-                                         if scope != 'services' else ((), (), ()))
-            return PANMigrationPlan(addresses=addresses, address_groups=groups, issues=issues,
-                                    services=services, service_groups=service_groups)
-        addresses, groups, issues = plan_addresses(source, options, derived)
-        managed_switch_topology = getattr(derived, "managed_switch_topology", None)
-        switch_issues = tuple(
-            MigrationIssue(
-                code=finding.code,
-                message=finding.message,
-                source=MigrationSourceRef(
-                    source_vdom=finding.vdom,
-                    source_kind="managed_switch_port",
-                    source_name=f"{finding.switch_id}/{finding.port_name}",
-                ),
-            )
-            for finding in getattr(managed_switch_topology, "findings", ())
-        )
-        issues = (*issues, *switch_issues)
-        services, service_groups = plan_services(derived, options, source)
-        schedules = plan_schedules(source, options)
-        interfaces = plan_interfaces(source, options)
-        management_profiles = plan_management_profiles(source, options)
+        families = {
+            "addresses": ("addresses",),
+            "services": ("services",),
+            "objects": ("addresses", "services"),
+            "full": ("addresses", "services", "schedules", "topology", "routing", "dhcp", "policies", "nat", "vpn"),
+        }
+        if scope not in families:
+            raise ValueError(f"Unsupported planning scope: {scope}")
         requirements = kwargs.get("requirements")
-        if requirements is None:
+        include_configuration = kwargs.get("include_configuration", False)
+        if scope == "full" and requirements is None:
             requirements = build_mapping_requirements(source, derived, include_configuration=include_configuration)
-        zones = plan_topology(source, derived, options, requirements["required_zone_keys"],
-                              include_configuration=kwargs.get("include_interface_zones", include_configuration))
-        routes = plan_routes(source, options, derived)
-        dhcp_servers = plan_dhcp(source, options, derived)
-        explicit_all = explicit_all_vdoms(source)
-        policies = plan_policies(source, options, derived, explicit_all=explicit_all)
-        nat_rules = plan_nat(source, derived, options, explicit_all=explicit_all,
-                             source_inventory=kwargs.get("source_inventory"))
-        vpn = plan_site_to_site_vpn(source, derived, options, topology_context=interfaces)
-        plan = PANMigrationPlan(
-            management_profiles=management_profiles,
-            addresses=addresses,
-            address_groups=groups,
-            services=services,
-            service_groups=service_groups,
-            schedules=schedules,
-            interfaces=interfaces,
-            zones=zones,
-            static_routes=routes,
-            dhcp_servers=dhcp_servers,
-            security_rules=policies,
-            nat_rules=nat_rules,
-            ike_crypto_profiles=vpn.ike_crypto_profiles,
-            ipsec_crypto_profiles=vpn.ipsec_crypto_profiles,
-            ike_gateways=vpn.ike_gateways,
-            ipsec_tunnels=vpn.ipsec_tunnels,
-            issues=(*issues, *vpn.issues),
-        )
-        return apply_vpn_retirement(attach_vpn_interfaces(plan, source, options), source, derived)
+        parts = {}
+        for family in families[scope]:
+            parts[family] = plan_unit(
+                family, source, derived, options, scope=scope,
+                required_zone_keys=requirements["required_zone_keys"] if requirements is not None else None,
+                include_configuration=kwargs.get("include_interface_zones", include_configuration),
+                source_inventory=kwargs.get("source_inventory"),
+                interfaces=parts.get("topology", {}).get("interfaces", ()),
+            )
+        return assemble_plan(parts, source, derived, options, scope=scope)

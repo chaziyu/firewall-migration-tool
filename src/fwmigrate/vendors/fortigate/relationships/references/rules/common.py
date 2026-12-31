@@ -91,6 +91,28 @@ class ReferenceOccurrenceBuilder:
             )
         self.occurrences.append(occurrence)
 
+    def check_fields(
+        self,
+        source: Any,
+        *,
+        source_kind: str,
+        source_name: str,
+        rules: Iterable[tuple[str, tuple[ReferenceKind, ...]]],
+    ) -> None:
+        """Enumerate ordinary named fields in their declared occurrence order."""
+        for field_name, kinds in rules:
+            values = getattr(source, field_name, None)
+            if isinstance(values, str):
+                values = (values,)
+            self.check(
+                source_kind=source_kind,
+                vdom=source.vdom,
+                source_name=source_name,
+                source_field=field_name,
+                names=values or (),
+                kinds=kinds,
+            )
+
     def check(
         self,
         *,

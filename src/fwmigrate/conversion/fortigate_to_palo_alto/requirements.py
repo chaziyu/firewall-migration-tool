@@ -2,7 +2,7 @@
 
 
 from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, collection_at
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_dhcp_servers,
     ipv4_vips,
 )
@@ -26,7 +26,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         if planning_scope != 'addresses':
             views = getattr(derived, 'services', None)
             vdoms.update(item.vdom or 'root' for item in (
-                *getattr(views, 'services', ()), *getattr(views, 'groups', ()),
+                *getattr(views, 'definitions', ()), *getattr(views, 'groups', ()),
                 *config.firewall.firewall_policies, *ipv4_vips(config)))
         if planning_scope != 'services':
             vdoms.update(item.vdom or 'root' for family in ('addresses', 'address_groups')
@@ -96,7 +96,7 @@ def build_mapping_requirements(config, derived, *, include_configuration=False, 
         for item in collection_at(config, (COLLECTION_DOMAINS[section], section)):
             need_vdom(getattr(item, "vdom", None), "vsys")
     service_views = getattr(derived, "services", None)
-    for item in (*getattr(service_views, "services", ()), *getattr(service_views, "groups", ())):
+    for item in (*getattr(service_views, "definitions", ()), *getattr(service_views, "groups", ())):
         need_vdom(getattr(item, "vdom", None), "vsys")
 
     # DHCP is now an executable planner family. Its PAN-OS server is bound to

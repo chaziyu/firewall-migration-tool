@@ -31,10 +31,6 @@ from fwmigrate.vendors.fortigate.extraction import (
     source_inventory,
     source_metadata,
 )
-from fwmigrate.vendors.fortigate.extraction.coverage import (
-    build_typed_source_identity_index,
-    build_typed_source_inventory,
-)
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
@@ -169,10 +165,10 @@ def _instrument(source: str) -> dict:
         for method in ("iter_edits", "iter_configs"):
             patches.enter_context(patch.object(SectionIndex, method, lookup_wrapper(getattr(SectionIndex, method))))
         try:
-            tree = parse_fortigate_config(source)
-            start = time.perf_counter()
-            sys.setprofile(profile)
-            result = extract_fortigate_config(tree, metrics=metrics)
+            with parse_fortigate_config(source) as tree:
+                start = time.perf_counter()
+                sys.setprofile(profile)
+                result = extract_fortigate_config(tree, metrics=metrics)
         finally:
             sys.setprofile(previous)
         total = (time.perf_counter() - start) * 1000
@@ -189,15 +185,15 @@ def measure(shape: str, count: int, samples: int, instrument: bool) -> dict:
     reporter = FortiGateSourceReporter()
     for sample in range(samples + 1):
         start = time.perf_counter()
-        tree = parse_fortigate_config(source)
-        parsed = time.perf_counter()
-        result = extract_fortigate_config(tree)
+        with parse_fortigate_config(source) as tree:
+            parsed = time.perf_counter()
+            result = extract_fortigate_config(tree)
         finished = time.perf_counter()
-        typed_inventory = build_typed_source_inventory(result.config)
-        identity_index = build_typed_source_identity_index(typed_inventory)
+        from fwmigrate.vendors.fortigate.extraction.coverage import calculate_coverage
+        calculate_coverage(result.source_objects, result.typed_inventory, result.identity_index)
         coverage_finished = time.perf_counter()
         records = len(result.source_objects)
-        del result, tree, typed_inventory, identity_index
+        del result, tree
         start_analysis = time.perf_counter()
         analyzed = reporter.analyze_source(source)
         end_analysis = time.perf_counter()

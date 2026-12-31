@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from ...model.config import FortiGateConfig
 from ...derived import DerivedViews
-from ..models import FindingCode, ValidationEvidence, ValidationFinding, ValidationIssue, ValidationSeverity, make_finding
+from ..models import FindingCode, ValidationEvidence, ValidationFinding, ValidationSeverity
 
 
 
-def validate_service_findings(config: FortiGateConfig, derived: DerivedViews, issues: list[ValidationFinding]) -> None:
+def validate_service_findings(config: FortiGateConfig, derived: DerivedViews):
     for issue in derived.services.issues:
-        issues.append(
-            make_finding(FindingCode.SERVICE, ValidationIssue(
+        yield ValidationFinding(FindingCode.SERVICE,
                 severity=(
                     ValidationSeverity.WARNING
                 ),
@@ -17,6 +16,4 @@ def validate_service_findings(config: FortiGateConfig, derived: DerivedViews, is
                 vdom=issue.vdom,
                 object_name=issue.service,
                 field=None,
-                message=issue.message,
-            ), evidence=ValidationEvidence(upstream_code=issue.code))
-        )
+                message=issue.message, evidence=ValidationEvidence(upstream_code=issue.code))

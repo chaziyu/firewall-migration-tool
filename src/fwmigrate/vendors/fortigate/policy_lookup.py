@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from copy import deepcopy
+from threading import RLock
 from typing import Any
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_vip_groups,
     ipv4_vips,
 )
-from fwmigrate.analysis.objects.ip_index import IPIntervalIndex, WeakConfigObjectCache
+from fwmigrate.analysis.objects.ip_index import IPIntervalIndex
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.traffic.policy_shared import (
     WELL_KNOWN_SERVICES,
@@ -160,14 +163,32 @@ def _fg_policy_record(pol: Any) -> dict[str, Any]:
     }
 
 
-_FG_LOOKUP_CACHE = WeakConfigObjectCache()
+class PolicyLookupCache:
+    """Bound lookup indexes to the lifetime of one analyzed configuration."""
+
+    def __init__(self, config):
+        self.config = config
+        self._bundles = OrderedDict()
+        self._lock = RLock()
+
+    def get(self, config, vdom):
+        if config is not self.config:
+            raise ValueError("Policy lookup cache belongs to a different configuration")
+        key = (vdom or "").strip().lower()
+        with self._lock:
+            if key not in self._bundles:
+                self._bundles[key] = _fg_build_lookup_bundle(config, vdom)
+                if len(self._bundles) > 8:
+                    self._bundles.popitem(last=False)
+            self._bundles.move_to_end(key)
+            return self._bundles[key]
+
+    def __deepcopy__(self, memo):
+        return type(self)(deepcopy(self.config, memo))
 
 
 def _fg_build_lookup_bundle(config: FortiGateConfig, vdom: str | None) -> dict[str, Any]:
-    cache = _FG_LOOKUP_CACHE.get_or_build(config, dict)
     vdom_key = (vdom or "").strip().lower()
-    if vdom_key in cache:
-        return cache[vdom_key]
 
     addr_by_name, iface_subnets, groups, vips, vip_groups, svc_specs, svc_groups = _fg_build_indexes(config, vdom)
 
@@ -240,7 +261,6 @@ def _fg_build_lookup_bundle(config: FortiGateConfig, vdom: str | None) -> dict[s
         "known_names": known_names,
         "always_candidate_names": always_candidate_names,
     }
-    cache[vdom_key] = bundle
     return bundle
 
 
@@ -276,6 +296,7 @@ def evaluate_fortigate_policy_lookup(
     packet_trace: bool = False,
     src_iface_aliases: tuple[str, ...] = (),
     dst_iface_aliases: tuple[str, ...] = (),
+    lookup_cache: PolicyLookupCache | None = None,
 ) -> dict[str, Any]:
     """Evaluate FortiGate firewall policies top-to-bottom for a 5-tuple query."""
     if not vdom or vdom.lower() == "all":
@@ -285,7 +306,7 @@ def evaluate_fortigate_policy_lookup(
                     "reason": "Select a VDOM to evaluate policies in source order.",
                     "match": None, "shadowed": []}
         vdom = next(iter(scopes), None)
-    bundle = _fg_build_lookup_bundle(config, vdom)
+    bundle = lookup_cache.get(config, vdom) if lookup_cache is not None else _fg_build_lookup_bundle(config, vdom)
     addr_by_name = bundle["addr_by_name"]
     iface_subnets = bundle["iface_subnets"]
     groups = bundle["groups"]

@@ -1,7 +1,7 @@
 ﻿from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.vpn.ssl_vpn import FGSSLVPNPortal, FGSSLVPNSettings
-from fwmigrate.vendors.fortigate.transform.vpn.ssl_vpn import build_ssl_vpn_observations
+from fwmigrate.vendors.fortigate.transform.vpn.ssl_vpn import transform_ssl_vpn
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
 
@@ -19,7 +19,7 @@ def test_minimal_settings_do_not_imply_active_ssl_vpn():
         },
     )
     before = config.model_dump()
-    settings, portals = build_ssl_vpn_observations(config, "7.2.11")
+    settings, portals = transform_ssl_vpn(config, "7.2.11")
     assert settings[0]["configuration_readiness"] == "Configuration requires review"
     assert settings[0]["reported_listener_port"] == 443
     assert settings[0]["direct_ssl_policy_count"] == 0
@@ -38,7 +38,7 @@ def test_unknown_defaults_and_ambiguous_pool_are_not_guessed():
         },
         objects={"addresses": [FGAddress(name="pool"), FGAddress(name="pool")]},
     )
-    settings, portals = build_ssl_vpn_observations(config, "7.4.13")
+    settings, portals = transform_ssl_vpn(config, "7.4.13")
     assert settings[0]["configuration_readiness"] == "Explicitly disabled"
     assert portals[0]["resolved_ip_pools"] == ["pool: Ambiguous"]
     assert portals[0]["split_tunneling_effective"] == "Not specified"
@@ -53,29 +53,25 @@ def test_unknown_ssl_scope_does_not_fall_back_to_root():
         network={"interfaces": [{"name": "wan1", "vdom": "root"}]},
         firewall={"firewall_policies": [{"policy_id": 1, "vdom": "root", "srcintf": ["ssl.root"], "action": "accept"}]},
     )
-    settings, _ = build_ssl_vpn_observations(config)
+    settings, _ = transform_ssl_vpn(config)
     assert "Listening interface wan1: unresolved or ambiguous" in settings[0]["configuration_observations"]
     assert "Default portal unresolved or ambiguous" in settings[0]["configuration_observations"]
     assert settings[0]["direct_ssl_policy_count"] == 0
 
 
-def test_ssl_observations_are_cached_in_analysis_context(monkeypatch):
-    from fwmigrate.vendors.fortigate.transform.vpn import ssl_vpn
+def test_ssl_observations_are_built_once_per_analysis(monkeypatch):
+    from fwmigrate.vendors.fortigate.transform import transformer
 
-    analysis = FortiGateSourceReporter().analyze_source(
-        "config vpn ssl settings\n    set status disable\nend\n"
-    )
-    context = analysis.derived.transformation_context
-    assert context is not None
-    original = ssl_vpn._build_ssl_vpn_observations
+    original = transformer.transform_ssl_vpn
     calls = []
-
     def counted(config, version=None):
         calls.append(version)
         return original(config, version)
 
-    monkeypatch.setattr(ssl_vpn, "_build_ssl_vpn_observations", counted)
-    first = build_ssl_vpn_observations(analysis.extracted.config, None, context=context)
-    second = build_ssl_vpn_observations(analysis.extracted.config, None, context=context)
-    assert first == second
+    monkeypatch.setattr(transformer, "transform_ssl_vpn", counted)
+    analysis = FortiGateSourceReporter().analyze_source("config vpn ssl settings\n    set status disable\nend\n")
+    first = analysis.derived.ssl_vpn_observations
+    analysis.report_context
+    FortiGateSourceReporter().build_preview(analysis)
+    assert analysis.derived.ssl_vpn_observations is first
     assert len(calls) == 1

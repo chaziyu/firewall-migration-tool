@@ -1,5 +1,11 @@
-"""FortiOS firewall-policy semantics for report views."""
+"""Evidence-backed FortiGate firewall policy semantics."""
+
 from dataclasses import dataclass
+from copy import deepcopy
+
+from ..relationships.references.models import ResolutionStatus
+from .contracts import EvidenceOrigin, SemanticStatus
+from .effective_values.resolver import classify_source_field
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,54 +25,53 @@ class PolicySemanticView:
     address_family: str
 
 
-def _policy_field(policy, field: str, effective_values=()) -> PolicyFieldSemantic:
+class PolicyViewIndex:
+    """Keep occurrence-specific policy views attached to their source models."""
+
+    def __init__(self, entries):
+        self.entries = tuple(entries)
+        self._by_object = {id(policy): view for policy, view in self.entries}
+
+    def get(self, policy):
+        if id(policy) not in self._by_object:
+            raise ValueError("Policy does not belong to this FortiGate analysis")
+        return self._by_object[id(policy)]
+
+    def __deepcopy__(self, memo):
+        return type(self)(deepcopy(self.entries, memo))
+
+
+def _policy_field(policy, field, identity, effective_index):
     value = getattr(policy, field, None)
-    explicit = {str(key).replace("-", "_") for key in (policy.explicit_fields or set())}
-    unset = {str(key).replace("-", "_") for key in (policy.unset_fields or set())}
-    raw = {str(key).replace("-", "_") for key in (policy.raw_extra or {})}
-    if any(key == field or key.endswith("_" + field) for key in raw):
-        return PolicyFieldSemantic(value, None, "Malformed source", "UNSUPPORTED")
-    if any(key == field or key.endswith("_" + field) for key in unset):
-        return PolicyFieldSemantic(value, None, "Explicitly unset", "UNRESOLVED")
-    if any(key == field or key.endswith("_" + field) for key in explicit):
-        return PolicyFieldSemantic(value, value, "Explicit", "RESOLVED" if value is not None else "UNRESOLVED")
-    if value is not None:
-        return PolicyFieldSemantic(value, value, "Present without explicit provenance", "RESOLVED")
-    owner = policy.vdom or "root"
-    name = str(policy.policy_id)
-    matches = [item for item in effective_values if item.vdom == owner and item.kind == "policy"
-               and item.name == name and item.field == field]
-    if len(matches) == 1:
-        item = matches[0]
-        return PolicyFieldSemantic(value, str(item.value), "FortiOS documented default", "RESOLVED", item.reference)
-    if len(matches) > 1:
-        return PolicyFieldSemantic(value, None, "Ambiguous default evidence", "AMBIGUOUS")
+    evidence = classify_source_field(policy, field)
+    labels = {
+        EvidenceOrigin.EXPLICIT: "Explicit",
+        EvidenceOrigin.DERIVED: "Present without explicit provenance",
+        EvidenceOrigin.UNSET: "Explicitly unset",
+        EvidenceOrigin.MALFORMED: "Malformed source",
+    }
+    if evidence.origin in labels:
+        status = evidence.status
+        allowed = {"action": {"accept", "deny", "ipsec"}, "status": {"enable", "disable"}}[field]
+        if status is SemanticStatus.RESOLVED and value not in allowed:
+            status = SemanticStatus.UNSUPPORTED
+        return PolicyFieldSemantic(value, value if status is SemanticStatus.RESOLVED else None,
+                                   labels[evidence.origin], status.name)
+    if identity is not None and effective_index is not None:
+        status, fact = effective_index.resolve_fact(identity, field)
+        if status is ResolutionStatus.AMBIGUOUS:
+            return PolicyFieldSemantic(value, None, "Ambiguous default evidence", "AMBIGUOUS")
+        if status is ResolutionStatus.RESOLVED:
+            return PolicyFieldSemantic(value, str(fact.value), "FortiOS documented default", "RESOLVED", fact.reference)
     return PolicyFieldSemantic(value, None, "Not established", "UNRESOLVED")
 
 
-def policy_semantics(policy, effective_values=()) -> PolicySemanticView:
-    """Expose source action/state separately from conservative display fallbacks."""
-    action = _policy_field(policy, "action", effective_values)
-    status = _policy_field(policy, "status", effective_values)
-    effective_action = action.effective_value or (policy.action or "deny")
-    effective_status = status.effective_value or policy.status or "enable"
-    state = ("DISABLED" if status.status == "RESOLVED" and effective_status.lower() == "disable" else
-             "ACTIVE" if status.status == "RESOLVED" and effective_status.lower() == "enable" else "UNRESOLVED")
+def policy_semantics(policy, *, identity=None, effective_index=None) -> PolicySemanticView:
+    """Resolve configured fields without treating display defaults as evidence."""
+    action = _policy_field(policy, "action", identity, effective_index)
+    status = _policy_field(policy, "status", identity, effective_index)
+    state = {"enable": "ACTIVE", "disable": "DISABLED"}.get(status.effective_value, "UNRESOLVED")
     has_v4 = bool(policy.srcaddr or policy.dstaddr)
     has_v6 = bool(policy.srcaddr6 or policy.dstaddr6)
     family = "mixed" if has_v4 and has_v6 else "ipv6" if has_v6 else "ipv4" if has_v4 else "unresolved"
-    return PolicySemanticView(
-        action=PolicyFieldSemantic(action.source_value, effective_action, action.origin, action.status, action.reference),
-        status=PolicyFieldSemantic(status.source_value, effective_status, status.origin, status.status, status.reference),
-        state=state,
-        address_family=family,
-    )
-
-
-def effective_policy_action(action: str | None) -> str:
-    """Use the FortiOS deny default when the source action is absent or empty.
-
-    The selected FortiGate CLI reference documents deny for firewall policy.
-    Explicit source values are preserved without mutating the source model.
-    """
-    return action or "deny"
+    return PolicySemanticView(action, status, state, family)

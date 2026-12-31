@@ -31,8 +31,22 @@ class ScopedReferenceKey:
 
 
 def _value(value: Any) -> Any:
+    if (type(value).__name__ == "ServiceTransformResult"
+            and type(value).__module__ == "fwmigrate.vendors.fortigate.transform.services.models"):
+        from fwmigrate.vendors.fortigate.reporting.service_projection import project_service_rows
+
+        services, groups = project_service_rows(value)
+        return _value({"services": services, "groups": groups, "issues": value.issues})
     if isinstance(value, enum.Enum):
         return _value(value.value)
+    if (type(value).__name__ == "ValidationResult"
+            and type(value).__module__ == "fwmigrate.vendors.fortigate.validation.models"):
+        # Historical public snapshot contains the six displayed issue fields.
+        return {"issues": [
+            {name: _value(getattr(finding, name))
+             for name in ("severity", "domain", "vdom", "object_name", "field", "message")}
+            for finding in value.findings
+        ]}
     if (
         type(value).__name__ == "ReferenceIndex"
         and type(value).__module__.endswith(".relationships.references.index")

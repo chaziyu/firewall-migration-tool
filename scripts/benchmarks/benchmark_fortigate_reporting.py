@@ -49,17 +49,18 @@ def _measure(operation, warmup: int, repeat: int) -> dict:
 
 def _work_counts(analysis) -> dict[str, int]:
     from fwmigrate.vendors.fortigate.reporting import context as reporting_context
+    from fwmigrate.vendors.fortigate.extraction import result as extraction_result
+    from fwmigrate.vendors.fortigate.transform import transformer
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
     reporter = FortiGateSourceReporter()
     targets = [
         (reporting_context, "ValidationIssueIndex"),
-        (reporting_context, "classify_address"),
         (reporting_context, "policy_nat_entries"),
-        (reporting_context, "classify_source_evidence"),
+        (transformer, "classify_address"),
+        (extraction_result, "calculate_coverage"),
     ]
-    # Fresh analysis for accurate cold-context work count
-    fresh = reporter.analyze_source("") if False else analysis
+    fresh = analysis
     with ExitStack() as stack:
         mocks = {}
         for module, name in targets:

@@ -1,6 +1,5 @@
 """Conservative SSL VPN configuration observations shared by report transports."""
 from collections import defaultdict
-from copy import deepcopy
 from ipaddress import ip_address
 from ...relationships.references.scope import owned_vdom
 
@@ -54,18 +53,8 @@ def _pools(addresses, scope, names, family):
     return results
 
 
-def build_ssl_vpn_observations(config, version=None, *, context=None):
-    """Read-only projections aligned with source order, not live reachability."""
-    if context is not None:
-        cached = context.memoized(
-            "ssl_vpn_observations", version,
-            lambda: _build_ssl_vpn_observations(config, version),
-        )
-        return deepcopy(cached[0]), deepcopy(cached[1])
-    return _build_ssl_vpn_observations(config, version)
-
-
-def _build_ssl_vpn_observations(config, version=None):
+def transform_ssl_vpn(config, version=None):
+    """Build configuration observations in source order."""
     if not config.vpn.ssl_vpn_settings and not config.vpn.ssl_vpn_portals:
         return [], []
     addresses = _index(config.objects.addresses)

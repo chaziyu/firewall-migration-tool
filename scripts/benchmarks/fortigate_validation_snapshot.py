@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import Counter
 import hashlib
 import io
 import json
@@ -260,8 +261,11 @@ def matches_reviewed_delta(baseline: dict, actual: dict, delta: dict) -> bool:
             elif old[key] != new[key]:
                 return False
         removed = delta['cases'].get(name, {}).get('removed_issues', [])
-        if removed and [issue for issue in old['issues'] if issue not in removed] != new['issues']:
-            return False
+        added = delta['cases'].get(name, {}).get('added_issues', [])
+        if removed or added:
+            counts = lambda rows: Counter(json.dumps(row, sort_keys=True) for row in rows)
+            if counts(old['issues']) - counts(removed) + counts(added) != counts(new['issues']):
+                return False
     return True
 
 

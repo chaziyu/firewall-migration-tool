@@ -2,14 +2,12 @@ from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOGroup
 from fwmigrate.vendors.fortigate.model.identity.user import FGUserGroup
-from fwmigrate.vendors.fortigate.relationships.dependencies import (
-    build_relationship_context,
-)
+from tests.support.fortigate import build_relationship_context
 from fwmigrate.vendors.fortigate.relationships.identity import (
     FSSOGroupEvidence,
     build_fsso_group_evidence,
 )
-from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+from tests.support.fortigate import build_reference_index
 
 
 def test_empty_fsso_projection_does_not_scan_reference_occurrences():

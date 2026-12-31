@@ -5,10 +5,10 @@ import unittest
 from types import SimpleNamespace
 
 from openpyxl import load_workbook
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.export import export_excel
 from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_HEADERS
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.extraction.coverage import (
     TypedSourceObject,
     build_typed_source_inventory,
@@ -20,7 +20,6 @@ from fwmigrate.vendors.fortigate.extraction.coverage import (
 from fwmigrate.vendors.fortigate.extraction.source_inventory import SourceObjectRecord
 from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
 from fwmigrate.vendors.fortigate.model.common.source_identity import FGSourceIdentity
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.vendors.fortigate.relationships.references.internet_service import resolve_internet_service_name
@@ -29,7 +28,7 @@ from fwmigrate.vendors.fortigate.relationships.topology.sdwan import resolve_sdw
 
 class CoverageAccountingTest(unittest.TestCase):
     def _report(self, source: str, profile: ExcelExportProfile = ExcelExportProfile.FULL):
-        extracted = extract_fortigate_config(parse_fortigate_config(source))
+        extracted = extract_fortigate_source(source)
         derived = build_derived_views(extracted.config)
         output = io.BytesIO()
         export_excel(
@@ -262,7 +261,7 @@ end
     next
 end
 '''
-        extracted = extract_fortigate_config(parse_fortigate_config(source))
+        extracted = extract_fortigate_source(source)
         config = extracted.config
         root, branch = config.network.sdwan_settings
         self.assertEqual("probe-a", root.health_checks[0].sla[1].health_check)

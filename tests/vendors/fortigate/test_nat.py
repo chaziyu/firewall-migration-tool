@@ -3,7 +3,7 @@ from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANMember, FGSDWANZone
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-from fwmigrate.vendors.fortigate.transform.nat import transform_nat
+from tests.support.fortigate import transform_fortigate_nat as transform_nat
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
 from fwmigrate.vendors.fortigate.model.nat.ip_pool import FGIPPool
@@ -480,8 +480,8 @@ def test_snat_inactive_mode_and_invalid_addresses():
 
 def test_vip_consumer_report_is_scoped_and_group_aware():
     from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPGroup
-    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
-    from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
+    from tests.support.fortigate import build_reference_index
+    from tests.support.fortigate import vip_policy_references
 
     config = FortiGateConfig(
         nat={
@@ -500,6 +500,7 @@ def test_vip_consumer_report_is_scoped_and_group_aware():
 
 def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
     from fwmigrate.vendors.fortigate.extraction.source_metadata import FortiGateSourceMetadata
+    from fwmigrate.vendors.fortigate.extraction.result import ExtractionResult
     from fwmigrate.vendors.fortigate.model.system.settings import FGSystemSettings
     from fwmigrate.vendors.fortigate.transform.effective_values import derive_effective_values
     from fwmigrate.vendors.fortigate.transform.nat import nat_modes
@@ -516,21 +517,22 @@ def test_nat_mode_defaults_are_scoped_and_preserve_explicit_evidence():
     ]},
         firewall={"firewall_policies": [FGFirewallPolicy(vdom="absent", policy_id=1, nat="enable")]})
     original = config.model_dump()
+    identities = ExtractionResult(config).model_identity_index
     explicit = {"central": "Central NAT", "policy-based": "Central NAT", "explicit": "Policy NAT"}
     assert nat_modes(config) == explicit
     for version in ("7.2.13", "7.4.6"):
-        values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version))
+        values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version), source_identities=identities)
         assert nat_modes(config, values) == {**explicit, "root": "Policy NAT", "profile": "Policy NAT"}
         assert all(item.origin == "FORTIOS_DEFAULT" and item.reference for item in values)
     for version in (None, "99.0.0"):
-        values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version))
+        values = derive_effective_values(config, FortiGateSourceMetadata(fortios_version=version), source_identities=identities)
         assert nat_modes(config, values) == explicit
     assert config.model_dump() == original
 
 
 def test_nat_reuses_one_sdwan_index_per_settings(monkeypatch):
     import importlib
-    from fwmigrate.vendors.fortigate.relationships.topology.context import build_topology_context
+    from tests.support.fortigate import build_derived_views
 
     nat_module = importlib.import_module("fwmigrate.vendors.fortigate.transform.nat")
     nat_translation = importlib.import_module("fwmigrate.vendors.fortigate.transform.nat.translation")
@@ -540,7 +542,7 @@ def test_nat_reuses_one_sdwan_index_per_settings(monkeypatch):
         members=[FGSDWANMember(seq_num=i, interface=f"wan{i}", zone="wan-zone") for i in range(1, 17)],
     )
     config = FortiGateConfig(network={"sdwan_settings": [sdwan]})
-    topology_context = build_topology_context(config)
+    context = build_derived_views(config).transformation_context
     original = nat_translation.build_sdwan_settings_index
     calls = []
 
@@ -549,9 +551,5 @@ def test_nat_reuses_one_sdwan_index_per_settings(monkeypatch):
         return original(settings)
 
     monkeypatch.setattr(nat_translation, "build_sdwan_settings_index", count_index_build)
-    nat_module.transform_nat(config)
-    assert calls == [sdwan]
-
-    calls.clear()
-    nat_module.transform_nat(config, topology_context=topology_context)
+    nat_module.transform_nat(config, context=context)
     assert calls == []

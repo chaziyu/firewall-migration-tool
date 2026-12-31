@@ -4,7 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from fwmigrate.vendors.fortigate.derived import DerivedViews, build_derived_views
+from fwmigrate.vendors.fortigate.derived import DerivedViews
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.nat.central_snat import FGCentralSNAT
@@ -15,7 +16,6 @@ from fwmigrate.vendors.fortigate.transform.nat.models import (
     NATDiagnostic,
     NATDiagnosticCode,
     NormalizedSourceNAT,
-    with_diagnostics,
 )
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.vendors.fortigate.validation.models import ValidationSeverity
@@ -30,7 +30,7 @@ def _nat_record(
     policy_name: str | None = "p1",
     vdom: str = "root",
 ) -> NormalizedSourceNAT:
-    return with_diagnostics(NormalizedSourceNAT(
+    return NormalizedSourceNAT(
         vdom=vdom,
         policy_id=policy_id,
         policy_name=policy_name,
@@ -39,7 +39,8 @@ def _nat_record(
         translated_addresses=(),
         egress_interfaces=("wan1",),
         issues=tuple(d.message for d in diagnostics),
-    ), diagnostics)
+        diagnostics=diagnostics,
+    )
 
 
 def _empty_derived(config: FortiGateConfig, nat: tuple[NormalizedSourceNAT, ...]) -> DerivedViews:
@@ -63,19 +64,19 @@ def test_nat_classification_is_code_based_not_text_based():
             NATDiagnostic(NATDiagnosticCode.POOL_MISSING, "custom missing text"),
         ),
     )
-    validate_nat_findings(config, _empty_derived(config, (nat,)), findings)
+    findings.extend(validate_nat_findings(config, _empty_derived(config, (nat,))))
 
     assert len(findings) == 3
-    assert findings[0].issue.severity is ValidationSeverity.INFO
-    assert findings[0].issue.message == "Migration consideration: source policy is disabled; keep its NAT inactive on the target."
+    assert findings[0].severity is ValidationSeverity.INFO
+    assert findings[0].message == "Migration consideration: source policy is disabled; keep its NAT inactive on the target."
     assert findings[0].evidence.upstream_code == NATDiagnosticCode.POLICY_DISABLED.value
 
-    assert findings[1].issue.severity is ValidationSeverity.WARNING
-    assert findings[1].issue.message == "Modeling limitation: custom settings text"
+    assert findings[1].severity is ValidationSeverity.WARNING
+    assert findings[1].message == "Modeling limitation: custom settings text"
     assert findings[1].evidence.upstream_code == NATDiagnosticCode.UNSUPPORTED_TRANSLATION_SETTINGS.value
 
-    assert findings[2].issue.severity is ValidationSeverity.WARNING
-    assert findings[2].issue.message == "custom missing text"
+    assert findings[2].severity is ValidationSeverity.WARNING
+    assert findings[2].message == "custom missing text"
     assert findings[2].evidence.upstream_code == NATDiagnosticCode.POOL_MISSING.value
 
 
@@ -90,10 +91,10 @@ def test_runtime_suppression_limited_to_interface_address():
             NATDiagnostic(NATDiagnosticCode.RUNTIME_MULTIPLE_EGRESS, "multi egress"),
         ),
     )
-    validate_nat_findings(config, _empty_derived(config, (nat,)), findings)
+    findings.extend(validate_nat_findings(config, _empty_derived(config, (nat,))))
 
     assert len(findings) == 1
-    assert findings[0].issue.severity is ValidationSeverity.WARNING
+    assert findings[0].severity is ValidationSeverity.WARNING
     assert findings[0].evidence.upstream_code == NATDiagnosticCode.RUNTIME_MULTIPLE_EGRESS.value
 
 
@@ -114,10 +115,10 @@ def test_unknown_code_is_not_silently_suppressed():
         translation_type="interface_address",
         diagnostics=(NATDiagnostic(code=_FakeCode(), message=diag.message),),  # type: ignore[arg-type]
     )
-    validate_nat_findings(config, _empty_derived(config, (nat,)), findings)
+    findings.extend(validate_nat_findings(config, _empty_derived(config, (nat,))))
 
     assert len(findings) == 1
-    assert findings[0].issue.severity is ValidationSeverity.WARNING
+    assert findings[0].severity is ValidationSeverity.WARNING
     assert findings[0].evidence.upstream_code == "FUTURE_UNKNOWN_CODE"
 
 
@@ -254,7 +255,7 @@ def test_central_snat_producers_emit_expected_codes():
     assert entry.issues == tuple(d.message for d in entry.diagnostics)
     # Central SNAT must not add new public validation findings in V6.1.
     result = validate_config(config, derived=derived)
-    assert not any(f.issue.domain == "nat" for f in result.findings)
+    assert not any(f.domain == "nat" for f in result.findings)
 
 
 @pytest.mark.parametrize("vdom_a,vdom_b", [("vdomA", "vdomB")])

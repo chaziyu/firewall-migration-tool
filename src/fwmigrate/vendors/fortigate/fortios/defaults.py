@@ -104,6 +104,10 @@ GENERAL_DEFAULTS = tuple(
     for native_path, _kind, field, value, predicate, section in _GENERAL
 )
 
+GENERAL_DEFAULT_INDEX = {
+    (fact.version, fact.kind, fact.field): fact for fact in GENERAL_DEFAULTS
+}
+
 
 VPN_DEFAULTS = {
     "7.2.13": {

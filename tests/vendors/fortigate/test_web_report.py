@@ -1,10 +1,11 @@
 from __future__ import annotations
+from tests.support.fortigate import validate_fortigate_source
 
 import json
 import unittest
 from copy import deepcopy
 
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
@@ -215,7 +216,9 @@ end
     assert next(row for row in records if row["source_path"] == "unsupported-setting")["values"] == source_record.values
     assert analysis.extracted.config.model_dump() == before
     missing_model = ExtractionResult(config=FortiGateConfig(), source_objects=analysis.extracted.source_objects)
-    gaps = reporter.build_preview(replace(analysis, extracted=missing_model))
+    derived = build_derived_views(missing_model.config, extracted=missing_model)
+    gaps = reporter.build_preview(replace(analysis, extracted=missing_model, derived=derived,
+                                          validation=validate_config(missing_model.config, derived=derived)))
     assert gaps["summary"]["model_gap_count"] == 4
     assert next(row for row in gaps["sections"]["extraction_coverage"]
                 if row["source_path"] == "firewall address")["status"] == "MODEL_GAP"
@@ -518,7 +521,7 @@ end'''))
             with self.subTest(value=value):
                 config = FortiGateConfig(network={"interfaces": [FGInterface(name="wan1", ip=value)]})
                 before = config.model_dump()
-                result = validate_config(config)
+                result = validate_fortigate_source(config)
                 findings = [issue for issue in result.issues if issue.domain == "interface" and issue.field == "ip"]
                 self.assertEqual(1, len(findings))
                 self.assertEqual("error", findings[0].severity.value)
@@ -527,7 +530,7 @@ end'''))
         for value in (None, "192.0.2.1 255.255.255.0", "192.0.2.1/24", "0.0.0.0 0.0.0.0"):
             with self.subTest(value=value):
                 config = FortiGateConfig(network={"interfaces": [FGInterface(name="wan1", ip=value)]})
-                self.assertFalse([issue for issue in validate_config(config).issues if issue.domain == "interface" and issue.field == "ip"])
+                self.assertFalse([issue for issue in validate_fortigate_source(config).issues if issue.domain == "interface" and issue.field == "ip"])
 
     def test_extended_fortigate_sections_and_fields_preserve_source_data_without_secret_leaks(self):
         source = '''#config-version=FGT60F-7.2.8-FW-build1639-240415:opmode=0:vdom=0:user=admin

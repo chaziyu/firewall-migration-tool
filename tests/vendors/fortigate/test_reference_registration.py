@@ -6,9 +6,9 @@ from scripts.benchmarks.fortigate_relationships_snapshot import DEFAULT_FIXTURES
 from scripts.benchmarks.fortigate_relationships_inventory import _registration_inventory
 
 from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, build_reference_index
+from tests.support.fortigate import extract_fortigate_source
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from tests.support.fortigate import build_reference_index
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -86,7 +86,7 @@ def _registration_snapshot(config, index):
 def test_registration_candidates_and_duplicates_match_r1_fixtures():
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))["fixtures"]
     for fixture_name in DEFAULT_FIXTURES:
-        config = extract_fortigate_config(parse_fortigate_config(_fixture_source(fixture_name))).config
+        config = extract_fortigate_source(_fixture_source(fixture_name)).config
         index = build_reference_index(config)
         actual_candidates, actual_duplicates, actual_counts = _registration_snapshot(config, index)
         expected = baseline[fixture_name]

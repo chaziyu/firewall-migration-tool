@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field as dataclass_field
 from enum import Enum, StrEnum
 
 from ..model.common.scope import FGSourceScope
@@ -45,26 +45,6 @@ class FindingCode(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class ValidationIssue:
-    """
-    One validation finding.
-
-    Validation reports problems only. It never modifies extracted
-    FortiGate source data or derived views.
-    """
-
-    severity: ValidationSeverity
-
-    domain: str
-    vdom: str | None
-
-    object_name: str | None = None
-    field: str | None = None
-
-    message: str = ""
-
-
-@dataclass(frozen=True, slots=True)
 class ValidationEvidence:
     source_identity: FGSourceIdentity | None = None
     source_scope: FGSourceScope | None = None
@@ -79,34 +59,30 @@ class ValidationEvidence:
 @dataclass(frozen=True, slots=True)
 class ValidationFinding:
     code: FindingCode
-    issue: ValidationIssue
-    evidence: ValidationEvidence = field(default_factory=ValidationEvidence)
+    severity: ValidationSeverity
+    domain: str
+    vdom: str | None
+    object_name: str | None = None
+    field: str | None = None
+    message: str = ""
+    evidence: ValidationEvidence = dataclass_field(default_factory=ValidationEvidence)
 
 
-def make_finding(code: FindingCode, issue: ValidationIssue, *, evidence: ValidationEvidence | None = None) -> ValidationFinding:
-    return ValidationFinding(code, issue, evidence or ValidationEvidence())
-
-
-class _FindingOwner:
-    __slots__ = ('_findings',)
-
-    @property
-    def findings(self) -> tuple[ValidationFinding, ...]:
-        return getattr(self, '_findings', ())
-
-
-@dataclass(slots=True)
-class ValidationResult(_FindingOwner):
+@dataclass(frozen=True, slots=True)
+class ValidationResult:
     """Aggregate validation result."""
 
-    issues: list[ValidationIssue] = field(
-        default_factory=list
-    )
+    findings: tuple[ValidationFinding, ...] = ()
+
+    @property
+    def issues(self) -> list[ValidationFinding]:
+        """Project findings for existing report consumers."""
+        return list(self.findings)
 
     @property
     def errors(
         self,
-    ) -> list[ValidationIssue]:
+    ) -> list[ValidationFinding]:
         return [
             issue
             for issue in self.issues
@@ -117,7 +93,7 @@ class ValidationResult(_FindingOwner):
     @property
     def warnings(
         self,
-    ) -> list[ValidationIssue]:
+    ) -> list[ValidationFinding]:
         return [
             issue
             for issue in self.issues

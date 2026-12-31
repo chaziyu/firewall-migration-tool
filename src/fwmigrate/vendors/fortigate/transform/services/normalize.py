@@ -2,137 +2,26 @@ from __future__ import annotations
 
 from ...model.objects.service import FGService
 from ...model.config import FortiGateConfig
-from .models import NormalizedService, NormalizedServiceGroup, ServiceTransformIssue, ServiceTransformResult, make_service_issue
+from .models import NormalizedService, NormalizedServiceGroup, ServiceDefinition, ServiceTransformIssue, ServiceTransformResult, make_service_issue
 from .ports import parse_service_ports
-from ..context import TransformationContext
 
 def transform_services(
     config: FortiGateConfig,
-    *,
-    context: TransformationContext | None = None,
 ) -> ServiceTransformResult:
     result = ServiceTransformResult()
-
-    reserved_names: dict[
-        str,
-        set[str],
-    ] = {}
-
     for service in config.objects.services:
-        reserved_names.setdefault(
-            service.vdom,
-            set(),
-        ).add(
-            service.name
-        )
-
+        transports = _expand_service(service, result.issues)
+        result.definitions.append(ServiceDefinition(
+            name=service.name, vdom=service.vdom, transports=tuple(transports), comment=service.comment,
+        ))
     for group in config.objects.service_groups:
-        reserved_names.setdefault(
-            group.vdom,
-            set(),
-        ).add(
-            group.name
-        )
-
-    # --------------------------------------------------------------
-    # Custom services
-    # --------------------------------------------------------------
-
-    for service in config.objects.services:
-        normalized = _expand_service(
-            service,
-            result.issues,
-        )
-
-        # One canonical entry: retain original name.
-        if len(normalized) == 1:
-            item = normalized[0]
-
-            result.services.append(
-                NormalizedService(
-                    name=service.name,
-                    vdom=service.vdom,
-                    protocol=item.protocol,
-                    generated=False,
-                    port=item.port,
-                    source_port=item.source_port,
-                    protocol_number=(
-                        item.protocol_number
-                    ),
-                    icmp_type=item.icmp_type,
-                    icmp_code=item.icmp_code,
-                    comment=service.comment,
-                    source_name=service.name,
-                )
-            )
-
-            continue
-
-        # Multiple protocol/port combinations:
-        #
-        # original service name becomes generated group.
-        members: list[str] = []
-
-        for index, item in enumerate(
-            normalized,
-            start=1,
-        ):
-            child_name = _generated_name(
-                service.name,
-                index=index,
-                reserved=reserved_names[
-                    service.vdom
-                ],
-            )
-
-            members.append(
-                child_name
-            )
-
-            result.services.append(
-                NormalizedService(
-                    name=child_name,
-                    vdom=service.vdom,
-                    protocol=item.protocol,
-                    generated=True,
-                    port=item.port,
-                    source_port=item.source_port,
-                    protocol_number=(
-                        item.protocol_number
-                    ),
-                    icmp_type=item.icmp_type,
-                    icmp_code=item.icmp_code,
-                    comment=service.comment,
-                    source_name=service.name,
-                )
-            )
-
-        result.groups.append(
-            NormalizedServiceGroup(
-                name=service.name,
-                vdom=service.vdom,
-                members=tuple(members),
-                comment=service.comment,
-                generated=True,
-            )
-        )
-
-    # --------------------------------------------------------------
-    # Existing FortiGate service groups
-    # --------------------------------------------------------------
-
-    for group in config.objects.service_groups:
-        result.groups.append(
-            NormalizedServiceGroup(
-                name=group.name,
-                vdom=group.vdom,
-                members=tuple(group.members) if group.members is not None else None,
-                comment=group.comment,
-                generated=False,
-            )
-        )
-
+        result.groups.append(NormalizedServiceGroup(
+            name=group.name, vdom=group.vdom,
+            members=tuple(group.members) if group.members is not None else None,
+            comment=group.comment,
+        ))
     return result
+
 
 def _expand_service(
     service: FGService,
@@ -283,26 +172,3 @@ def _expand_service(
         )
         for value in protocols
     ]
-
-def _generated_name(
-    source_name: str,
-    *,
-    index: int,
-    reserved: set[str],
-) -> str:
-    base = (
-        f"{source_name}-{index}"
-    )
-
-    candidate = base
-    suffix = 2
-
-    while candidate in reserved:
-        candidate = (
-            f"{base}-{suffix}"
-        )
-        suffix += 1
-
-    reserved.add(candidate)
-
-    return candidate

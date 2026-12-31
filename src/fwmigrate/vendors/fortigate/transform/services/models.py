@@ -37,32 +37,28 @@ class NormalizedServiceGroup:
 
     generated: bool = False
 
-class _ServiceIssueCodeOwner:
-    __slots__ = ("_code",)
-
-    @property
-    def code(self) -> str | None:
-        return getattr(self, "_code", None)
-
 
 @dataclass(frozen=True, slots=True)
-class ServiceTransformIssue(_ServiceIssueCodeOwner):
+class ServiceDefinition:
+    name: str
+    vdom: str
+    transports: tuple[NormalizedService, ...]
+    comment: str | None = None
+
+@dataclass(frozen=True, slots=True)
+class ServiceTransformIssue:
     vdom: str
     service: str
     message: str
+    code: str | None = field(default=None, metadata={"snapshot": False})
 
 
 def make_service_issue(vdom: str, service: str, message: str, *, code: str | None = None) -> ServiceTransformIssue:
-    issue = ServiceTransformIssue(vdom=vdom, service=service, message=message)
-    if code is not None:
-        object.__setattr__(issue, "_code", code)
-    return issue
+    return ServiceTransformIssue(vdom=vdom, service=service, message=message, code=code)
 
 @dataclass(slots=True)
 class ServiceTransformResult:
-    services: list[
-        NormalizedService
-    ] = field(default_factory=list)
+    definitions: list[ServiceDefinition] = field(default_factory=list)
 
     groups: list[
         NormalizedServiceGroup

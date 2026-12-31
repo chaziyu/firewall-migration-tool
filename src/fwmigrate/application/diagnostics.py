@@ -173,6 +173,7 @@ class DiagnosticsService:
 
         result = analyze_fortigate_ssl_to_ipsec(
             entry.analysis.extracted.config,
+            derived=entry.analysis.derived,
             metadata=entry.analysis.extracted.source_metadata,
             vdom=vdom,
             overrides=overrides,

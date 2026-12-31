@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
@@ -117,6 +117,8 @@ class BrokenReference:
 
     expected_kinds: tuple[ReferenceKind, ...]
     resolution_status: str = "Missing"
+    source_identity: FGSourceIdentity | None = field(default=None, repr=False, compare=False, metadata={"snapshot": False})
+    source_occurrence: int | None = field(default=None, repr=False, compare=False, metadata={"snapshot": False})
 
 @dataclass(frozen=True, slots=True)
 class DuplicateObject:

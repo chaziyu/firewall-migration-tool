@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vips
 from fwmigrate.source_reporting.identity_names import directory_group_fields
 from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
 from ..derived import DerivedViews
@@ -21,12 +21,6 @@ from .shared import (
     _source_rows,
     _ssl_ssh_profile_details,
 )
-
-
-# These sections are independently buildable and share the full-report row definitions.
-DEFERRED_SYSTEM_SECTIONS = frozenset({
-    "profile_groups", "ips_sensors", "antivirus_profiles", "webfilter_profiles", "dnsfilter_profiles", "application_lists", "ssl_ssh_profiles", "file_filter_profiles", "emailfilter_profiles", "voip_profiles", "waf_profiles", "dlp_profiles", "certificates",
-})
 
 
 def build_deferred_system_section(config: FortiGateConfig, derived: DerivedViews, section: str) -> list[dict[str, Any]]:

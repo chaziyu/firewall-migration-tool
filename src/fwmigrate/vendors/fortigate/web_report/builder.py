@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from typing import Any
 
 from fwmigrate.analysis.maintenance.lifecycle import evaluate_fortigate_lifecycle
@@ -21,27 +22,8 @@ from .network import build_network_sections
 from .objects import build_address_group_rows, build_object_sections, build_service_rows
 from .policies import build_firewall_policy_rows, build_policy_sections, build_proxy_policy_rows
 from .sections import _address_rows, _interface_topology_rows
-from .summary import _object_counts
-from .system import DEFERRED_SYSTEM_SECTIONS, build_deferred_system_section, build_system_sections
+from .system import build_deferred_system_section, build_system_sections
 from .vpn import build_vpn_sections
-
-
-_SECTION_COLLECTIONS = {
-    "profile_groups": ("security", "profile_groups"),
-    "ips_sensors": ("security", "ips_sensors"),
-    "antivirus_profiles": ("security", "antivirus_profiles"),
-    "webfilter_profiles": ("security", "web_filter_profiles"),
-    "dnsfilter_profiles": ("security", "dns_filter_profiles"),
-    "application_lists": ("security", "application_lists"),
-    "ssl_ssh_profiles": ("security", "ssl_ssh_profiles"),
-    "file_filter_profiles": ("security", "file_filter_profiles"),
-    "emailfilter_profiles": ("security", "email_filter_profiles"),
-    "voip_profiles": ("security", "voip_profiles"),
-    "waf_profiles": ("security", "waf_profiles"),
-    "dlp_profiles": ("security", "dlp_profiles"),
-    "certificates": ("certificates", "certificates"),
-    "proxy_policies": ("firewall", "proxy_policies"),
-}
 
 
 def _build_detail_section(
@@ -52,11 +34,9 @@ def _build_detail_section(
     source_coverage: tuple[tuple[str, ...], dict[str, int]] | None,
 ) -> list[Any] | None:
     """Dispatch a single deferred Web detail section via the shared ReportContext."""
-    handler = _DETAIL_SECTION_HANDLERS.get(detail_section)
-    if handler is not None:
-        return handler(ctx, include_source_commands=include_source_commands, source_coverage=source_coverage)
-    if detail_section in DEFERRED_SYSTEM_SECTIONS:
-        return build_deferred_system_section(ctx.config, ctx.derived, detail_section)
+    section = SECTIONS_BY_KEY.get(detail_section)
+    if section is not None:
+        return section.rows(ctx, include_source_commands=include_source_commands, source_coverage=source_coverage)
     return None
 
 
@@ -76,23 +56,63 @@ def _detail_source_inventory(
     )[1]["source_inventory"]
 
 
-_DETAIL_SECTION_HANDLERS = {
-    "source_inventory": _detail_source_inventory,
-    "proxy_policies": lambda ctx, **_: build_proxy_policy_rows(ctx.config, ctx.derived),
-    "addresses": lambda ctx, **_: _address_rows(
-        ctx.config,
-        ctx.validation_index,
-        ctx.version,
-        fortigate_address_references(ctx.config, ctx.derived.references),
-    ),
-    "address_groups": lambda ctx, **_: build_address_group_rows(
-        ctx.config, ctx.derived, ctx.validation_index
-    ),
-    "services": lambda ctx, **_: build_service_rows(ctx.derived, ctx.validation_index),
-    "policies": lambda ctx, **_: build_firewall_policy_rows(
-        ctx.config, ctx.derived, ctx.validation_index, nat_data=ctx.policy_nat_index
-    ),
+@dataclass(frozen=True, slots=True)
+class ReportSection:
+    key: str
+    rows: Any
+    count: Any
+    collection: tuple[str, str] | None = None
+    always_count: bool = False
+    system: bool = False
+
+
+def _system_section(key, collection):
+    return ReportSection(
+        key, lambda ctx, **_: build_deferred_system_section(ctx.config, ctx.derived, key),
+        lambda ctx: len(collection_at(ctx.config, collection)), collection, system=True,
+    )
+
+
+_SYSTEM_COLLECTIONS = {
+    "profile_groups": ("security", "profile_groups"),
+    "ips_sensors": ("security", "ips_sensors"),
+    "antivirus_profiles": ("security", "antivirus_profiles"),
+    "webfilter_profiles": ("security", "web_filter_profiles"),
+    "dnsfilter_profiles": ("security", "dns_filter_profiles"),
+    "application_lists": ("security", "application_lists"),
+    "ssl_ssh_profiles": ("security", "ssl_ssh_profiles"),
+    "file_filter_profiles": ("security", "file_filter_profiles"),
+    "emailfilter_profiles": ("security", "email_filter_profiles"),
+    "voip_profiles": ("security", "voip_profiles"),
+    "waf_profiles": ("security", "waf_profiles"),
+    "dlp_profiles": ("security", "dlp_profiles"),
+    "certificates": ("certificates", "certificates"),
 }
+REPORT_SECTIONS = (
+    ReportSection("source_inventory", _detail_source_inventory, lambda ctx: len(ctx.extracted.source_objects) if ctx.extracted else 0),
+    ReportSection("addresses", lambda ctx, **_: _address_rows(
+        ctx.config, ctx.validation_index, ctx.version,
+        fortigate_address_references(ctx.config, ctx.derived.references),
+        semantics=ctx.derived.address_semantics,
+    ), lambda ctx: len(ctx.config.objects.addresses), always_count=True),
+    ReportSection("address_groups", lambda ctx, **_: build_address_group_rows(
+        ctx.config, ctx.derived, ctx.validation_index
+    ), lambda ctx: len(ctx.config.objects.address_groups)),
+    ReportSection("services", lambda ctx, **_: build_service_rows(ctx.derived, ctx.validation_index, ctx.service_rows),
+                  lambda ctx: len(ctx.service_rows[0])),
+    ReportSection("policies", lambda ctx, **_: build_firewall_policy_rows(
+        ctx.config, ctx.derived, ctx.validation_index, nat_data=ctx.policy_nat_index
+    ), lambda ctx: len(ctx.config.firewall.firewall_policies), always_count=True),
+    ReportSection("proxy_policies", lambda ctx, **_: build_proxy_policy_rows(ctx.config, ctx.derived),
+                  lambda ctx: len(ctx.config.firewall.proxy_policies), ("firewall", "proxy_policies")),
+    *(_system_section(key, collection) for key, collection in _SYSTEM_COLLECTIONS.items()),
+)
+SECTIONS_BY_KEY = {section.key: section for section in REPORT_SECTIONS}
+
+
+def deferred_section_counts(ctx):
+    return {section.key: count for section in REPORT_SECTIONS
+            if (count := section.count(ctx)) or section.always_count}
 
 
 def build_web_report(
@@ -153,6 +173,7 @@ def build_web_report(
         issue_index,
         version=version,
         defer_details=defer_details,
+        service_rows=ctx.service_rows,
     )
     policy_sections = build_policy_sections(
         config,
@@ -186,9 +207,9 @@ def build_web_report(
         | {item.vdom for item in config.objects.addresses if item.vdom}
         | {item.vdom for item in config.firewall.firewall_policies if item.vdom}
         | {item.vdom for item in config.objects.address_groups if item.vdom}
-        | {item.vdom for item in derived.services.services if item.vdom}
-        | {item.vdom for key in (*DEFERRED_SYSTEM_SECTIONS, "proxy_policies")
-           for item in collection_at(config, _SECTION_COLLECTIONS[key]) if getattr(item, "vdom", None)}
+        | {item.vdom for item in derived.services.definitions if item.vdom}
+        | {item.vdom for section in REPORT_SECTIONS if section.collection is not None
+           for item in collection_at(config, section.collection) if getattr(item, "vdom", None)}
     )
 
     evidence_summary, evidence_sections = (
@@ -227,7 +248,7 @@ def build_web_report(
             "source_metadata": source_meta_dict,
             "lifecycle": build_fortigate_lifecycle_card(lifecycle_result),
             "top_level_sections": top_level_sections,
-            "objects": _object_counts(config),
+            "objects": ctx.object_counts,
             "fctems_inventory": ctx.fctems_counts,
             "address_inventory": {
                 "total": len(config.objects.addresses),

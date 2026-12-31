@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from re import search as re_search
 from typing import Any
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_ip_pools,
     ipv4_vip_groups,
     ipv4_vips,
@@ -474,7 +474,8 @@ def analyze_fortigate_hygiene(
     config: FortiGateConfig,
     *,
     now: datetime | None = None,
-    references: ReferenceIndex | None = None,
+    references: ReferenceIndex,
+    relationship_context,
     fortios_version: str | None = None,
 ) -> dict[str, Any]:
     """Find offline cleanup candidates and rule hygiene issues; never generate destructive commands."""
@@ -489,7 +490,7 @@ def analyze_fortigate_hygiene(
 
     # Reuse the complete typed dependency traversal, including disabled rules.
     # Treat unresolved/ambiguous names conservatively as referenced as well.
-    collect_broken_references(config, index=references, on_reference=_ref)
+    collect_broken_references(config, index=references, context=relationship_context, on_reference=_ref)
 
     for pol in config.firewall.firewall_policies:
         vdom = owned_vdom(pol)
@@ -863,7 +864,8 @@ def build_fortigate_security_audit(
     exposure = overview["exposure"] if overview is not None else find_fortigate_exposure(config)
     posture = overview["posture"] if overview is not None else evaluate_fortigate_posture(config, metadata=metadata)
     version = (metadata.fortios_version if metadata else None) or derived.topology.fortios_version
-    hygiene = analyze_fortigate_hygiene(config, now=now, references=derived.references, fortios_version=version)
+    hygiene = analyze_fortigate_hygiene(config, now=now, references=derived.references,
+                                        relationship_context=derived.relationship_context, fortios_version=version)
     quick_audit = run_fortigate_quick_audit(config, hygiene=hygiene, fortios_version=version)
     vpn_health = build_fortigate_vpn_inspector(config, derived)
     return {

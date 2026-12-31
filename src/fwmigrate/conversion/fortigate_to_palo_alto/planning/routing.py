@@ -23,7 +23,7 @@ def plan_routes(source: Any, options: Any, derived: Any = None):
         virtual_router = mapping.virtual_router if mapping else None
         raw_dst = route.dst
         if raw_dst is None and not route.dstaddr:
-            raw_dst = effective_value(derived, route.vdom, "static_route", route.seq_num, "dst")
+            raw_dst = effective_value(derived, route, "dst")
         destination = _normalize_subnet(raw_dst) if raw_dst else None
         if raw_dst and destination is None:
             warnings.append("route destination is not a valid explicit IPv4 subnet")

@@ -1,8 +1,7 @@
 """Source contracts for direct model-driven section extraction."""
 
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.extraction.registry import SECTION_REGISTRY
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
 
 def test_generic_edits_keep_scope_aliases_and_allocation_identity():
@@ -32,7 +31,7 @@ def test_generic_edits_keep_scope_aliases_and_allocation_identity():
  next
 end
 """
-    config = extract_fortigate_config(parse_fortigate_config(source)).config
+    config = extract_fortigate_source(source).config
     group = config.objects.service_groups[0]
     assert group.members == ["first", "second"]
     assert group.source_scope.vdom == "tenant"
@@ -54,7 +53,7 @@ def test_generic_secret_and_unknown_cli_evidence():
  next
 end
 """
-    result = extract_fortigate_config(parse_fortigate_config(source))
+    result = extract_fortigate_source(source)
     server = result.config.identity.ldap_servers[0]
     assert server.password_configured is True
     assert server.raw_extra["unparsed_port"] == "invalid"

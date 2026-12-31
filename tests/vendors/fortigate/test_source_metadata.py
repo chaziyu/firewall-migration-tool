@@ -1,10 +1,10 @@
 """Native FortiOS snapshot evidence is scoped and independent of conversion."""
+from tests.support.fortigate import extract_fortigate_source
 
 from dataclasses import replace
 
 import pytest
 
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.extraction.section_index import SectionIndex
 from fwmigrate.vendors.fortigate.extraction.source_metadata import capture_source_metadata
 from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
@@ -48,7 +48,7 @@ BACKUP = HEADER + GLOBAL + VDOM
 
 
 def metadata(text):
-    return extract_fortigate_config(parse_fortigate_config(text)).source_metadata
+    return extract_fortigate_source(text).source_metadata
 
 
 def test_recognizes_scoped_native_backup_structure():

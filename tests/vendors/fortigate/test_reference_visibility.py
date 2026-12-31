@@ -1,13 +1,13 @@
-﻿from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.relationships.references import build_reference_index, ReferenceKind
+from tests.support.fortigate import extract_fortigate_source
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from tests.support.fortigate import build_reference_index
 from fwmigrate.vendors.fortigate.relationships.references.scope import reference_scope_for
 from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
 from tests.vendors.fortigate.test_scope_propagation import SOURCE
 
 
 def test_visibility_uses_owner_and_never_global_as_vdom():
-    config = extract_fortigate_config(parse_fortigate_config(SOURCE)).config
+    config = extract_fortigate_source(SOURCE).config
     index = build_reference_index(config)
     assert index.get(ReferenceKind.INTERFACE, vdom="red", name="port1") is config.network.interfaces[0]
     assert index.get(ReferenceKind.INTERFACE, vdom="root", name="port1") is None
@@ -20,7 +20,7 @@ def test_visibility_uses_owner_and_never_global_as_vdom():
 
 
 def test_duplicate_and_unknown_scope_are_unresolved():
-    index = build_reference_index(extract_fortigate_config(parse_fortigate_config(SOURCE)).config)
+    index = build_reference_index(extract_fortigate_source(SOURCE).config)
     index.add(ReferenceKind.ADDRESS, vdom="red", name="shared-name", target=object())
     assert index.lookup(ReferenceKind.ADDRESS, scope=FGSourceScope(kind="vdom", vdom="red"),
                         name="shared-name") == ("Ambiguous", None)
@@ -54,13 +54,13 @@ def test_unknown_scope_cannot_become_root_in_conversion_or_route_lookup():
 def test_duplicate_reference_is_reported_as_ambiguous():
     from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-    from fwmigrate.vendors.fortigate.relationships.references import collect_broken_references
+    from tests.support.fortigate import collect_broken_references
     from fwmigrate.vendors.fortigate.validation.rules.references import _broken_reference_issue
 
-    config = extract_fortigate_config(parse_fortigate_config(SOURCE)).config
+    config = extract_fortigate_source(SOURCE).config
     index = build_reference_index(config)
     index.add(ReferenceKind.ADDRESS, vdom="red", name="shared-name", target=object())
     config = FortiGateConfig(firewall={"firewall_policies": [FGFirewallPolicy(policy_id=1, vdom="red", srcaddr=["shared-name"])]})
     broken = collect_broken_references(config, index=index)
     assert any(item.resolution_status == "Ambiguous" for item in broken)
-    assert any("Ambiguous" in _broken_reference_issue(item).issue.message for item in broken)
+    assert any("Ambiguous" in _broken_reference_issue(item).message for item in broken)

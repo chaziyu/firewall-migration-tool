@@ -54,7 +54,7 @@ def test_sdwan_shared_semantics_preserve_order_and_multiple_targets():
 
 def test_sdwan_topology_restricts_to_network_connectivity():
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
-    from fwmigrate.vendors.fortigate.derived import build_derived_views
+    from tests.support.fortigate import build_derived_views
     from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANHealthCheck, FGSDWANService
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.reporting.topology import sdwan_topology_rows
@@ -82,7 +82,7 @@ def test_sdwan_topology_restricts_to_network_connectivity():
 
 def test_sdwan_topology_nested_vlan_pppoe_ipsec_aggregate_and_multivdom():
     from fwmigrate.source_reporting.object_relationships import fortigate_owner_id
-    from fwmigrate.vendors.fortigate.derived import build_derived_views
+    from tests.support.fortigate import build_derived_views
     from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
     from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1

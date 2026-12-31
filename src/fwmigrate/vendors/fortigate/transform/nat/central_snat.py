@@ -1,15 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ...relationships.references.scope import owned_vdom
-from .models import NATDiagnostic, NATDiagnosticCode, NormalizedCentralSNAT, with_diagnostics
-from .mode import nat_modes
+from .models import NATDiagnostic, NATDiagnosticCode, NormalizedCentralSNAT
 from ..context import TransformationContext
 
-def transform_central_nat(config, *, effective_values=(), context: TransformationContext | None = None):
-    if context is not None:
-        effective_values = effective_values or context.effective_values
+def transform_central_nat(config, *, context: TransformationContext):
     result = []
-    modes = context.nat_modes if context is not None else nat_modes(config, effective_values)
+    modes = context.nat_modes
     for order, rule in enumerate(config.nat.central_snat_rules):
         diagnostics = []
         if rule.raw_extra:
@@ -48,5 +47,5 @@ def transform_central_nat(config, *, effective_values=(), context: Transformatio
             tuple(rule.nat_ippool or ()), rule.orig_port, rule.nat_port,
             rule.port_preserve, tuple(d.message for d in diagnostics), applicability,
         )
-        result.append(with_diagnostics(entry, tuple(diagnostics)))
+        result.append(replace(entry, diagnostics=tuple(diagnostics)))
     return tuple(result)

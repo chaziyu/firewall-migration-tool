@@ -128,11 +128,14 @@ def _format_policy_row(pol: FGFirewallPolicy, profile_labels: list[str]) -> dict
 def analyze_fortigate_ssl_to_ipsec(
     config: FortiGateConfig,
     *,
+    derived,
     metadata: Any | None = None,
     vdom: str | None = None,
     overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audit FortiGate SSL-VPN configuration and produce a Dial-up IPSec migration draft."""
+    if derived.transformation_context is None or derived.transformation_context.config is not config:
+        raise ValueError("Derived views belong to a different FortiGate configuration")
     model = (getattr(metadata, "hardware_model", None) or "").strip() or "FortiGate"
     firmware = (getattr(metadata, "fortios_version", None) or "").strip() or "Unknown"
 
@@ -271,11 +274,9 @@ def analyze_fortigate_ssl_to_ipsec(
     dns1 = (settings.dns_server1 or "-").strip() if settings and settings.dns_server1 else "-"
     dns2 = (settings.dns_server2 or "-").strip() if settings and settings.dns_server2 else "-"
 
-    from .transform.vpn.ssl_vpn import build_ssl_vpn_observations
-
     warnings: list[str] = []
     infos: list[str] = []
-    readiness_rows, _ = build_ssl_vpn_observations(config, firmware)
+    readiness_rows, _ = derived.ssl_vpn_observations
     for source, observation in zip(config.vpn.ssl_vpn_settings, readiness_rows, strict=True):
         if _norm_vdom(source.vdom) == active_vdom:
             warnings.extend(observation["configuration_observations"])

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import lru_cache
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_dhcp_servers
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_dhcp_servers
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, configure_engineer_sheet, finish_source_links, remember_source_link, style_severity
 from itertools import chain
 from pathlib import Path
@@ -27,14 +27,14 @@ from fwmigrate.source_reporting import ExcelExportProfile
 from fwmigrate.source_reporting.metrics import ExcelExportMetrics
 from fwmigrate.source_reporting.collection_excel import collection_summary, write_collection_evidence
 
-from ..derived import DerivedViews, build_derived_views
+from ..derived import DerivedViews
 from ..extraction.coverage import supports_path
 from ..extraction.result import ExtractionResult
 from ..extraction.source_inventory import SourceObjectRecord
 from ..reporting.context import ReportContext
 from ..reporting.evidence import diagnostic_inventory_rows, source_evidence
 from ..extraction.registry import registered_sections
-from ..validation.models import ValidationIssue, ValidationResult
+from ..validation.models import ValidationFinding, ValidationResult
 from .excel_schema import (
     HIDDEN_COLUMNS_BY_DEFAULT,
     REQUIRED_COLUMNS_BY_SHEET,
@@ -135,7 +135,7 @@ def export_excel(
     extracted: ExtractionResult,
     validation: ValidationResult,
     output: BinaryIO | Path | str,
-    derived: DerivedViews | None = None,
+    derived: DerivedViews,
     profile: ExcelExportProfile | str = ExcelExportProfile.FULL,
     source_name: str | None = None,
     metrics: ExcelExportMetrics | None = None,
@@ -147,7 +147,6 @@ def export_excel(
     """Write the FortiGate configuration report."""
 
     profile = ExcelExportProfile(profile)
-    derived = derived or build_derived_views(extracted.config, source_metadata=extracted.source_metadata)
 
     excel_started = perf_counter()
     context_started = perf_counter()
@@ -259,7 +258,7 @@ class _ExcelContext:
         self.validation_index = self.report_context.validation_index
         self._issues_cache: dict[
             tuple[str, tuple[str, ...], tuple[str, ...]],
-            tuple[ValidationIssue, ...],
+            tuple[ValidationFinding, ...],
         ] = {}
         self._interface_safe_source_cache: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -281,7 +280,7 @@ class _ExcelContext:
         vdom: str,
         names: Iterable[Any],
         domains: Iterable[str] | None = None,
-    ) -> tuple[ValidationIssue, ...]:
+    ) -> tuple[ValidationFinding, ...]:
         if not self.validation.issues:
             return ()
         vdom = str(vdom or "")
@@ -298,7 +297,7 @@ class _ExcelContext:
         if cached is not None:
             return cached
 
-        found: list[ValidationIssue] = []
+        found: list[ValidationFinding] = []
         seen: set[tuple[str, str, str]] = set()
 
         for issue in self.validation_index.issues_for(
@@ -694,36 +693,37 @@ def _sheet_note(
 
 def _inventory_counts(context: _ExcelContext) -> list[tuple[str, int, str]]:
     config = context.config
+    source_counts = context.report_context.object_counts
     source_only = context.source_only_counts
     ems = context.report_context.fctems_counts
     counts = [
-        ("Source Interfaces", len(config.network.interfaces), "Interfaces"),
-        ("Zones", len(config.network.zones), "Zones"),
-        ("Addresses", len(config.objects.addresses), "Addresses"),
-        ("Address Groups", len(config.objects.address_groups), "Address Groups"),
-        ("Explicit Service Objects", len(config.objects.services), "Services"),
-        ("Generated Service Rows", sum(bool(item.generated) for item in context.derived.services.services), "Derived Service Expansions"),
-        ("Explicit Service Groups", len(config.objects.service_groups), "Service Groups"),
-        ("Generated Service Group Rows", sum(bool(item.generated) for item in context.derived.services.groups), "Derived Service Expansions"),
+        ("Source Interfaces", source_counts["interfaces"], "Interfaces"),
+        ("Zones", source_counts["zones"], "Zones"),
+        ("Addresses", source_counts["addresses"], "Addresses"),
+        ("Address Groups", source_counts["address_groups"], "Address Groups"),
+        ("Explicit Service Objects", source_counts["services"], "Services"),
+        ("Generated Service Rows", sum(bool(item.generated) for item in context.report_context.service_rows[0]), "Derived Service Expansions"),
+        ("Explicit Service Groups", source_counts["service_groups"], "Service Groups"),
+        ("Generated Service Group Rows", sum(bool(item.generated) for item in context.report_context.service_rows[1]), "Derived Service Expansions"),
         ("Service Categories", len(config.objects.service_categories), "Service Categories"),
         ("One-Time Schedules", len(config.objects.one_time_schedules), "One-Time Schedules"),
         ("Recurring Schedules", len(config.objects.recurring_schedules), "Recurring Schedules"),
-        ("Schedule Groups", len(config.objects.schedule_groups), "Schedule Groups"),
-        ("Policies", len(config.firewall.firewall_policies), "Policies"),
+        ("Schedule Groups", source_counts["schedule_groups"], "Schedule Groups"),
+        ("Policies", source_counts["policies"], "Policies"),
         ("DoS Policy / Anomaly Rows", sum(max(1, len(item.anomalies)) for item in config.firewall.dos_policies), "DoS Policies"),
         ("Shaping Policies", len(config.network.shaping_policies), "Shaping Policies"),
         ("Referenced Internet Service Names", sum(len(item.internet_service_name or ()) + len(item.internet_service_src_name or ()) for item in config.firewall.firewall_policies), "Internet Service Names"),
-        ("Security Policies", len(config.firewall.security_policies), "Security Policies"),
+        ("Security Policies", source_counts["security_policies"], "Security Policies"),
         ("Source NAT", len(context.derived.nat), "Source NAT"),
-        ("Central SNAT", len(config.nat.central_snat_rules), "Central SNAT"),
+        ("Central SNAT", source_counts["central_snat"], "Central SNAT"),
         ("VPN Overview", len(context.engineer_audit["vpn_health"]), "VPN Overview"),
         ("Security Findings", len(context.engineer_audit["quick_audit"].get("findings", ())) + len(context.engineer_audit.get("inbound_nat_risks", ())), "Security Findings"),
         ("Object Hygiene", len(context.engineer_audit["hygiene"].get("unused_objects", ())), "Object Hygiene"),
         ("Public Exposure", len(context.engineer_audit["exposure"]), "Public Exposure"),
-        ("IP Pools", len(config.nat.ip_pools), "IP Pools"),
-        ("Virtual IPs", len(config.nat.vips), "Virtual IPs"),
-        ("Static Routes", len(config.routing.static_routes), "Static Routes"),
-        ("VPN Phase 1", len(config.vpn.ipsec_phase1), "VPN Phase 1"),
+        ("IP Pools", source_counts["ip_pools"], "IP Pools"),
+        ("Virtual IPs", source_counts["vips"], "Virtual IPs"),
+        ("Static Routes", source_counts["static_routes"], "Static Routes"),
+        ("VPN Phase 1", source_counts["ipsec_phase1"], "VPN Phase 1"),
         ("DNS Domain Filter Tables", len(config.security.dns_domain_filter_tables), "DNS Domain Filter Tables"),
         ("DNS Domain Filter Entries", sum(len(item.entries) for item in config.security.dns_domain_filter_tables), "DNS Domain Filter Entries"),
         ("SSL-SSH Protocol Settings", sum(len(item.protocols) for item in config.security.ssl_ssh_profiles), "SSL-SSH Protocol Settings"),

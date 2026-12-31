@@ -1,5 +1,5 @@
 ﻿import unittest
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
 from fwmigrate.vendors.fortigate.model.objects.external_resource import FGExternalResource
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
@@ -21,11 +21,8 @@ from fwmigrate.vendors.fortigate.model.identity.ldap import FGLDAPServer
 from fwmigrate.vendors.fortigate.model.identity.saml import FGSAMLServer
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase1
 from fwmigrate.vendors.fortigate.model.switching.managed_switch import FGManagedSwitch
-from fwmigrate.vendors.fortigate.relationships.references import (
-    ReferenceKind,
-    build_reference_index,
-    collect_broken_references,
-)
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from tests.support.fortigate import build_reference_index, collect_broken_references
 
 
 class ReferenceSemanticsTest(unittest.TestCase):

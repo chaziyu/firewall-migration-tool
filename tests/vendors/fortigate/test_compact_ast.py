@@ -7,6 +7,7 @@ import pytest
 
 from fwmigrate.vendors.fortigate.compact_ast import CompactFortiGateTree
 from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.nodes import CommandNode, UnknownCommandNode
 from fwmigrate.vendors.fortigate.parser import ParserError, parse_fortigate_config
 
@@ -25,14 +26,14 @@ def test_compact_ast_extraction_is_repeatable_and_releases(fixture_path: Path) -
         pytest.skip("Native compact AST extraction is covered by the required-native job")
     text = fixture_path.read_text(encoding="utf-8")
 
-    compact_tree = parse_fortigate_config(text)
-    assert isinstance(compact_tree, CompactFortiGateTree)
-    assert compact_tree.memory_usage_bytes() > 0
-
-    compact_result = extract_fortigate_config(compact_tree)
+    with parse_fortigate_config(text) as compact_tree:
+        assert isinstance(compact_tree, CompactFortiGateTree)
+        assert compact_tree.memory_usage_bytes() > 0
+        compact_result = extract_fortigate_config(compact_tree)
+        assert compact_tree.memory_usage_bytes() > 0
     assert compact_tree.memory_usage_bytes() == 0
 
-    second_result = extract_fortigate_config(parse_fortigate_config(text))
+    second_result = extract_fortigate_source(text)
 
     assert compact_result.config == second_result.config
     assert compact_result.source_objects == second_result.source_objects

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .common import ReferenceOccurrenceBuilder
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_dhcp_servers
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_dhcp_servers
 from ..models import ReferenceKind
 
 

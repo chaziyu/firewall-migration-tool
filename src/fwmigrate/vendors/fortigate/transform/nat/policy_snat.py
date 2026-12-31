@@ -6,37 +6,26 @@ from ...model.nat.ip_pool import FGIPPool
 from ...model.config import FortiGateConfig
 from ...relationships.references.scope import owned_vdom
 from ...model.network.zone import FGZone
-from ...relationships.topology.context import TopologyBuildContext
-from ...relationships.references import ReferenceIndex, ReferenceKind, build_reference_index
-from .models import NATDiagnostic, NATDiagnosticCode, NormalizedSourceNAT, with_diagnostics
+from ...relationships.references import ReferenceIndex, ReferenceKind
+from .models import NATDiagnostic, NATDiagnosticCode, NormalizedSourceNAT
 
 
 def _append_diagnostic(nat: NormalizedSourceNAT, diagnostic: NATDiagnostic, **updates) -> NormalizedSourceNAT:
     diagnostics = (*nat.diagnostics, diagnostic)
     updated = replace(nat, issues=(*nat.issues, diagnostic.message), **updates)
-    return with_diagnostics(updated, diagnostics)
-from .mode import nat_modes
+    return replace(updated, diagnostics=diagnostics)
 from .translation import _enabled, _explicitly_disabled, _interface_address, _pool_address, _sdwan_zone_interface_index
 from ..context import TransformationContext
 
 def transform_nat(
     config: FortiGateConfig,
     *,
-    references: ReferenceIndex | None = None,
-    effective_values=(),
-    topology_context: TopologyBuildContext | None = None,
-    context: TransformationContext | None = None,
+    context: TransformationContext,
 ) -> list[NormalizedSourceNAT]:
-    if context is not None:
-        references = references or context.references
-        effective_values = effective_values or context.effective_values
-        topology_context = topology_context or context.topology
-    references = (
-        references
-        or build_reference_index(config)
-    )
-    sdwan_zone_interfaces = _sdwan_zone_interface_index(config, topology_context)
-    modes = context.nat_modes if context is not None else nat_modes(config, effective_values)
+    references = context.references
+    effective_values = context.effective_values
+    sdwan_zone_interfaces = _sdwan_zone_interface_index(config, context.topology)
+    modes = context.nat_modes
     central_scopes = {owned_vdom(row) for row in config.nat.central_snat_rules if owned_vdom(row) is not None}
     pool_type_candidates = {}
     for entry in effective_values:
@@ -85,7 +74,7 @@ def transform_nat(
                 policy_disabled=_explicitly_disabled(policy.status),
                 applicability="Disabled" if _explicitly_disabled(policy.status) else "Review required",
             )
-            result.append(with_diagnostics(entry, (diag,)))
+            result.append(replace(entry, diagnostics=(diag,)))
             continue
 
         if ordinary_nat:
@@ -116,7 +105,7 @@ def transform_nat(
                     field="nat",
                 ), applicability="Inactive: central NAT mode")
             elif mode == "Policy NAT":
-                nat = with_diagnostics(replace(nat, applicability="Applicable"), nat.diagnostics)
+                nat = replace(nat, applicability="Applicable")
             elif scope in central_scopes:
                 nat = _append_diagnostic(nat, NATDiagnostic(
                     code=NATDiagnosticCode.NAT_MODE_UNKNOWN,
@@ -311,7 +300,7 @@ def _pool_nat(
         policy_disabled=_explicitly_disabled(policy.status),
         pool_types=tuple(pool_types),
     )
-    return with_diagnostics(entry, tuple(diagnostics))
+    return replace(entry, diagnostics=tuple(diagnostics))
 
 def _interface_nat(
     policy,
@@ -487,4 +476,4 @@ def _interface_nat(
         policy_disabled=_explicitly_disabled(policy.status),
         interface_address_candidates=tuple(dict.fromkeys(candidates)),
     )
-    return with_diagnostics(entry, tuple(unique_diagnostics))
+    return replace(entry, diagnostics=tuple(unique_diagnostics))

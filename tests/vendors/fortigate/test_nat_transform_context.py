@@ -3,7 +3,8 @@ from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.nat.ip_pool import FGIPPool
 from fwmigrate.vendors.fortigate.model.system.settings import FGSystemSettings
 from fwmigrate.vendors.fortigate.transform.effective_values import FGEffectiveValue
-from fwmigrate.vendors.fortigate.transform.nat import nat_modes, transform_nat
+from fwmigrate.vendors.fortigate.transform.nat import nat_modes
+from tests.support.fortigate import transform_fortigate_nat as transform_nat
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
 

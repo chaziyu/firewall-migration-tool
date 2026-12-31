@@ -3,12 +3,8 @@ from fwmigrate.vendors.fortigate.model.common.source_identity import FGSourceIde
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANMember, FGSDWANSettings
 from fwmigrate.vendors.fortigate.model.switching.managed_switch import FGManagedSwitch
-from fwmigrate.vendors.fortigate.relationships.references import (
-    ReferenceIndex,
-    ReferenceKind,
-    ResolutionStatus,
-    build_reference_index,
-)
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceIndex, ReferenceKind, ResolutionStatus
+from tests.support.fortigate import build_reference_index
 
 
 ROOT = FGSourceScope(kind="vdom", vdom="root")

@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from fwmigrate.collection import CollectedSource, CollectionPart, CollectionStatus
 from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot
 from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.model.common.scope import FGSourceScope
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS
@@ -16,10 +16,10 @@ from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP
 from fwmigrate.vendors.fortigate.model.nat.vip_ipv6 import FGIPv6VIP
 from fwmigrate.vendors.fortigate.model.network.dhcp import FGDHCPServer
 from fwmigrate.vendors.fortigate.model.network.dhcp_ipv6 import FGDHCPv6Server
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, build_reference_index
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from tests.support.fortigate import build_reference_index
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips, ipv6_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vips, ipv6_vips
 
 
 SOURCE = """config firewall vip6
@@ -85,7 +85,7 @@ end
 
 
 def test_family_collections_preserve_types_evidence_and_round_trip():
-    config = extract_fortigate_config(parse_fortigate_config(SOURCE)).config
+    config = extract_fortigate_source(SOURCE).config
     v4, v6 = config.nat.vips
     assert isinstance(v4, FGVIP) and isinstance(v6, FGIPv6VIP)
     assert v4.mappedip == ["10.0.0.1", "10.0.0.2"]
@@ -142,7 +142,7 @@ def test_reference_visibility_keeps_family_and_scope_separate():
 
 
 def test_coverage_and_reports_keep_native_paths_and_parent_ids():
-    config = extract_fortigate_config(parse_fortigate_config(SOURCE)).config
+    config = extract_fortigate_source(SOURCE).config
     inventory = build_typed_source_inventory(config)
     for path, parent, child in (
         ("firewall vip realservers", "same", "1"),
@@ -188,7 +188,7 @@ def test_structural_family_cannot_be_overridden_by_cli_evidence():
     next
 end
 """
-    config = extract_fortigate_config(parse_fortigate_config(source)).config
+    config = extract_fortigate_source(source).config
     server = config.network.dhcp_servers[0]
     assert isinstance(server, FGDHCPServer)
     assert server.address_family == "ipv4"

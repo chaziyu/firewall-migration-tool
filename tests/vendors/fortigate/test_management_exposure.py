@@ -1,5 +1,4 @@
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.security_audit import find_fortigate_exposure, find_fortigate_inbound_nat_risks, run_fortigate_quick_audit
 
 
@@ -34,7 +33,7 @@ end
 
 
 def config(extra=""):
-    return extract_fortigate_config(parse_fortigate_config(BASE + extra)).config
+    return extract_fortigate_source(BASE + extra).config
 
 
 def test_lan_transit_not_public_and_private_wan_no_probe():

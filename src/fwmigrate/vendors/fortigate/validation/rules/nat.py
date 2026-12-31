@@ -3,8 +3,8 @@ from __future__ import annotations
 from ...model.config import FortiGateConfig
 from ...derived import DerivedViews
 from ...transform.nat.models import NATDiagnosticCode
-from ..models import FindingCode, ValidationEvidence, ValidationFinding, ValidationIssue, ValidationSeverity, make_finding
-from ...transform.address_families import ipv4_vips
+from ..models import FindingCode, ValidationEvidence, ValidationFinding, ValidationSeverity
+from ...model.address_families import ipv4_vips
 
 
 _SUPPRESSED_RUNTIME_CODES = frozenset({
@@ -14,7 +14,7 @@ _SUPPRESSED_RUNTIME_CODES = frozenset({
 })
 
 
-def validate_nat_findings(config: FortiGateConfig, derived: DerivedViews, issues: list[ValidationFinding]) -> None:
+def validate_nat_findings(config: FortiGateConfig, derived: DerivedViews):
     for nat in derived.nat:
         object_name = (
             nat.policy_name
@@ -39,24 +39,21 @@ def validate_nat_findings(config: FortiGateConfig, derived: DerivedViews, issues
             else:
                 severity = ValidationSeverity.WARNING
                 message = diag.message
-            issues.append(
-                make_finding(FindingCode.NAT, ValidationIssue(
+            yield ValidationFinding(FindingCode.NAT,
                     severity=severity,
                     domain="nat",
                     vdom=nat.vdom,
                     object_name=object_name,
                     field="nat",
-                    message=message,
-                ), evidence=ValidationEvidence(
+                    message=message, evidence=ValidationEvidence(
                     native_field=diag.field or 'nat',
                     upstream_code=diag.code.value,
                     source_identity=diag.evidence.source_identity if diag.evidence is not None else None,
                     resolution=diag.evidence.status.value if diag.evidence is not None else None,
                 ))
-            )
 
 
-def validate_vip_backends(config: FortiGateConfig, derived: DerivedViews, issues: list[ValidationFinding]) -> None:
+def validate_vip_backends(config: FortiGateConfig, derived: DerivedViews):
     for vip in ipv4_vips(config):
         if (vip.type or "").lower() not in {
             "load-balance",
@@ -71,8 +68,7 @@ def validate_vip_backends(config: FortiGateConfig, derived: DerivedViews, issues
         if usable_backends > 0:
             continue
 
-        issues.append(
-            make_finding(FindingCode.VIP_BACKEND, ValidationIssue(
+        yield ValidationFinding(FindingCode.VIP_BACKEND,
                 severity=ValidationSeverity.WARNING,
                 domain="vip",
                 vdom=vip.vdom,
@@ -81,6 +77,4 @@ def validate_vip_backends(config: FortiGateConfig, derived: DerivedViews, issues
                 message=(
                     "Load-balancing VIP has no configured real-server "
                     "backend with an IP or address."
-                ),
-            ), evidence=ValidationEvidence(source_scope=getattr(vip, 'source_scope', None), native_field='realservers'))
-        )
+                ), evidence=ValidationEvidence(source_scope=getattr(vip, 'source_scope', None), native_field='realservers'))

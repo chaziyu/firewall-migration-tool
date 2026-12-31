@@ -1,9 +1,8 @@
 ﻿from fwmigrate.vendors.fortigate.extraction.coverage import typed_source_paths
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv6_ip_pools, ipv6_vip_groups, ipv6_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv6_ip_pools, ipv6_vip_groups, ipv6_vips
 
 
 def test_static6_keeps_its_native_source_fields():
@@ -19,7 +18,7 @@ def test_static6_keeps_its_native_source_fields():
     next
 end
 """
-    extracted = extract_fortigate_config(parse_fortigate_config(source))
+    extracted = extract_fortigate_source(source)
     route = extracted.config.routing.static_routes[0]
 
     assert route.address_family == "ipv6"
@@ -36,11 +35,8 @@ def test_ippool6_has_independent_namespace_and_policy_reference():
     from fwmigrate.vendors.fortigate.model.nat.ip_pool_ipv6 import FGIPv6Pool
     from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-    from fwmigrate.vendors.fortigate.relationships.references import (
-        ReferenceKind,
-        build_reference_index,
-        collect_broken_references,
-    )
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+    from tests.support.fortigate import build_reference_index, collect_broken_references
 
     config = FortiGateConfig(
         nat={
@@ -80,11 +76,8 @@ def test_vip6_and_vipgrp6_keep_separate_namespaces():
     from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPGroup
     from fwmigrate.vendors.fortigate.model.nat.vip_ipv6 import FGIPv6VIP, FGIPv6VIPGroup
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-    from fwmigrate.vendors.fortigate.relationships.references import (
-        ReferenceKind,
-        build_reference_index,
-        collect_broken_references,
-    )
+    from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+    from tests.support.fortigate import build_reference_index, collect_broken_references
 
     config = FortiGateConfig(
         nat={

@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "reason": "Preserve distinct source occurrences and block policy conversion when status is unverified.",
+  "cases": {
+    "validation-edge-746": {
+      "changed_fields": {
+        "deferred_web": {
+          "before": "c0e0a4edf64c5a9b6a5f552175ef805ddfc7501f0a7092eda2899604204af3bc",
+          "after": "9f76dca6fbb3122227c638f08b2ff8696ca249a58a350d50bd827fa3d612a6e7"
+        },
+        "errors": {
+          "before": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+          "after": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+        },
+        "excel": {
+          "before": "36c5a0e5824d049532f67a64f391067734490ce753df6dffbe7f9124999e5d2f",
+          "after": "8ad0458c404ecb584b7d5bd8853758a209bc9af477cfe200db765d4a6ac8aa9a"
+        },
+        "issues": {
+          "before": "d5f2a142aa64529c9d51474ce70d1874d04cc9cf42fe598bf05970dc7a2de852",
+          "after": "eb30fbe13b097537fe39a626bdcf94489313646b38162fd4bfaa7b8549a9a832"
+        }
+      },
+      "added_issues": [
+        [
+          "error",
+          "interface",
+          "root",
+          "fl",
+          "members",
+          "Reference 'missing' could not be resolved in the same VDOM. Expected: interface."
+        ]
+      ]
+    },
+    "validation-edge-unknown": {
+      "changed_fields": {
+        "deferred_web": {
+          "before": "9da75b8e13008a7c7d66f25f91ac7978d42e93abab398e2db580cdd7477ca908",
+          "after": "d7b674f99b1d61424a58a2be1840f2adf86f244d3300d180704be61494ce00bf"
+        },
+        "errors": {
+          "before": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+          "after": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+        },
+        "excel": {
+          "before": "80a08d1bcde873358dd4cffec533d3bc0ef802f92432fbf8e3d61f40ce5457e1",
+          "after": "e2cf0249a4247224b8d4d75ed6a16ba38042793bd4460d53215d8ade3f52a148"
+        },
+        "issues": {
+          "before": "61c85ab1b8f2cc040388a41c30521dfb415369ce92f0b1779a238a7aa4dbcea9",
+          "after": "b1a12a7f7659bda764e927db3208158f7514e8ccd207d1bce788ce392e6b5e4a"
+        },
+        "warnings": {
+          "before": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
+          "after": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d"
+        }
+      },
+      "removed_issues": [
+        [
+          "warning",
+          "schedule_recurring",
+          "root",
+          "bad-days",
+          "day",
+          "FortiOS 7.4.6: invalid recurring schedule day values: invalid."
+        ]
+      ],
+      "added_issues": [
+        [
+          "error",
+          "interface",
+          "root",
+          "fl",
+          "members",
+          "Reference 'missing' could not be resolved in the same VDOM. Expected: interface."
+        ]
+      ]
+    },
+    "p0_edge_cases.conf": {
+      "changed_fields": {
+        "conversion": {
+          "before": "c49a3aa04b0e280683b90262f64ad3bdc332e327f20cc8571572b72d689e242e",
+          "after": "f54bfe94c8911f5a0d2a0fc438d68b29b38dc912194b6237597c77493c1479e2"
+        }
+      }
+    },
+    "p0_migration_critical.conf": {
+      "changed_fields": {
+        "conversion": {
+          "before": "48a046f75d5efbe1e6a536c80fd83e076a2a3209b016a1a66fce1aa5759e7531",
+          "after": "96a6baac29917c0049fa830872b4dc60cb283c1ea3bc741cd0c57a7034c25699"
+        }
+      }
+    }
+  }
+}

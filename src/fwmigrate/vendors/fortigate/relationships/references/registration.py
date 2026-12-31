@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_ip_pools,
     ipv4_vip_groups,
     ipv4_vips,
@@ -21,9 +21,9 @@ from .models import ReferenceKind
 from .scope import reference_scope_for
 
 
-def build_reference_index(config: FortiGateConfig) -> ReferenceIndex:
+def build_reference_index(config: FortiGateConfig, *, source_identities) -> ReferenceIndex:
     """Build one scoped candidate index from every registered source collection."""
-    index = ReferenceIndex()
+    index = ReferenceIndex(_source_identities=source_identities)
 
     # Uniform named collections are listed explicitly so registration ownership
     # remains reviewable and does not depend on model reflection.
@@ -154,6 +154,7 @@ def build_reference_index(config: FortiGateConfig) -> ReferenceIndex:
 
     _register_sdwan_candidates(index, config)
     _register_managed_switch_candidates(index, config)
+    index._source_identities = {}
     return index
 
 

@@ -4,15 +4,9 @@ from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.identity.user import FGUserGroup
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
-from fwmigrate.vendors.fortigate.relationships.dependencies import (
-    build_relationship_context,
-)
-from fwmigrate.vendors.fortigate.relationships.references import (
-    BrokenReference,
-    ReferenceKind,
-    build_reference_index,
-    collect_broken_references,
-)
+from tests.support.fortigate import build_relationship_context
+from fwmigrate.vendors.fortigate.relationships.references import BrokenReference, ReferenceKind
+from tests.support.fortigate import build_reference_index, collect_broken_references
 
 
 def test_findings_and_callbacks_project_ordered_occurrence_outcomes(monkeypatch):

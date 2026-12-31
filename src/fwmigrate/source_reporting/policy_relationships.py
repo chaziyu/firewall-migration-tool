@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from fwmigrate.vendors.fortigate.model.common.scope import source_scope
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_ip_pools,
     ipv4_vip_groups,
     ipv4_vips,
@@ -108,7 +108,7 @@ def _edge(source_id, category, field, name, status, target=None, reason=None, sc
                 target=target, reason=reason, scope=scope)
 
 
-def fortigate_relationships(config, index, section, object_id, *, services=None):
+def fortigate_relationships(config, index, section, object_id, *, service_rows=None):
     inventory = _fg_inventory(config)
     candidates = [item for i, item in enumerate(inventory[section]) if _fg_id(section, item, i) == object_id]
     if len(candidates) != 1:
@@ -129,15 +129,15 @@ def fortigate_relationships(config, index, section, object_id, *, services=None)
             targets[id(item)] = dict(id=fortigate_owner_id(name, item, i), section=name)
     # Normalized services may split into several generated records. Only link a
     # unique report record (including the generated group representing a split).
-    if services is not None:
+    if service_rows is not None:
         service_targets = defaultdict(list)
         group_targets = defaultdict(list)
-        for i, item in enumerate(services.services):
+        for i, item in enumerate(service_rows[0]):
             if not item.generated:
                 service_targets[item.vdom, item.source_name].append(
                     dict(id=fortigate_owner_id("services", item, i), section="services")
                 )
-        for i, item in enumerate(services.groups):
+        for i, item in enumerate(service_rows[1]):
             destination = dict(id=fortigate_owner_id("service_groups", item, i), section="service_groups")
             (service_targets if item.generated else group_targets)[item.vdom, item.name].append(destination)
         for items, lookup in ((config.objects.services, service_targets), (config.objects.service_groups, group_targets)):

@@ -1,5 +1,5 @@
 """Explicit design settings; configured XML interfaces are not hardware inventory."""
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_dhcp_servers,
     ipv4_vips,
 )

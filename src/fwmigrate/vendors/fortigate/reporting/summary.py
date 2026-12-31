@@ -1,21 +1,21 @@
-"""FortiGate web report summary counts."""
+"""Shared source-object counts for FortiGate reporting surfaces."""
 
 from __future__ import annotations
 
 
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_dhcp_servers,
     ipv4_vips,
     ipv6_dhcp_servers,
 )
 from ..model.config import FortiGateConfig
-from ..reporting.system import fctems_inventory_counts
+from .system import fctems_inventory_counts
 
 
 
 
-def _object_counts(config: FortiGateConfig) -> dict[str, int]:
+def object_counts(config: FortiGateConfig) -> dict[str, int]:
     return {
         "interfaces": len(config.network.interfaces),
         "zones": len(config.network.zones),

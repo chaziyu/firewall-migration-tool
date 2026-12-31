@@ -6,14 +6,13 @@ from collections import defaultdict
 
 from fwmigrate.source_reporting.address_presentation import project_address
 
-from ..address_semantics import classify_address
 from ..security.extraction import sanitize_source_attributes
 
 
-def address_report_records(addresses, version=None):
+def address_report_records(addresses, semantics):
     """Stream the canonical address value, classification and occurrence identity."""
     occurrences = defaultdict(int)
-    for item in addresses:
+    for item, classification in zip(addresses, semantics, strict=True):
         section = "firewall address6" if item.address_family == "ipv6" else "firewall address"
         key = (item.vdom, section, item.name)
         occurrence = occurrences[key]
@@ -27,7 +26,7 @@ def address_report_records(addresses, version=None):
             source_path=None,
             source_type=item.type,
             configured_family=item.address_family,
-            semantics=classify_address(item, fortios_version=version),
+            semantics=classification,
             selector_interface=item.interface,
             associated_interface=item.associated_interface,
         )

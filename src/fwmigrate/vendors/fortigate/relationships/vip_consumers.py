@@ -2,21 +2,20 @@
 
 from collections import defaultdict
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_vip_groups,
     ipv4_vips,
     ipv6_vip_groups,
     ipv6_vips,
 )
 
-from .dependencies import RelationshipContext, build_relationship_context
+from .dependencies import RelationshipContext
 from .references import ReferenceKind
 from .references.scope import owned_vdom
 
 
-def vip_policy_references(config, references, relationship_context: RelationshipContext | None = None):
+def vip_policy_references(config, references, relationship_context: RelationshipContext):
     """Return resolved policy IDs by VIP identity, retaining group traversal semantics."""
-    relationship_context = relationship_context or build_relationship_context(config, references)
     if relationship_context.references is not references:
         raise ValueError("VIP consumers and relationship context must share the same ReferenceIndex")
 

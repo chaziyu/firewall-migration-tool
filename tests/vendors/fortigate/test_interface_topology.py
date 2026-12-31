@@ -1,15 +1,14 @@
 ﻿from __future__ import annotations
 import unittest
-from fwmigrate.vendors.fortigate.derived import build_derived_views
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from tests.support.fortigate import build_derived_views
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.switching.local_switch import FGVirtualSwitch, FGVirtualSwitchPort
 from fwmigrate.vendors.fortigate.model.network.sdwan import FGSDWANSettings, FGSDWANMember
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.network.zone import FGZone
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.relationships.topology.interfaces import build_interface_topology
-from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+from tests.support.fortigate import build_interface_topology
+from tests.support.fortigate import build_reference_index
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
 _CONFIG = r'''
@@ -101,8 +100,7 @@ class InterfaceTopologyTest(unittest.TestCase):
         self.assertTrue(any("cycle" in issue.lower() for issue in by_key[("root", "cycle-a")].issues + by_key[("root", "cycle-b")].issues))
 
     def test_repeated_interface_edits_evaluate_as_one_source_object(self):
-        extracted = extract_fortigate_config(
-            parse_fortigate_config('''config system interface
+        extracted = extract_fortigate_source('''config system interface
     edit "INFUAT-BIBDUAT"
         set type tunnel
         set snmp-index 34
@@ -123,8 +121,7 @@ class InterfaceTopologyTest(unittest.TestCase):
         end
     next
 end
-'''),
-        )
+''')
 
         self.assertEqual(len(extracted.config.network.interfaces), 1)
         interface = extracted.config.network.interfaces[0]
@@ -177,9 +174,7 @@ end
             ("Aggregate/redundant interface has no configured members.",),
         )
     def test_real_path_populates_interface_aggregate_columns(self):
-        extracted = extract_fortigate_config(
-            parse_fortigate_config(_CONFIG),
-        )
+        extracted = extract_fortigate_source(_CONFIG)
         derived = build_derived_views(extracted.config)
         by_name = {item.name: item for item in derived.topology.interfaces}
         self.assertEqual(by_name["port1"].aggregate, "agg1")

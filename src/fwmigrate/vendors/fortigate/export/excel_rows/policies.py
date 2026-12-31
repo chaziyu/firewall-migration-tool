@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 def _policy_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     counts, nat = context.report_context.policy_nat_index
     for item, position in policy_positions(context.config.firewall.firewall_policies):
-        decision = policy_decision(item, context.derived.effective_values)
+        decision = policy_decision(item, context.derived)
         key = (item.vdom, item.policy_id)
         entries = nat.get(key, ())
         reasons = policy_nat_review(key, counts, entries)

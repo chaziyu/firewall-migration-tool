@@ -1,6 +1,6 @@
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv6_dhcp_servers
+from fwmigrate.vendors.fortigate.model.address_families import ipv6_dhcp_servers
 
 
 def test_security_policy_protocol_options_and_per_ip_shaper_are_typed_and_linked():
@@ -47,9 +47,8 @@ from io import BytesIO
 from openpyxl import load_workbook
 
 from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import extract_fortigate_source
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.export import export_excel
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
@@ -162,7 +161,7 @@ config firewall policy
     next
 end
 '''
-    extracted = extract_fortigate_config(parse_fortigate_config(source))
+    extracted = extract_fortigate_source(source)
     config = extracted.config
 
     assert config.system.system_settings[0].opmode == "nat"
@@ -223,7 +222,7 @@ config switch-controller vlan-policy
     next
 end
 '''
-    extracted = extract_fortigate_config(parse_fortigate_config(source))
+    extracted = extract_fortigate_source(source)
     derived = build_derived_views(extracted.config)
     validation = validate_config(extracted.config, derived=derived)
     output = BytesIO()

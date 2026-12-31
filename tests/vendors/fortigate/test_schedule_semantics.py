@@ -7,7 +7,7 @@ from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.system.administration import FGAdministrator
 from fwmigrate.vendors.fortigate.model.objects.schedule import FGScheduleGroup, FGOneTimeSchedule, FGRecurringSchedule
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-from fwmigrate.vendors.fortigate.relationships.references import collect_broken_references
+from tests.support.fortigate import collect_broken_references
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.source_reporting import ExcelExportProfile
 

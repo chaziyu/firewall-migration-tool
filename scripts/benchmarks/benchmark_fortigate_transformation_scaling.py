@@ -54,15 +54,16 @@ def _config(scale: int, domain: str):
 
 def _measure(scale: int, domain: str, warmup: int, repeat: int) -> dict:
     from fwmigrate.vendors.fortigate.derived import build_derived_views
-    from fwmigrate.vendors.fortigate.transform.vpn.ssl_vpn import build_ssl_vpn_observations
+    from fwmigrate.vendors.fortigate.extraction.result import ExtractionResult
 
     config = _config(scale, domain)
+    extracted = ExtractionResult(config)
 
     def run():
-        derived = build_derived_views(config)
+        derived = build_derived_views(extracted)
         if domain in {"ssl", "combined"}:
-            build_ssl_vpn_observations(config, context=derived.transformation_context)
-            build_ssl_vpn_observations(config, context=derived.transformation_context)
+            derived.ssl_vpn_observations
+            derived.ssl_vpn_observations
         return derived
 
     for _ in range(warmup):
@@ -90,7 +91,7 @@ def _measure(scale: int, domain: str, warmup: int, repeat: int) -> dict:
                          "services": len(config.objects.services), "ssl_settings": len(config.vpn.ssl_vpn_settings),
                          "ssl_portals": len(config.vpn.ssl_vpn_portals)},
         "work_counts": dict(derived.transformation_context.work_counts),
-        "memo_entries_after_analysis": len(derived.transformation_context._memo),
+        "memo_entries_after_analysis": len(derived.transformation_context.vpn_group_ranges),
     }
 
 

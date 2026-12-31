@@ -27,6 +27,7 @@ def _rss_bytes() -> int | None:
 
 def _measure(root: Path, fixture: str, warmup: int, repeat: int) -> dict[str, Any]:
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
+    from fwmigrate.vendors.fortigate.reporting.service_projection import project_service_rows
 
     source = (root / "tests/fixtures/fortigate" / fixture).read_text(encoding="utf-8")
     reporter = FortiGateSourceReporter()
@@ -75,10 +76,10 @@ def _measure(root: Path, fixture: str, warmup: int, repeat: int) -> dict[str, An
             "central_nat": len(analysis.derived.central_nat),
             "vpn_phase2": len(analysis.derived.vpn.phase2),
             "vpn_issues": len(analysis.derived.vpn.issues),
-            "services": len(analysis.derived.services.services),
-            "service_groups": len(analysis.derived.services.groups),
+            "services": len(project_service_rows(analysis.derived.services)[0]),
+            "service_groups": len(project_service_rows(analysis.derived.services)[1]),
             "analysis_work": dict(analysis.derived.transformation_context.work_counts),
-            "memo_entries_after_analysis": len(analysis.derived.transformation_context._memo),
+            "memo_entries_after_analysis": len(analysis.derived.transformation_context.vpn_group_ranges),
         },
     }
 

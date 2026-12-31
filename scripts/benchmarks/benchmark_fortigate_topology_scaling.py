@@ -219,13 +219,17 @@ def _worker(args: argparse.Namespace) -> dict[str, Any]:
             metrics["web_preview"].append(preview_finished - analyzed)
             metrics["end_to_end"].append(finished - started)
             reference_started = perf_counter()
-            references = build_reference_index(analysis.extracted.config)
+            references = build_reference_index(
+                analysis.extracted.config, source_identities=analysis.extracted.model_identity_index,
+            )
             reference_finished = perf_counter()
             metrics["reference_index"].append(reference_finished - reference_started)
             managed = None
             if build_managed_switch_topology is not None:
                 managed_started = perf_counter()
-                managed = build_managed_switch_topology(analysis.extracted.config, references)
+                managed = build_managed_switch_topology(
+                    analysis.extracted.config, references, topology_context=analysis.derived.topology_context,
+                )
                 metrics["managed_switch_resolution"].append(perf_counter() - managed_started)
             counts = {
                 "interfaces": len(analysis.extracted.config.network.interfaces),

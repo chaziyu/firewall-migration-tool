@@ -6,11 +6,12 @@ from typing import Any
 from dataclasses import replace
 from ipaddress import IPv4Address, IPv4Network
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vips
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedNATRule
 from fwmigrate.vendors.fortigate.fortios.predefined_services import FORTIOS_PREDEFINED_TCP_UDP_SPECS
 from .policies import ipv6_match_warnings, snat_precedence_warnings
 from .services import service_target, verified_native_all_scopes
+from .service_splitting import split_service_definitions
 from .addresses import address_references, explicit_all_vdoms
 from .vips import vip_policy_consumers, vip_translation, vip_port_translation, vip_service_name, vip_ports_disjoint
 from .central_snat import explicit_central_mode, plan_central_snat
@@ -20,8 +21,8 @@ def _service_matches(names, vdom, views, *, native_all=False):
     """Expand an explicit union into adjacent single-service NAT rules."""
     if native_all and list(names or ()) == ['ALL']:
         return ('ALL',)
-    services = {item.name: item for item in getattr(views, 'services', ()) if (item.vdom or 'root') == vdom}
-    groups = {item.name: item for item in getattr(views, 'groups', ()) if (item.vdom or 'root') == vdom}
+    services = {item.name: item for item in views[0] if (item.vdom or 'root') == vdom}
+    groups = {item.name: item for item in views[1] if (item.vdom or 'root') == vdom}
     def visit(name, seen):
         if name in seen or len(seen) > 64 or name in groups and name in services:
             return None
@@ -220,9 +221,9 @@ def plan_nat(source: Any, derived: Any, options: Any, *, explicit_all=None, sour
     if any((vdom, name) not in identities for vdom, mappings in external_zones.items() for name in mappings):
         raise ValueError('VIP external zones must select current source VIP identities')
     service_names = {}
-    service_views = getattr(derived, "services", None)
-    service_groups = {(service.vdom, service.name) for service in getattr(service_views, "groups", ())}
-    for service in (*getattr(service_views, "services", ()), *getattr(service_views, "groups", ())):
+    service_views = split_service_definitions(derived.services)
+    service_groups = {(service.vdom, service.name) for service in service_views[1]}
+    for service in (*service_views[0], *service_views[1]):
         service_names.setdefault(service.vdom, set()).add(service.name)
     native_all = verified_native_all_scopes(source, derived, options)
     policies = {(item.vdom or "root", item.policy_id): item for item in source.firewall.firewall_policies}

@@ -1,5 +1,5 @@
 from fwmigrate.vendors.fortigate import derived as derived_module
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.network.sdwan import (

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from dataclasses import asdict, is_dataclass
+from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from enum import Enum
 import hashlib
@@ -47,12 +47,20 @@ def semantic_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 
 def _plain(value: Any) -> Any:
+    if type(value).__module__ == "fwmigrate.vendors.fortigate.transform.services.models" and type(value).__name__ == "ServiceTransformResult":
+        from fwmigrate.vendors.fortigate.reporting.service_projection import project_service_rows
+
+        services, groups = project_service_rows(value)
+        return _plain({"services": services, "groups": groups, "issues": value.issues})
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, (datetime, date)):
         return "<volatile-datetime>"
     if is_dataclass(value):
-        return _plain(asdict(value))
+        return _plain({
+            field.name: getattr(value, field.name)
+            for field in fields(value) if field.metadata.get("snapshot", True)
+        })
     if hasattr(value, "model_dump"):
         return _plain(value.model_dump(mode="python"))
     if isinstance(value, dict):
@@ -143,7 +151,6 @@ def _plan_summary(plan: Any) -> dict[str, Any]:
 
 def _snapshot_fixture(root: Path, fixture_name: str) -> dict[str, Any]:
     from fwmigrate.conversion.fortigate_to_palo_alto.planner import FortiGateToPaloAltoPlanner
-    from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
     from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
     from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
     from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
@@ -172,7 +179,7 @@ end
     references = analysis.derived.references
 
     identities_by_object: dict[int, list[dict[str, Any]]] = {}
-    for records in build_typed_source_inventory(config).values():
+    for records in analysis.extracted.typed_inventory.values():
         for record in records:
             identities_by_object.setdefault(id(record.model), []).append({
                 "scope": _scope(record.identity.scope),
@@ -232,7 +239,7 @@ end
         "interface_topology": _plain(analysis.derived.topology),
         "managed_switch_topology": _plain(analysis.derived.managed_switch_topology),
         "fsso_evidence": _plain(analysis.derived.fsso_group_evidence),
-        "vip_policy_references": _plain(vip_policy_references(config, references)),
+        "vip_policy_references": _plain(vip_policy_references(config, references, analysis.derived.relationship_context)),
         "address_group_graph": {
             "memory_bytes": group_graph.memory_usage_bytes(),
             "cycles": sorted([sorted(cycle) for cycle in group_graph.detect_cycles(edge_types=("addrgrp_member",))]),

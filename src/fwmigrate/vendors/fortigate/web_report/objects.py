@@ -65,7 +65,7 @@ def build_address_group_rows(
     return address_groups
 
 
-def build_service_rows(derived: DerivedViews, issue_index: ValidationIssueIndex) -> list[dict[str, Any]]:
+def build_service_rows(derived: DerivedViews, issue_index: ValidationIssueIndex, service_rows) -> list[dict[str, Any]]:
     """Build normalized service rows without building unrelated sections."""
     return [
         {
@@ -90,7 +90,7 @@ def build_service_rows(derived: DerivedViews, issue_index: ValidationIssueIndex)
                 )
             ),
         }
-        for i, item in enumerate(derived.services.services)
+        for i, item in enumerate(service_rows[0])
     ]
 
 
@@ -101,6 +101,7 @@ def build_object_sections(
     *,
     version: str | None,
     defer_details: bool,
+    service_rows,
 ) -> dict[str, Any]:
     """Build object, service, and schedule presentation sections."""
     addresses = (
@@ -111,11 +112,12 @@ def build_object_sections(
             issue_index,
             version,
             fortigate_address_references(config, derived.references),
+            semantics=derived.address_semantics,
         )
     )
 
     address_groups = [] if defer_details else build_address_group_rows(config, derived, issue_index)
-    services = [] if defer_details else build_service_rows(derived, issue_index)
+    services = [] if defer_details else build_service_rows(derived, issue_index, service_rows)
 
     service_groups = [
         {
@@ -134,7 +136,7 @@ def build_object_sections(
                 )
             ),
         }
-        for i, item in enumerate(derived.services.groups)
+        for i, item in enumerate(service_rows[1])
     ]
 
     schedules = [

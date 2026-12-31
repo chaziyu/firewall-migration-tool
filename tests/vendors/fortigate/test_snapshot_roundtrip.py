@@ -1,10 +1,10 @@
+from tests.support.fortigate import extract_fortigate_source
 import json
 
 from fwmigrate.collection.contracts import CollectedSource
 from fwmigrate.collection.snapshot import make_snapshot, parse_snapshot
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.relationships.references import build_reference_index, ReferenceKind
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from tests.support.fortigate import build_reference_index
 from tests.vendors.fortigate.test_scope_propagation import SOURCE
 
 
@@ -19,8 +19,8 @@ end
     encoded = json.dumps(snapshot).encode()
     assert b"synthetic-test-password" not in encoded
     restored = parse_snapshot(encoded)
-    before = extract_fortigate_config(parse_fortigate_config(snapshot["source_text"]))
-    after = extract_fortigate_config(parse_fortigate_config(restored.source_text))
+    before = extract_fortigate_source(snapshot["source_text"])
+    after = extract_fortigate_source(restored.source_text)
     assert [r.identity for r in before.source_objects] == [r.identity for r in after.source_objects]
     for extracted in (before, after):
         index = build_reference_index(extracted.config)

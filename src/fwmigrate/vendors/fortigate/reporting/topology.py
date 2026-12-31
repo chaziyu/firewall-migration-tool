@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 
 from ..model.network.sdwan import FGSDWANSettings
-from ..relationships.topology.context import TopologyBuildContext, build_topology_context
+from ..relationships.topology.context import TopologyBuildContext
 from .network import sdwan_member_values
 
 _INTERFACE_TYPE_LABELS = {
@@ -107,8 +107,7 @@ def sdwan_topology_rows(config, derived, sdwan: FGSDWANSettings, owner_id: str) 
     """
     topology_context = getattr(derived, "topology_context", None)
     if topology_context is None:
-        topology_context = build_topology_context(config)
-        topology_context.bind_interface_topology(derived.topology)
+        raise ValueError("SD-WAN reporting requires the analyzed topology context")
     sdwan_index = topology_context.sdwan_index(sdwan)
 
     rows = []

@@ -23,7 +23,9 @@ source text + metadata
 
 - `FortiGateSourceReporter.analyze_source()` / `build_derived_views()` compose the full source analysis.
 - Source models are immutable after extraction; relationships, transforms, and validation never mutate source state.
+- Extraction owns the typed inventory, identity index and coverage result. The same objects feed relationship, validation and report projections.
 - `DerivedViews.transformation_context` and `DerivedViews.references` are analysis-scoped and shared by downstream consumers.
+- `transform/transformer.py` builds the transformation snapshot from the shared relationship and topology results.
 
 ## Source Model and Domain Ownership
 
@@ -46,9 +48,9 @@ source text + metadata
 | `certificates` | `certificates`, `kmip_servers`, `ssh_settings`, `ssh_local_cas`, `ssh_local_keys`, `kerberos_keytabs` |
 | `automation` | `automation_triggers`, `automation_actions`, `automation_stitches` |
 
-- `model/config.py` defines `FortiGateConfig`; `fwmigrate.vendors.fortigate.FGConfig` remains as a public package alias.
+- `model/config.py` defines `FortiGateConfig`.
 - Domain models may reference `common/` contracts and required field models. `common/` never depends on domain models. Models never import extraction, relationships, transforms, validation, or presentation code.
-- VIPs, VIP groups, IP pools, and DHCP servers each use one collection with distinct IPv4 and IPv6 variants discriminated by address family. Family-specific readers use [`transform/address_families.py`](../../../src/fwmigrate/vendors/fortigate/transform/address_families.py).
+- VIPs, VIP groups, IP pools, and DHCP servers each use one collection with distinct IPv4 and IPv6 variants discriminated by address family. Family-specific readers use `model/address_families.py`.
 - Collection snapshots (`fwmigrate-collection-snapshot-v1`) store sanitized source text and re-parse on import. Report section IDs and Excel headers are independent of model field names.
 
 ## Source Scope, Identity, and Extraction
@@ -60,7 +62,7 @@ source text + metadata
 - `extraction/sections/` declares the unified section catalogue by domain. `extraction/registry.py` validates destinations, ownership and ordering. The same declarations supply typed coverage projections.
 - `extraction/schema.py` infers primitive CLI shapes from explicitly listed fields on the target model at initialization. Explicit overrides retain known CLI fields and shapes that cannot be inferred. Internal identity and scope fields are excluded from inference.
 - `extraction/generic.py` handles direct edit and config sections using the shared command evaluator and `source_model_kwargs`. Section declarations control identity, repeated edits, aliases and collection policy. Custom handlers under `extraction/<domain>/` handle nested or otherwise specialized structures. Coverage-only entries refer to their extraction owner and do not execute independently.
-- Extraction owns the native tree lifecycle and releases it on success or failure. The evaluation cache is scoped to extraction.
+- The caller owns the native tree context and releases it on success or failure. The evaluation cache is scoped to extraction.
 - `FGSourceIdentity` tracks `(scope, native path, object key, parent keys)`. Global, named VDOM (`root` is a named VDOM), and unknown scope remain distinct. Interface ownership can differ from lexical scope.
 - `source_model_kwargs` retains explicit/unset fields and sanitized `raw_extra`; unknown paths remain source-only via `capture_source_objects`. Inventory redaction applies independently, including to unknown sections.
 - Public entry points: `extract_fortigate_config(tree, *, metrics=None)` and `ExtractionResult`.
@@ -95,6 +97,8 @@ Relationship results describe configured source state and evidence; they do not 
 | Derived-view orchestration | `derived.py` |
 
 - `ReferenceKey` separates visibility scope from optional `FGSourceIdentity` parent identity.
+- The typed inventory supplies source identities to the relationship index and effective values. Relationship records retain each configured occurrence and its resolution.
+- Validation deduplicates only findings with proven source identity and occurrence evidence. Distinct occurrences remain visible in reports.
 - Duplicate candidates and unknown ownership remain unresolved/ambiguous rather than falling back to `root` or first-match selection.
 - `where_used.py` and `policy_lookup.py` retain separate raw-group selector semantics distinct from the resolved-only dependency graph.
 - Import direction: `model/` + `common/` → relationship contracts and rules → topology and derived projections → report consumers.
@@ -112,9 +116,12 @@ Relationship results describe configured source state and evidence; they do not 
 | `transform/services/` | Native service protocol, port, and configured group semantics | Target naming or capability decisions |
 | `transform/policies.py` | Typed source action/status evidence and conservative display semantics | Packet evaluation or migration planning |
 | `transform/context.py` | Analysis-scoped indexes, modes, bounded memo, and counters | Cross-session/global cache state |
-| `derived.py` | Canonical composition of domain transforms | Report rows or target CLI |
+| `transform/transformer.py` | Canonical composition of domain transforms | Report rows or target CLI |
+| `derived.py` | Composition of shared analysis views | Report rows or target CLI |
 | `report_values.py`, `web_report/`, `export/` | Presentation of canonical derived/source values | Independent source default resolution |
 | `conversion/fortigate_to_palo_alto/planning/` | Target capability, mapping, blocker, and target-rule decisions | Reimplementation of source transforms |
+| `conversion/fortigate_to_palo_alto/approval.py` | Bind validation and dependency safety to the immutable target plan | CLI serialization or source analysis |
+| `conversion/fortigate_to_palo_alto/rendering/` | Serialize approved commands and project the migration report | Independent dependency or fragment blocking |
 
 ## Verification
 
@@ -126,4 +133,4 @@ Regression baselines live under `scripts/benchmarks/baselines/` and are exercise
 
 ## Native C++ Extension
 
-The required C++17 extension `fwmigrate.vendors.fortigate._fortigate_native` owns tokenization, stack parsing, and compact AST storage. The Python entry point returns lazy views over that storage. Extraction consumes the views and releases the tree when finished. Extension loading fails explicitly when the native or WASM module is unavailable. See [FortiGate native C++ extension architecture](../fortigate_native.md) for layout, build manifest, and export contracts.
+The required C++17 extension `fwmigrate.vendors.fortigate._fortigate_native` owns tokenization, stack parsing, and compact AST storage. The Python entry point returns lazy views over that storage. The caller owns the tree context and releases it after extraction, including on failure. Extracted results retain no native views. Extension loading fails explicitly when the native or WASM module is unavailable. See [FortiGate native C++ extension architecture](../fortigate_native.md) for layout, build manifest, and export contracts.

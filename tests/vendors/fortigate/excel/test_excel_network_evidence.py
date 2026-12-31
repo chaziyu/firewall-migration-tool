@@ -1,12 +1,11 @@
 from __future__ import annotations
+from tests.support.fortigate import extract_fortigate_source
 
 import unittest
 
 from openpyxl.utils import get_column_letter
 
 from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_HEADERS, SHEET_ORDER
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from tests.vendors.fortigate.excel.report_fixtures import ExcelReportFixture, _SAMPLE_CONFIG
 
 
@@ -203,9 +202,7 @@ config vpn ipsec phase1-interface
     next
 end
 '''
-        extracted = extract_fortigate_config(
-            parse_fortigate_config(source),
-        )
+        extracted = extract_fortigate_source(source)
         item = extracted.config.vpn.ipsec_phase1[0]
         self.assertEqual("2", item.ike_version)
         self.assertEqual("main", item.mode)
@@ -313,9 +310,7 @@ end
         }
         self.assertEqual("FG-TEST", summary_values["Hostname"])
         self.assertEqual("Yes", summary_values["IPv6 Explicit Configuration Present"])
-        extracted = extract_fortigate_config(
-            parse_fortigate_config(_SAMPLE_CONFIG),
-        )
+        extracted = extract_fortigate_source(_SAMPLE_CONFIG)
         self.assertEqual(
             len(extracted.config.network.interfaces),
             summary_values["Source Interfaces"],

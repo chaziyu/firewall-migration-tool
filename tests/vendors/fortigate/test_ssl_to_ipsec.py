@@ -1,14 +1,13 @@
 """Unit tests for FortiGate SSL-VPN -> Dial-up IPSec (IKEv2) Migration Assistant."""
 
 from __future__ import annotations
+from tests.support.fortigate import extract_fortigate_source
 
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-from fwmigrate.vendors.fortigate.ssl_to_ipsec import analyze_fortigate_ssl_to_ipsec
+from tests.support.fortigate import analyze_fortigate_ssl_to_ipsec
 
 
 def _analyze(conf_text: str, *, vdom: str | None = None) -> dict:
-    extracted = extract_fortigate_config(parse_fortigate_config(conf_text))
+    extracted = extract_fortigate_source(conf_text)
     return analyze_fortigate_ssl_to_ipsec(
         extracted.config,
         metadata=extracted.source_metadata,
@@ -290,7 +289,7 @@ config firewall policy
     next
 end
 """
-    extracted = extract_fortigate_config(parse_fortigate_config(source))
+    extracted = extract_fortigate_source(source)
     options = {"tunnel_name": "RemoteVPN", "wan_intf": "wan2", "primary_pool": "pool2", "primary_group": "staff", "policy_ids": ["10"]}
     result = analyze_fortigate_ssl_to_ipsec(extracted.config, overrides=options)
     assert result["target_settings"]["wan_intf"] == "wan2"

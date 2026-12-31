@@ -3,7 +3,7 @@
 from collections import defaultdict
 from ipaddress import ip_address, ip_network
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vip_groups
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vip_groups
 from fwmigrate.analysis.security.exposure import bare_ip
 from .relationships.references.scope import owned_vdom
 

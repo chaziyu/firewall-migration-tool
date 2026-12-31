@@ -67,6 +67,7 @@ class SimulatorsService:
         if vendor == "fortigate":
             result = evaluate_fortigate_policy_lookup(
                 cfg,
+                lookup_cache=entry.analysis.derived.policy_lookup_cache,
                 vdom=params.get("vdom"),
                 src_iface=str(params.get("src_iface") or "any"),
                 dst_iface=str(params.get("dst_iface") or "any"),
@@ -157,6 +158,7 @@ class SimulatorsService:
                 ingress_interface=params.get("ingress_interface"),
                 effective_values=entry.analysis.derived.effective_values,
                 transformation_context=entry.analysis.derived.transformation_context,
+                policy_lookup_cache=entry.analysis.derived.policy_lookup_cache,
                 source_nat=entry.analysis.derived.nat,
                 check_return=check_return_flag,
             )

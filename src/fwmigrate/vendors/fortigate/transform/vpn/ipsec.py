@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from ...model.config import FortiGateConfig
 from ...model.vpn.ipsec import FGIPsecPolicyPhase2
-from ...relationships.references import ReferenceIndex, build_reference_index
 from .models import NormalizedVPNPhase2, VPNSelectorIssue, VPNTransformResult, make_vpn_selector_issue
 from .selectors import _selector_range
 from ..context import TransformationContext
@@ -10,15 +9,9 @@ from ..context import TransformationContext
 def normalize_vpn_phase2(
     config: FortiGateConfig,
     *,
-    references: ReferenceIndex | None = None,
-    context: TransformationContext | None = None,
+    context: TransformationContext,
 ) -> VPNTransformResult:
-    if context is not None:
-        references = references or context.references
-    references = (
-        references
-        or build_reference_index(config)
-    )
+    references = context.references
 
     result = VPNTransformResult()
 

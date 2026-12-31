@@ -61,7 +61,8 @@ def path_snapshot() -> dict:
     specs = {spec.path: spec for spec in TYPED_SECTIONS}
     result = {}
     for path in specs:
-        extracted = extract_fortigate_config(parse_fortigate_config(_probe_source(path, specs)))
+        with parse_fortigate_config(_probe_source(path, specs)) as tree:
+            extracted = extract_fortigate_config(tree)
         result[path] = _digest((
             _source_value(extracted.config), extracted.source_objects, extracted.source_metadata,
             build_typed_source_inventory(extracted.config, source_paths={path}),

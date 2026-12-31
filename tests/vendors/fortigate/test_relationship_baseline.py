@@ -1,9 +1,10 @@
 """Relationship semantics and scoped resolution regression checks."""
+from tests.support.fortigate import extract_fortigate_source
 
 import json
 from pathlib import Path
 
-from scripts.benchmarks.fortigate_relationships_snapshot import build_snapshot, semantic_snapshot
+from scripts.benchmarks.fortigate_relationships_snapshot import _fingerprint, build_snapshot, semantic_snapshot
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -13,6 +14,16 @@ BASELINE = ROOT / "scripts/benchmarks/baselines/fortigate_relationships_r1_snaps
 def test_relationship_snapshot_matches_pinned_baseline():
     expected = json.loads(BASELINE.read_text(encoding="utf-8"))
     actual = build_snapshot(ROOT)
+    delta = json.loads(BASELINE.with_name("fortigate_relationships_r2_safety_delta.json").read_text(encoding="utf-8"))
+    for name, change in delta["cases"].items():
+        old = expected["fixtures"][name]["conversion"]
+        new = actual["fixtures"][name]["conversion"]
+        assert _fingerprint(old) == change["before"]
+        assert _fingerprint(new) == change["after"]
+        for item in old["items"]:
+            if item["collection"] == "security_rules" and item["source_policy_id"] in change["policy_ids"]:
+                item["warnings"].insert(0, "policy status is unverified and requires manual review")
+        expected["fixtures"][name]["conversion_fingerprint"] = _fingerprint(old)
     # Native memory estimates depend on the C++ ABI and container capacity.
     assert all(item['address_group_graph']['memory_bytes'] > 0 for item in actual['fixtures'].values())
     assert semantic_snapshot(actual) == semantic_snapshot(expected)
@@ -53,19 +64,13 @@ def test_ipam_pool_resolution_uses_parent_scoped_analysis_index():
 
 def test_managed_switch_vlan_resolution_is_cached_per_vdom_and_name(monkeypatch):
     from scripts.benchmarks.benchmark_fortigate_relationships import make_source
-    from fwmigrate.vendors.fortigate.extraction.extractor import (
-        extract_fortigate_config,
-    )
-    from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
-    from fwmigrate.vendors.fortigate.relationships.references import build_reference_index
+    from tests.support.fortigate import build_reference_index
     from fwmigrate.vendors.fortigate.relationships.topology.context import (
         build_topology_context,
     )
     from fwmigrate.vendors.fortigate.relationships.topology import managed_switches
 
-    config = extract_fortigate_config(
-        parse_fortigate_config(make_source(ROOT, 1, group_shape="switch"))
-    ).config
+    config = extract_fortigate_source(make_source(ROOT, 1, group_shape="switch")).config
     references = build_reference_index(config)
     topology_context = build_topology_context(config)
     original = managed_switches.resolve_scoped_reference

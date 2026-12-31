@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_ip_pools,
     ipv4_vip_groups,
     ipv4_vips,

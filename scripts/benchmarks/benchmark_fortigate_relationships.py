@@ -220,6 +220,7 @@ def _worker(
     from fwmigrate.native_runtime import native_status
     from fwmigrate.source_reporting import SourceReportMetrics
     from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
+    from fwmigrate.vendors.fortigate.extraction.result import ExtractionResult
     from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
     from fwmigrate.vendors.fortigate.model.identity.fsso import FGFSSOGroup
     from fwmigrate.vendors.fortigate.model.network.ipam import (
@@ -241,6 +242,7 @@ def _worker(
     from fwmigrate.vendors.fortigate.relationships.topology.interfaces import (
         build_interface_topology,
     )
+    from fwmigrate.vendors.fortigate.relationships.topology.context import build_topology_context
     from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import (
         build_managed_switch_topology,
     )
@@ -281,8 +283,12 @@ def _worker(
         identity={"fsso_groups": fsso_groups, "user_groups": user_groups},
         firewall={"firewall_policies": fsso_policies},
     )
-    fsso_references = build_reference_index(fsso_config)
-    fsso_context = build_relationship_context(fsso_config, fsso_references)
+    fsso_extracted = ExtractionResult(fsso_config)
+    fsso_references = build_reference_index(fsso_config, source_identities=fsso_extracted.model_identity_index)
+    fsso_context = build_relationship_context(
+        fsso_config, fsso_references, topology_context=build_topology_context(fsso_config),
+        source_identities=fsso_extracted.model_identity_index,
+    )
     ipam_count = 8 * scale
     ipam = FGSystemIPAM(
         vdom="root",
@@ -375,7 +381,7 @@ def _worker(
             ]
 
         started = perf_counter()
-        references = build_reference_index(config)
+        references = build_reference_index(config, source_identities=analysis.extracted.model_identity_index)
         measurements["reference_registration"] = perf_counter() - started
 
         keys = tuple(references.iter_visible_keys())

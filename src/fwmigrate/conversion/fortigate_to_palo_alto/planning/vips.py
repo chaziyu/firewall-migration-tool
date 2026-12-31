@@ -19,7 +19,7 @@ def _port_range(value):
 
 
 def vip_port_translation(vip, derived=None):
-    protocol = vip.protocol if vip.protocol is not None else effective_value(derived, vip.vdom, 'vip', vip.name, 'protocol')
+    protocol = vip.protocol if vip.protocol is not None else effective_value(derived, vip, 'protocol')
     if vip.portforward != 'enable' or protocol not in {'tcp', 'udp'}:
         return None
     typed = getattr(vip, 'portmapping_type', None)
@@ -127,7 +127,7 @@ def vip_translation(vip, derived=None):
         warnings.append("VIP requires one explicit external and mapped IPv4 host address")
     if vip.extaddr or vip.mapped_addr:
         warnings.append("VIP address-object translation requires manual resolution")
-    vip_type = vip.type if vip.type is not None else effective_value(derived, vip.vdom, 'vip', vip.name, 'type')
+    vip_type = vip.type if vip.type is not None else effective_value(derived, vip, 'type')
     if vip.realservers or vip.ldb_method or vip.service or vip_type != "static-nat":
         warnings.append("VIP type or load-balancing/service semantics are unsupported")
     if vip.status not in {None, "enable"}:

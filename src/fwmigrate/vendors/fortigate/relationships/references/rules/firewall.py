@@ -5,7 +5,26 @@ from __future__ import annotations
 from .common import ReferenceOccurrenceBuilder
 from ....model.common.scope import FGSourceScope, source_scope
 from ..models import ReferenceKind
-from ..resolver import resolve_scoped_reference
+
+
+def enumerate_multicast_policies(builder: ReferenceOccurrenceBuilder) -> None:
+    """Record multicast address selectors for shared report resolution."""
+    for policy in builder.config.firewall.multicast_policies:
+        builder.set_source(policy)
+        for field, kinds in (
+            ("srcaddr", builder.ipv4_address_like),
+            ("dstaddr", (ReferenceKind.MULTICAST_ADDRESS,)),
+        ):
+            builder.check(
+                source_kind="multicast_policy",
+                vdom=policy.vdom,
+                source_name=str(policy.policy_id),
+                source_field=field,
+                names=getattr(policy, field) or (),
+                kinds=kinds,
+                report_broken_reference=False,
+                callback_enabled=False,
+            )
 
 
 def resolve_proxy_address_refs(index, policy) -> dict[str, object]:
@@ -13,13 +32,10 @@ def resolve_proxy_address_refs(index, policy) -> dict[str, object]:
     def resolve(name, kinds):
         if policy.vdom is None:
             return "Scope not established"
-        results = [
-            resolve_scoped_reference(index, kind=kind, vdom=policy.vdom, name=name)[0]
-            for kind in kinds
-        ]
-        if "Ambiguous" in results or results.count("Resolved") > 1:
+        result = index.resolve(scope=source_scope("vdom", policy.vdom), name=name, kinds=kinds)
+        if result.status.value == "Ambiguous":
             return "Ambiguous"
-        if "Resolved" in results or index.resolve_any(vdom=policy.vdom, name=name, kinds=kinds):
+        if result.status.value == "Resolved":
             return "Resolved"
         return "Missing from source (backup may be incomplete)"
 
@@ -48,84 +64,21 @@ def enumerate_firewall_policies(builder: ReferenceOccurrenceBuilder) -> None:
             str(policy.policy_id) if policy.policy_id is not None else "<unnamed>"
         )
 
-        check(
+        builder.check_fields(
+            policy,
             source_kind="policy",
-            vdom=policy.vdom,
             source_name=source_name,
-            source_field="srcintf",
-            names=policy.srcintf or (),
-            kinds=policy_interface_like,
-        )
-
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="dstintf",
-            names=policy.dstintf or (),
-            kinds=policy_interface_like,
-        )
-
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="srcaddr",
-            names=policy.srcaddr or (),
-            kinds=ipv4_address_like,
-        )
-
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="dstaddr",
-            names=policy.dstaddr or (),
-            kinds=destination_address_like,
-        )
-
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="srcaddr6",
-            names=policy.srcaddr6 or (),
-            kinds=ipv6_address_like,
-        )
-
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="dstaddr6",
-            names=policy.dstaddr6 or (),
-            kinds=ipv6_address_like,
-        )
-
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="service",
-            names=policy.service or (),
-            kinds=service_like,
-        )
-
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="users",
-            names=policy.users or (),
-            kinds=(ReferenceKind.LOCAL_USER,),
-        )
-        check(
-            source_kind="policy",
-            vdom=policy.vdom,
-            source_name=source_name,
-            source_field="groups",
-            names=policy.groups or (),
-            kinds=(ReferenceKind.USER_GROUP,),
+            rules=(
+                ("srcintf", policy_interface_like),
+                ("dstintf", policy_interface_like),
+                ("srcaddr", ipv4_address_like),
+                ("dstaddr", destination_address_like),
+                ("srcaddr6", ipv6_address_like),
+                ("dstaddr6", ipv6_address_like),
+                ("service", service_like),
+                ("users", (ReferenceKind.LOCAL_USER,)),
+                ("groups", (ReferenceKind.USER_GROUP,)),
+            ),
         )
 
         if policy.schedule:

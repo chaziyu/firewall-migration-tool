@@ -1,8 +1,7 @@
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.extraction.coverage import (
     build_typed_source_identity_index, build_typed_source_inventory, find_typed_source_object,
 )
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
 
 def test_nested_raw_edit_key_and_parent_are_preserved():
@@ -16,7 +15,7 @@ def test_nested_raw_edit_key_and_parent_are_preserved():
  next
 end
 """
-    extracted = extract_fortigate_config(parse_fortigate_config(source))
+    extracted = extract_fortigate_source(source)
     index = build_typed_source_identity_index(build_typed_source_inventory(extracted.config))
     child = next(r for r in extracted.source_objects if r.source_path == "system dhcp server ip-range")
     assert child.identity.object_name == "007"

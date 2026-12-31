@@ -38,7 +38,7 @@ Shared native kernels (`_ip_native`, `_reference_graph_native`, `_sanitize_nativ
 
 The scanner retains at most one logical command and preserves unfinished quoted source as unknown evidence. Arguments reference byte spans in the immutable AST source buffer where possible. Escapes, normalized newlines and joined names use owned strings. The parser associates nodes by checked IDs and releases the GIL during parsing.
 
-The Python `parse_fortigate_config` entry point returns a `CompactFortiGateTree` with lazy views over the native AST. There is no full Python tree or materialization API. Command, unknown-command, and comment records are created on demand. Release is idempotent, and subsequent view reads raise `RuntimeError`. Records already read remain usable. Extraction drops its scoped index and evaluation cache before releasing native storage. Other consumers can use the tree as a context manager.
+The Python `parse_fortigate_config` entry point returns a `CompactFortiGateTree` with lazy views over the native AST. There is no full Python tree or materialization API. Command, unknown-command, and comment records are created on demand. Release is idempotent, and subsequent view reads raise `RuntimeError`. Records already read remain usable. Extraction drops its scoped index and evaluation cache. The caller releases native storage through the tree context manager.
 
 ## Command evaluator retirement baseline
 

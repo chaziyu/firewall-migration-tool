@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from enum import StrEnum
 
 from ..contracts import FieldEvidence
@@ -45,21 +45,8 @@ class NATDiagnostic:
     evidence: FieldEvidence | None = None
 
 
-class _NATDiagnosticOwner:
-    __slots__ = ("_diagnostics",)
-
-    @property
-    def diagnostics(self) -> tuple[NATDiagnostic, ...]:
-        return getattr(self, "_diagnostics", ())
-
-
-def with_diagnostics(record: _NATDiagnosticOwner, diagnostics: tuple[NATDiagnostic, ...]):
-    object.__setattr__(record, "_diagnostics", diagnostics)
-    return record
-
-
 @dataclass(frozen=True, slots=True)
-class NormalizedSourceNAT(_NATDiagnosticOwner):
+class NormalizedSourceNAT:
     vdom: str
 
     policy_id: int | None
@@ -92,6 +79,7 @@ class NormalizedSourceNAT(_NATDiagnosticOwner):
     # Report-only candidates: never use these as deterministic migration addresses.
     interface_address_candidates: tuple[str, ...] = ()
     applicability: str = "Mode unverified"
+    diagnostics: tuple[NATDiagnostic, ...] = dataclass_field(default=(), metadata={"snapshot": False})
 
     @property
     def source_address_display(self) -> str:
@@ -101,7 +89,7 @@ class NormalizedSourceNAT(_NATDiagnosticOwner):
 
 
 @dataclass(frozen=True, slots=True)
-class NormalizedCentralSNAT(_NATDiagnosticOwner):
+class NormalizedCentralSNAT:
     vdom: str | None
     policy_id: int | None
     source_order: int
@@ -112,6 +100,7 @@ class NormalizedCentralSNAT(_NATDiagnosticOwner):
     port_preserve: str | None
     issues: tuple[str, ...]
     applicability: str = "Mode unverified"
+    diagnostics: tuple[NATDiagnostic, ...] = dataclass_field(default=(), metadata={"snapshot": False})
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,14 +13,13 @@ from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from ..model.common.scope import FGSourceScope
 from ..model.common.source_identity import FGSourceIdentity
 from ..model.config import FortiGateConfig
-from .topology.context import TopologyBuildContext, build_topology_context
+from .topology.context import TopologyBuildContext
 from .references.index import ReferenceIndex
 from .references.models import (
     ReferenceKind,
     ReferenceResolution,
     ResolutionStatus,
 )
-from .references.registration import build_reference_index
 from .references.ipam import IPAMPoolIndex, build_ipam_pool_index
 from .references.occurrences import ReferenceOccurrence, iter_reference_occurrences
 
@@ -37,8 +36,8 @@ class ResolutionQuery:
 
 
 @dataclass(frozen=True, slots=True)
-class ResolvedDependency:
-    """A resolved source occurrence with reversible object endpoints."""
+class RelationshipRecord:
+    """One configured occurrence and its canonical resolution result."""
 
     occurrence: ReferenceOccurrence
     resolution: ReferenceResolution
@@ -81,19 +80,20 @@ class DependencyGraphView:
 class RelationshipContext:
     """Session-scoped occurrence, resolution and direct reverse-access owner."""
 
-    def __init__(self, references: ReferenceIndex) -> None:
+    def __init__(self, references: ReferenceIndex, *, source_identities=None) -> None:
         self.references = references
         self._lock = threading.RLock()
         self._occurrences: list[ReferenceOccurrence] = []
         self._resolutions: dict[ResolutionQuery, ReferenceResolution] = {}
-        self._identities_by_object: dict[int, FGSourceIdentity | None] = {}
+        self._identities_by_object: dict[int, FGSourceIdentity | None] = dict(source_identities or {})
         self._occurrences_by_source: dict[int, list[ReferenceOccurrence]] = defaultdict(list)
         self._occurrences_by_reference: dict[
             tuple[FGSourceScope, str], list[ReferenceOccurrence]
         ] = defaultdict(list)
-        self._resolved_by_source: dict[int, list[ResolvedDependency]] | None = None
-        self._resolved_by_target: dict[int, list[ResolvedDependency]] | None = None
-        self._resolved: tuple[ResolvedDependency, ...] | None = None
+        self._records: tuple[RelationshipRecord, ...] | None = None
+        self._resolved_by_source: dict[int, list[RelationshipRecord]] | None = None
+        self._resolved_by_target: dict[int, list[RelationshipRecord]] | None = None
+        self._resolved: tuple[RelationshipRecord, ...] | None = None
         self._graph_views: dict[str, DependencyGraphView] = {}
         self._ipam_pool_indexes: dict[int, IPAMPoolIndex] = {}
         for _, candidate in references.iter_candidates():
@@ -133,8 +133,11 @@ class RelationshipContext:
                 raise ValueError("Reference occurrence sequence must be contiguous and ordered")
             self._occurrences.append(occurrence)
             if occurrence.source_object is not None:
+                if occurrence.source_identity is not None:
+                    self._identities_by_object.setdefault(id(occurrence.source_object), occurrence.source_identity)
                 self._occurrences_by_source[id(occurrence.source_object)].append(occurrence)
             self._occurrences_by_reference[(occurrence.scope, occurrence.reference)].append(occurrence)
+            self._records = None
             self._resolved = None
             self._resolved_by_source = None
             self._resolved_by_target = None
@@ -193,17 +196,27 @@ class RelationshipContext:
         )
 
     @property
-    def resolved_dependencies(self) -> tuple[ResolvedDependency, ...]:
+    def records(self) -> tuple[RelationshipRecord, ...]:
+        """Resolve each occurrence once, retaining unresolved and predefined results."""
+        with self._lock:
+            if self._records is None:
+                self._records = tuple(
+                    RelationshipRecord(occurrence, self.resolve_occurrence(occurrence))
+                    for occurrence in self._occurrences
+                )
+            return self._records
+
+    @property
+    def resolved_dependencies(self) -> tuple[RelationshipRecord, ...]:
         with self._lock:
             if self._resolved is None:
-                resolved: list[ResolvedDependency] = []
-                by_source: dict[int, list[ResolvedDependency]] = defaultdict(list)
-                by_target: dict[int, list[ResolvedDependency]] = defaultdict(list)
-                for occurrence in self._occurrences:
-                    result = self.resolve_occurrence(occurrence)
+                resolved: list[RelationshipRecord] = []
+                by_source: dict[int, list[RelationshipRecord]] = defaultdict(list)
+                by_target: dict[int, list[RelationshipRecord]] = defaultdict(list)
+                for dependency in self.records:
+                    occurrence, result = dependency.occurrence, dependency.resolution
                     if result.status is not ResolutionStatus.RESOLVED or result.predefined or result.target is None:
                         continue
-                    dependency = ResolvedDependency(occurrence, result)
                     resolved.append(dependency)
                     if occurrence.source_object is not None:
                         by_source[id(occurrence.source_object)].append(dependency)
@@ -216,18 +229,17 @@ class RelationshipContext:
     @property
     def unresolved_occurrences(self) -> tuple[tuple[ReferenceOccurrence, ReferenceResolution], ...]:
         return tuple(
-            (occurrence, result)
-            for occurrence in self._occurrences
-            if (result := self.resolve_occurrence(occurrence)).status is not ResolutionStatus.RESOLVED
+            (record.occurrence, record.resolution)
+            for record in self.records
+            if record.resolution.status is not ResolutionStatus.RESOLVED
         )
 
     @property
     def predefined_occurrences(self) -> tuple[tuple[ReferenceOccurrence, ReferenceResolution], ...]:
         return tuple(
-            (occurrence, result)
-            for occurrence in self._occurrences
-            if (result := self.resolve_occurrence(occurrence)).status is ResolutionStatus.RESOLVED
-            and result.predefined
+            (record.occurrence, record.resolution)
+            for record in self.records
+            if record.resolution.status is ResolutionStatus.RESOLVED and record.resolution.predefined
         )
 
     def occurrences_from(self, source: Any, *, field_name: str | None = None) -> tuple[ReferenceOccurrence, ...]:
@@ -254,11 +266,11 @@ class RelationshipContext:
         allowed = frozenset(kinds)
         return tuple(item for item in occurrences if allowed.intersection(item.allowed_kinds))
 
-    def references_from(self, source: Any) -> tuple[ResolvedDependency, ...]:
+    def references_from(self, source: Any) -> tuple[RelationshipRecord, ...]:
         _ = self.resolved_dependencies
         return tuple((self._resolved_by_source or {}).get(id(source), ()))
 
-    def references_to(self, target: Any) -> tuple[ResolvedDependency, ...]:
+    def references_to(self, target: Any) -> tuple[RelationshipRecord, ...]:
         _ = self.resolved_dependencies
         return tuple((self._resolved_by_target or {}).get(id(target), ()))
 
@@ -312,22 +324,21 @@ class RelationshipContext:
 
 def build_relationship_context(
     config: FortiGateConfig,
-    references: ReferenceIndex | None = None,
+    references: ReferenceIndex,
     *,
     derived_cache=None,
     cache_key: tuple[str, str] | None = None,
-    topology_context: TopologyBuildContext | None = None,
+    topology_context: TopologyBuildContext,
+    source_identities,
 ) -> RelationshipContext:
     """Build or retrieve the context scoped to one immutable source analysis."""
 
     def build() -> RelationshipContext:
-        index = references if references is not None else build_reference_index(config)
-        shared_topology = topology_context if topology_context is not None else build_topology_context(config)
-        context = RelationshipContext(index)
+        context = RelationshipContext(references, source_identities=source_identities)
         for occurrence in iter_reference_occurrences(
             config,
             context=context,
-            topology_context=shared_topology,
+            topology_context=topology_context,
         ):
             context.add_occurrence(occurrence)
         return context
@@ -345,7 +356,7 @@ __all__ = [
     "DependencyGraphView",
     "ReferenceOccurrence",
     "RelationshipContext",
-    "ResolvedDependency",
+    "RelationshipRecord",
     "ResolutionQuery",
     "build_relationship_context",
 ]

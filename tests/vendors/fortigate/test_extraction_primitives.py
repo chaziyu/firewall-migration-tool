@@ -9,9 +9,8 @@ from fwmigrate.vendors.fortigate.extraction.evaluation import (
     evaluate_nodes,
     use_evaluation_cache,
 )
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.extraction.primitives import assign_numeric_id
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
 
 def test_evaluation_preserves_updates_unsets_and_malformed_values(fortigate_tree):
@@ -66,7 +65,7 @@ config system dhcp server
  next
 end
 """
-    config = extract_fortigate_config(parse_fortigate_config(source)).config
+    config = extract_fortigate_source(source).config
     rules = config.routing.route_maps[0].rules
     assert [(rule.source_key, rule.id) for rule in rules] == [
         ("01", 1), ("bad", None), ("1", 1),
@@ -145,7 +144,7 @@ def test_scopes_tuple_settings_and_nested_context_are_preserved():
  next
 end
 """
-    config = extract_fortigate_config(parse_fortigate_config(source)).config
+    config = extract_fortigate_source(source).config
     assert isinstance(config.system.global_settings, tuple)
     assert [item.hostname for item in config.system.global_settings] == ["one", "two"]
     address = config.objects.addresses[0]
@@ -179,7 +178,7 @@ config vpn ipsec phase1-interface
  next
 end
 """
-    result = extract_fortigate_config(parse_fortigate_config(source))
+    result = extract_fortigate_source(source)
     rendered = repr(result.config.model_dump()) + repr(result.source_objects)
     for secret in (
         "canary-trigger",

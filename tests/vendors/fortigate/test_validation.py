@@ -1,6 +1,6 @@
-﻿from fwmigrate.vendors.fortigate.model.network.interface import FGInterface, FGInterfaceSecondaryIP
+from tests.support.fortigate import validate_fortigate_source
+from fwmigrate.vendors.fortigate.model.network.interface import FGInterface, FGInterfaceSecondaryIP
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
-from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
 
 def test_public_facing_management_access_warns_for_wan_and_public_ips():
@@ -19,7 +19,7 @@ def test_public_facing_management_access_warns_for_wan_and_public_ips():
             ],
         }
     )
-    result = validate_config(config)
+    result = validate_fortigate_source(config)
     exposed = [issue for issue in result.issues if issue.domain == "interface" and issue.field == "allowaccess"]
     assert [issue.object_name for issue in exposed] == ["wan1", "port2", "sec_pub"]
     assert "https, ssh" in exposed[0].message
@@ -35,7 +35,7 @@ from fwmigrate.vendors.fortigate.validation.models import ValidationSeverity
 
 class VIPValidationTest(unittest.TestCase):
     def _issues(self, vip, addresses=()):
-        return validate_config(FortiGateConfig(nat={"vips": [vip]}, objects={"addresses": list(addresses)})).issues
+        return validate_fortigate_source(FortiGateConfig(nat={"vips": [vip]}, objects={"addresses": list(addresses)})).issues
 
     def test_one_backend_with_ip_has_no_warning(self):
         self.assertFalse(self._issues(
@@ -101,13 +101,13 @@ if __name__ == "__main__":
 
 from fwmigrate.vendors.fortigate.validation.index import ValidationIssueIndex
 from fwmigrate.vendors.fortigate.validation.models import (
-    ValidationIssue,
+    ValidationFinding, FindingCode,
     ValidationResult,
 )
 
 
-def issue(domain: str, vdom: str, name: str, message: str) -> ValidationIssue:
-    return ValidationIssue(
+def issue(domain: str, vdom: str, name: str, message: str) -> ValidationFinding:
+    return ValidationFinding(FindingCode.SOURCE_MALFORMED,
         severity=ValidationSeverity.WARNING,
         domain=domain,
         vdom=vdom,
@@ -118,11 +118,11 @@ def issue(domain: str, vdom: str, name: str, message: str) -> ValidationIssue:
 
 def test_lookup_is_scoped_by_vdom_and_domain():
     validation = ValidationResult(
-        issues=[
+        findings=tuple([
             issue("address", "root", "same", "root address"),
             issue("address", "tenant", "same", "tenant address"),
             issue("policy", "root", "same", "root policy"),
-        ]
+        ])
     )
     index = ValidationIssueIndex(validation)
 
@@ -141,12 +141,12 @@ def test_lookup_is_scoped_by_vdom_and_domain():
 
 def test_lookup_preserves_issue_order_for_multiple_names_and_duplicates():
     validation = ValidationResult(
-        issues=[
+        findings=tuple([
             issue("policy", "root", "second", "second one"),
             issue("address", "root", "first", "first one"),
             issue("policy", "root", "first", "first two"),
             issue("policy", "root", "second", "second two"),
-        ]
+        ])
     )
     index = ValidationIssueIndex(validation)
 
@@ -160,11 +160,11 @@ def test_lookup_preserves_issue_order_for_multiple_names_and_duplicates():
 
 def test_lookup_without_names_returns_all_vdom_issues():
     validation = ValidationResult(
-        issues=[
+        findings=tuple([
             issue("address", "root", "one", "one"),
             issue("address", "tenant", "two", "two"),
             issue("policy", "root", "three", "three"),
-        ]
+        ])
     )
     index = ValidationIssueIndex(validation)
 
@@ -177,7 +177,7 @@ def test_lookup_without_names_returns_all_vdom_issues():
 def test_lookup_returns_empty_for_unknown_object_or_domain():
     index = ValidationIssueIndex(
         ValidationResult(
-            issues=[issue("address", "root", "known", "known")]
+            findings=tuple([issue("address", "root", "known", "known")])
         )
     )
 

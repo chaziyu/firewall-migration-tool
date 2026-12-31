@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from ...model.config import FortiGateConfig
-from ..topology.context import TopologyBuildContext, build_topology_context
+from ..topology.context import TopologyBuildContext
 from .rules.common import ReferenceOccurrence, ReferenceOccurrenceBuilder
 from .rules.automation import enumerate_stitch_references
 from .rules.firewall import (
     enumerate_dos_policies,
     enumerate_firewall_policies,
+    enumerate_multicast_policies,
     enumerate_proxy_policies,
     enumerate_shaping_policies,
 )
@@ -46,15 +47,10 @@ def iter_reference_occurrences(
     config: FortiGateConfig,
     *,
     context: Any,
-    topology_context: TopologyBuildContext | None = None,
+    topology_context: TopologyBuildContext,
 ) -> tuple[ReferenceOccurrence, ...]:
     """Enumerate configured references in the exact legacy collector order."""
-    topology = (
-        topology_context
-        if topology_context is not None
-        else build_topology_context(config)
-    )
-    builder = ReferenceOccurrenceBuilder(config, context, topology)
+    builder = ReferenceOccurrenceBuilder(config, context, topology_context)
     enumerate_interfaces(builder)
     enumerate_object_groups(builder)
     enumerate_central_snat(builder)
@@ -86,4 +82,5 @@ def iter_reference_occurrences(
     enumerate_ipv6_vip_groups(builder)
     enumerate_vips(builder)
     enumerate_ipv4_vip_group_interfaces(builder)
+    enumerate_multicast_policies(builder)
     return tuple(builder.occurrences)

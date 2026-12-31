@@ -18,6 +18,12 @@ class ReleasableTree:
     def __getattr__(self, name):
         return getattr(self.tree, name)
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
     def release(self):
         self.releases += 1
         release = getattr(self.tree, "release", None)
@@ -62,7 +68,9 @@ def test_one_index_ordered_bindings_and_evidence_before_release(monkeypatch):
     monkeypatch.setattr(extractor, "capture_source_objects", inventory)
     monkeypatch.setattr(extractor, "capture_source_metadata", metadata)
     metrics = SourceReportMetrics()
-    result = extractor.extract_fortigate_config(tree, metrics=metrics)
+    with tree:
+        result = extractor.extract_fortigate_config(tree, metrics=metrics)
+        assert tree.releases == 0
     assert events == ["index", "first", "second", "inventory", "metadata"]
     assert evaluations[0] is evaluations[1]
     with pytest.raises(RuntimeError, match="released"):
@@ -102,7 +110,7 @@ def test_release_and_cache_cleanup_on_failure(monkeypatch, stage):
         monkeypatch.setattr(extractor, "capture_source_objects", fail)
     elif stage == "metadata":
         monkeypatch.setattr(extractor, "capture_source_metadata", fail)
-    with pytest.raises(RuntimeError, match="synthetic failure"):
+    with pytest.raises(RuntimeError, match="synthetic failure"), tree:
         extractor.extract_fortigate_config(tree)
     assert tree.releases == 1
     if evaluated:

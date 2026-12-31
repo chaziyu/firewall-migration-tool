@@ -1,10 +1,10 @@
 """Version-verified effective-value resolution, separate from source state."""
-from dataclasses import dataclass
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from dataclasses import dataclass, field as dataclass_field
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_dhcp_servers, ipv4_ip_pools, ipv4_vips,
 )
-from ...fortios.defaults import CLI_REFERENCES, GENERAL_DEFAULTS, VPN_DEFAULTS
-from ..policies import effective_policy_action
+from ...fortios.defaults import CLI_REFERENCES, GENERAL_DEFAULTS, GENERAL_DEFAULT_INDEX, VPN_DEFAULTS
+from ...model.common.source_identity import FGSourceIdentity
 from ...relationships.references.scope import owned_vdom
 from ..contracts import EvidenceOrigin, FieldEvidence, SemanticStatus
 
@@ -44,10 +44,7 @@ def classify_source_field(record, field: str, *, kind: str | None = None, versio
     if value is not None and value != []:
         return FieldEvidence(identity, field, EvidenceOrigin.DERIVED, version, reason="model contains a value without explicit-field evidence", status=SemanticStatus.RESOLVED)
 
-    has_default = kind is not None and any(
-        fact.version == version and fact.kind == kind and fact.field == field
-        for fact in GENERAL_DEFAULTS
-    )
+    has_default = (version, kind, field) in GENERAL_DEFAULT_INDEX
     has_default = has_default or (version in VPN_DEFAULTS and kind in VPN_DEFAULTS.get(version, {})
                                   and field in VPN_DEFAULTS[version][kind])
     return FieldEvidence(
@@ -69,6 +66,10 @@ class FGEffectiveValue:
     version: str
     reference: str
     origin: str = 'FORTIOS_DEFAULT'
+    source_identity: FGSourceIdentity | None = dataclass_field(
+        default=None, repr=False, compare=False, metadata={"snapshot": False},
+    )
+
 
 def _can_infer(record, field):
     """Only infer a default for genuinely absent, scoped source evidence."""
@@ -77,7 +78,7 @@ def _can_infer(record, field):
         and getattr(record, field, None) is None
     )
 
-def resolve_vpn_field(record, kind, field, version, *, complete_source=False):
+def resolve_vpn_field(record, kind, field, version, *, complete_source=False, source_identity=None):
     """Resolve a VPN field without replacing malformed or incomplete evidence."""
     evidence = classify_source_field(record, field, kind=kind, version=version)
     scope = owned_vdom(record)
@@ -87,19 +88,15 @@ def resolve_vpn_field(record, kind, field, version, *, complete_source=False):
     if evidence.origin in {EvidenceOrigin.EXPLICIT, EvidenceOrigin.DERIVED}:
         return FGEffectiveValue(scope, kind, record.name, field,
                                 tuple(value) if isinstance(value, list) else value,
-                                version or '', '', 'EXPLICIT') if value is not None else None
+                                version or '', '', 'EXPLICIT', source_identity) if value is not None else None
     if not complete_source:
         return None
     default = VPN_DEFAULTS.get(version, {}).get(kind, {}).get(field)
     if default is None:
         return None
     return FGEffectiveValue(scope, kind, record.name, field,
-                            default, version, _vpn_reference(version, kind))
-
-
-def _default_fact(version: str, kind: str, field: str):
-    return next((fact for fact in GENERAL_DEFAULTS
-                 if fact.version == version and fact.kind == kind and fact.field == field), None)
+                            default, version, _vpn_reference(version, kind),
+                            source_identity=source_identity)
 
 
 def _vpn_reference(version: str, kind: str) -> str:
@@ -109,10 +106,13 @@ def _vpn_reference(version: str, kind: str) -> str:
     return f"{CLI_REFERENCES[version]}#page={page}"
 
 
-def derive_effective_values(config, source_metadata=None):
+def derive_effective_values(config, source_metadata, *, source_identities):
     version = getattr(source_metadata, 'fortios_version', None)
     if version not in CLI_REFERENCES:
         return ()
+    def identity_for(record):
+        return source_identities.get(id(record))
+
     result: list[FGEffectiveValue] = []
     records = {
         "policy": config.firewall.firewall_policies,
@@ -146,10 +146,11 @@ def derive_effective_values(config, source_metadata=None):
                 item.seq_num if fact.kind == "static_route" else
                 owned_vdom(item) if fact.kind == "system_settings" else item.name
             )
-            value = effective_policy_action(item.action) if fact.kind == "policy" and fact.field == "action" else fact.value
+            value = fact.value
             result.append(FGEffectiveValue(
                 owned_vdom(item), fact.kind, str(raw_name), fact.field, value,
                 version, fact.reference,
+                source_identity=identity_for(item),
             ))
 
     if version == "7.4.6":
@@ -160,6 +161,7 @@ def derive_effective_values(config, source_metadata=None):
                     result.append(FGEffectiveValue(
                         owned_vdom(item), "ipsec_phase1", item.name, field, value,
                         version, _vpn_reference(version, "ipsec_phase1"),
+                        source_identity=identity_for(item),
                     ))
     for item in config.vpn.ipsec_phase2:
         for field in ("pfs", "keylifeseconds"):
@@ -168,11 +170,13 @@ def derive_effective_values(config, source_metadata=None):
                 result.append(FGEffectiveValue(
                     owned_vdom(item), "ipsec_phase2", item.name, field, value,
                     version, _vpn_reference(version, "ipsec_phase2"),
+                    source_identity=identity_for(item),
                 ))
         if version == "7.4.6" and not item.dhgrp and _can_infer(item, "dhgrp"):
             result.append(FGEffectiveValue(
                 owned_vdom(item), "ipsec_phase2", item.name, "dhgrp", 14,
                 version, _vpn_reference(version, "ipsec_phase2"),
+                source_identity=identity_for(item),
             ))
     # A settings block must be present and unambiguous in this VDOM. A
     # version header alone does not establish settings for a partial backup.

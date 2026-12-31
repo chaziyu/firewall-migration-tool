@@ -18,6 +18,7 @@ def resolve_reference(
     parent: FGSourceIdentity | None = None,
     resolution_type,
     status_type,
+    include_predefined: bool = True,
 ):
     """Resolve one query without collapsing missing, ambiguity or unknown scope."""
     if scope.kind == "unknown":
@@ -27,7 +28,7 @@ def resolve_reference(
     matches = [
         (kind, candidate)
         for kind in kinds
-        for candidate in index._candidates_for(kind, scope=scope, name=name, parent=parent)
+        for candidate in index.candidates(kind, scope=scope, name=name, parent=parent)
         if candidate.target is not None
     ]
     if len(matches) == 1:
@@ -45,7 +46,7 @@ def resolve_reference(
             candidates=tuple(candidate.identity for _, candidate in matches),
         )
 
-    implicit = implicit_reference_kind(name, kinds) if scope.kind == "vdom" else None
+    implicit = implicit_reference_kind(name, kinds) if include_predefined and scope.kind == "vdom" else None
     if implicit is not None:
         return resolution_type(
             status_type.RESOLVED,

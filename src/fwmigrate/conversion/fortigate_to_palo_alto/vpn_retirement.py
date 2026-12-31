@@ -5,7 +5,7 @@ from fwmigrate.vendors.fortigate.model._collections import COLLECTION_DOMAINS, c
 from collections import Counter, defaultdict
 from dataclasses import replace
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vips
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vips
 from .models import MigrationSourceRef, PANMigrationStatus
 from .planning.vips import vip_policy_consumers
 

@@ -4,7 +4,7 @@ import unittest
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress, FGAddressGroup
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.vpn.ipsec import FGIPsecPhase2
-from fwmigrate.vendors.fortigate.transform.vpn import normalize_vpn_phase2
+from tests.support.fortigate import normalize_fortigate_vpn_phase2 as normalize_vpn_phase2
 
 
 class Phase2SemanticTest(unittest.TestCase):

@@ -6,8 +6,7 @@ import sys
 from pathlib import Path
 
 from fwmigrate.vendors.fortigate.extraction.coverage import supports_path
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -23,7 +22,7 @@ def test_unregistered_nested_source_remains_in_inventory():
  next
 end
 """
-    result = extract_fortigate_config(parse_fortigate_config(source))
+    result = extract_fortigate_source(source)
     paths = [record.source_path for record in result.source_objects]
     assert paths == ["firewall unknown-synthetic", "firewall unknown-synthetic children"]
     assert not any(supports_path(path) for path in paths)

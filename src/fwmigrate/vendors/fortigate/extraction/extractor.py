@@ -21,7 +21,7 @@ def extract_fortigate_config(
     *,
     metrics: SourceReportMetrics | None = None,
 ) -> ExtractionResult:
-    """Extract source state and release the supplied tree, including on failure."""
+    """Extract source state from a tree owned by the caller."""
     index = None
     cache = None
     try:
@@ -69,4 +69,3 @@ def extract_fortigate_config(
         if cache is not None:
             cache.clear()
         index = None
-        tree.release()

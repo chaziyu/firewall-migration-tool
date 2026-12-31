@@ -9,7 +9,7 @@ from __future__ import annotations
 from ipaddress import IPv4Address, IPv4Network
 from typing import Any
 
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_dhcp_servers
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_dhcp_servers
 from fwmigrate.conversion.fortigate_to_palo_alto.models import PANMigrationStatus, PlannedDHCPServer
 from fwmigrate.vendors.fortigate.transform.effective_values import effective_value
 
@@ -55,7 +55,7 @@ def _pool_value(pool) -> str | None:
 
 def _server_value(server, field, derived):
     if getattr(server, field, None) is None:
-        return effective_value(derived, server.vdom, 'dhcp_server', server.id, field)
+        return effective_value(derived, server, field)
     return _source_value(server, field)
 
 

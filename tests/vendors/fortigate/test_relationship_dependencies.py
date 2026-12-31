@@ -1,3 +1,4 @@
+from tests.support.fortigate import extract_fortigate_source
 import json
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -6,16 +7,14 @@ from pathlib import Path
 import pytest
 
 from scripts.benchmarks.fortigate_relationships_snapshot import DEFAULT_FIXTURES
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
 from fwmigrate.vendors.fortigate.model.config import FortiGateConfig
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.model.nat.vip import FGVIP, FGVIPGroup
 from fwmigrate.vendors.fortigate.model.nat.vip_ipv6 import FGIPv6VIP, FGIPv6VIPGroup
 from fwmigrate.vendors.fortigate.model.objects.address import FGAddress
-from fwmigrate.vendors.fortigate.relationships.dependencies import build_relationship_context
-from fwmigrate.vendors.fortigate.relationships.references import build_reference_index, collect_broken_references
-from fwmigrate.vendors.fortigate.relationships.vip_consumers import vip_policy_references
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+from tests.support.fortigate import build_relationship_context
+from tests.support.fortigate import build_reference_index, collect_broken_references
+from tests.support.fortigate import vip_policy_references
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -73,6 +72,13 @@ def test_occurrences_keep_order_repeats_scope_and_resolution_outcomes(monkeypatc
         "Resolved", "Missing", "Ambiguous", "Resolved", "Resolved",
     ]
     assert context.resolve_occurrence(occurrences[-1]).predefined
+    records = [record for record in context.records if record.occurrence in occurrences]
+    assert [record.resolution.status.value for record in records] == [
+        "Resolved", "Missing", "Ambiguous", "Resolved", "Resolved",
+    ]
+    assert records[0].resolution is records[3].resolution
+    assert context.references_from(policy)[0] is records[0]
+    assert context.unresolved_occurrences[0][1] is records[1].resolution
 
     resolved = [item for item in context.resolved_dependencies if item.occurrence in occurrences]
     single = config.objects.addresses[0]
@@ -149,7 +155,7 @@ def test_occurrences_keep_order_repeats_scope_and_resolution_outcomes(monkeypatc
 def test_legacy_on_reference_callback_sequence_matches_all_r1_fixtures():
     baseline = json.loads(CALLBACK_BASELINE.read_text(encoding="utf-8"))
     for fixture_name in DEFAULT_FIXTURES:
-        config = extract_fortigate_config(parse_fortigate_config(_fixture_source(fixture_name))).config
+        config = extract_fortigate_source(_fixture_source(fixture_name)).config
         context = build_relationship_context(config)
         assert all(item.source_object is not None for item in context.occurrences), fixture_name
         assert all(

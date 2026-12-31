@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.support.fortigate import extract_fortigate_source
 
 from dataclasses import dataclass
 from enum import Enum
@@ -8,13 +9,11 @@ import unittest
 from openpyxl.utils import get_column_letter
 import pytest
 
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 
 from fwmigrate.vendors.fortigate.export.excel import _additional_source_settings, _additional_settings, _build_additional_settings, _ExcelContext, _excel_safe, _interface_source_values, _lookup_source_header, _normalized_source_values, _overlay_safe_raw
 
 from fwmigrate.vendors.fortigate.export.excel_schema import SHEET_HEADERS
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.vendors.fortigate.model.firewall.policy import FGFirewallPolicy
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
@@ -335,7 +334,7 @@ end
             'set pppoe-username "source-user"',
             'set pppoe-username "source-user"\n        set pppoe-password "raw-interface-secret"',
         )
-        extracted = extract_fortigate_config(parse_fortigate_config(source))
+        extracted = extract_fortigate_source(source)
         derived = build_derived_views(extracted.config)
         validation = validate_config(extracted.config, derived=derived)
         context = _ExcelContext(
@@ -440,9 +439,7 @@ config ips sensor
     next
 end
 '''
-        extracted = extract_fortigate_config(
-            parse_fortigate_config(source),
-        )
+        extracted = extract_fortigate_source(source)
         entry = extracted.config.security.ips_sensors[0].entries[0]
         self.assertEqual("2026-01-02 03:04:05", entry.last_modified)
         self.assertEqual("pass", entry.default_action)
@@ -676,9 +673,7 @@ end
         self.assertIn("2001:db8:100::1/64", inventory_values)
         self.assertIn("preserve-me", inventory_values)
 
-        extracted = extract_fortigate_config(
-            parse_fortigate_config(_SAMPLE_CONFIG),
-        )
+        extracted = extract_fortigate_source(_SAMPLE_CONFIG)
         self.assertEqual(
             sum(max(1, len(record.commands)) for record in extracted.source_objects),
             len(inventory_rows),

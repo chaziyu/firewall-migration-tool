@@ -2,21 +2,21 @@ from __future__ import annotations
 
 from fwmigrate.vendors.fortigate.validation.index import ValidationIssueIndex
 from fwmigrate.vendors.fortigate.validation.models import (
-    ValidationIssue,
+    ValidationFinding, FindingCode,
     ValidationResult,
     ValidationSeverity,
 )
 
 
 def _sample_result() -> ValidationResult:
-    return ValidationResult(issues=[
-        ValidationIssue(ValidationSeverity.WARNING, "address", "root", "dup", "subnet", "m1"),
-        ValidationIssue(ValidationSeverity.ERROR, "service", "root", "dup", "port", "m2"),
-        ValidationIssue(ValidationSeverity.INFO, "address", "other", "dup", "subnet", "m3"),
-        ValidationIssue(ValidationSeverity.WARNING, "nat", "root", "pol1", "nat", "m4"),
-        ValidationIssue(ValidationSeverity.WARNING, "address", "root", "obj2", "subnet", "m5"),
-        ValidationIssue(ValidationSeverity.ERROR, "system", "root", None, "host", "m6"),
-    ])
+    return ValidationResult(findings=tuple([
+        ValidationFinding(FindingCode.SOURCE_MALFORMED, ValidationSeverity.WARNING, "address", "root", "dup", "subnet", "m1"),
+        ValidationFinding(FindingCode.SOURCE_MALFORMED, ValidationSeverity.ERROR, "service", "root", "dup", "port", "m2"),
+        ValidationFinding(FindingCode.SOURCE_MALFORMED, ValidationSeverity.INFO, "address", "other", "dup", "subnet", "m3"),
+        ValidationFinding(FindingCode.SOURCE_MALFORMED, ValidationSeverity.WARNING, "nat", "root", "pol1", "nat", "m4"),
+        ValidationFinding(FindingCode.SOURCE_MALFORMED, ValidationSeverity.WARNING, "address", "root", "obj2", "subnet", "m5"),
+        ValidationFinding(FindingCode.SOURCE_MALFORMED, ValidationSeverity.ERROR, "system", "root", None, "host", "m6"),
+    ]))
 
 
 def test_index_exact_scope_domain_and_deterministic_order():
@@ -47,17 +47,16 @@ def test_index_exact_scope_domain_and_deterministic_order():
     assert [i.message for i in index.issues_for("root", [None, ""])] == ["m1", "m2", "m4", "m5", "m6"]
 
 
-def test_result_counts_track_mutable_issues_without_stale_cache():
+def test_result_counts_follow_immutable_findings():
+    from dataclasses import replace
+
     result = _sample_result()
     assert result.has_errors is True
     assert result.error_count == 2
     assert result.warning_count == 3
-
-    result.issues.append(ValidationIssue(ValidationSeverity.ERROR, "nat", "root", "p2", "nat", "m7"))
-    assert result.error_count == 3
-
-    result.issues.clear()
-    assert result.has_errors is False
-    assert result.error_count == 0
-    assert result.warning_count == 0
-
+    updated = replace(result, findings=(*result.findings, ValidationFinding(
+        FindingCode.NAT, ValidationSeverity.ERROR, "nat", "root", "p2", "nat", "m7"
+    )))
+    assert updated.error_count == 3
+    assert result.error_count == 2
+    assert not replace(result, findings=()).has_errors

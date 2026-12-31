@@ -141,7 +141,7 @@ class SourcePreviewService:
         elif vendor == "fortigate":
             edges = fortigate_relationships(
                 analysis.extracted.config, analysis.derived.references, section, object_id,
-                services=analysis.derived.services,
+                service_rows=analysis.report_context.service_rows,
             )
         else:
             edges = palo_alto_relationships(analysis.config, analysis.derived.reference_resolutions, section, object_id)
@@ -224,7 +224,8 @@ class SourcePreviewService:
                             if count:
                                 deferred_sections[key] = count
                         elif key == "services":
-                            count = len(entry.analysis.derived.services.services)
+                            count = (len(entry.analysis.report_context.service_rows[0]) if vendor == "fortigate"
+                                     else len(entry.analysis.derived.services.services))
                             if count:
                                 deferred_sections[key] = count
                         elif key == "unresolved_references":

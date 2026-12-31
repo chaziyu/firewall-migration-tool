@@ -83,7 +83,8 @@ def _handler_paths(specs, multi_paths):
     try:
         sys.setprofile(profile)
         for path in specs:
-            result = extract_fortigate_config(parse_fortigate_config(_probe_source(path, specs)))
+            with parse_fortigate_config(_probe_source(path, specs)) as tree:
+                result = extract_fortigate_config(tree)
             inventory = build_typed_source_inventory(result.config, source_paths={path})
             identities = build_typed_source_identity_index(inventory)
             records = [record for record in result.source_objects if record.source_path == path]

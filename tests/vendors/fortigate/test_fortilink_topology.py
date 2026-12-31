@@ -11,11 +11,12 @@ from fwmigrate.conversion.fortigate_to_palo_alto import (
     PANMigrationStatus,
     VDOMMapping,
 )
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.model.network.interface import FGInterface
 from fwmigrate.vendors.fortigate.model.switching.managed_switch import FGManagedSwitch, FGManagedSwitchPort
-from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import build_managed_switch_topology
-from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, build_reference_index
+from tests.support.fortigate import build_managed_switch_topology
+from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind
+from tests.support.fortigate import build_reference_index
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 
 

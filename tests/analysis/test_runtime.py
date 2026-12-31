@@ -3,8 +3,7 @@
 from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex, build_graph
 from fwmigrate.analysis.traffic.packet_trace import trace_fortigate_packet, trace_paloalto_packet
 from fwmigrate.infrastructure.cache.analysis_cache import AnalysisCache
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 
 
@@ -178,7 +177,7 @@ def test_gateway_dependency_loop_is_bounded():
 
 
 def test_packet_trace_runtime():
-    fg = extract_fortigate_config(parse_fortigate_config(_FG_TRACE_CONF)).config
+    fg = extract_fortigate_source(_FG_TRACE_CONF).config
     pa = build_panos_config(_PA_TRACE_XML)
     for trace, cfg, src_ip in (
         (trace_fortigate_packet, fg, "10.10.10.25"),

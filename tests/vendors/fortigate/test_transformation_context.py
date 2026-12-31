@@ -28,24 +28,26 @@ end
     assert first_context is not second_context
     assert first_context.references is first.derived.references
     assert second_context.references is second.derived.references
-    assert first_context._memo is not second_context._memo
+    assert first_context.vpn_group_ranges is not second_context.vpn_group_ranges
     assert first.extracted.config.model_dump(mode="python") == first_config_before
     assert second.extracted.config.model_dump(mode="python") == second_config_before
     cloned = deepcopy(first.derived)
     assert cloned.transformation_context is not first_context
-    assert cloned.transformation_context._memo == {}
+    assert cloned.transformation_context.vpn_group_ranges == {}
 
 
-def test_transformation_context_memo_is_bounded_and_reuses_live_entries() -> None:
-    analysis = _analyze("config firewall policy\n    edit 1\n    next\nend\n")
+def test_vpn_group_cache_is_bounded_and_scoped():
+    from fwmigrate.vendors.fortigate.model.objects.address import FGAddressGroup
+    from fwmigrate.vendors.fortigate.transform.vpn.selectors import _group_to_ranges
+
+    analysis = _analyze("")
     context = analysis.derived.transformation_context
-    assert context is not None
-    context.max_memo_entries = 2
-    assert context.memoized("test", "a", lambda: object()) is context.memoized("test", "a", lambda: object())
-    context.memoized("test", "b", lambda: "b")
-    context.memoized("test", "c", lambda: "c")
-    assert len(context._memo) == 2
-    assert ("test", "a") not in context._memo
+    groups = [FGAddressGroup(name=f"group-{i}") for i in range(65)]
+    for group in groups:
+        _group_to_ranges(group, references=context.references, vdom="root", ipv6=False, context=context)
+    assert len(context.vpn_group_ranges) == 64
+    assert (id(groups[0]), "root", False) not in context.vpn_group_ranges
+    assert (id(groups[-1]), "root", False) in context.vpn_group_ranges
 
 
 def test_field_evidence_uses_existing_source_identity_contract() -> None:

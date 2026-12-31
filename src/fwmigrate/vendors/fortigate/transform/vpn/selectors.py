@@ -241,10 +241,13 @@ def _group_to_ranges(
     ipv6: bool, active: frozenset[str] = frozenset(), context=None,
 ) -> tuple[str, ...] | None:
     if context is not None and not active:
-        return context.memoized(
-            "vpn_selector_group_ranges", (vdom, ipv6, group.name),
-            lambda: _group_to_ranges(group, references=references, vdom=vdom, ipv6=ipv6),
-        )
+        key = (id(group), vdom, ipv6)
+        cache = context.vpn_group_ranges
+        if key not in cache:
+            if len(cache) >= 64:
+                cache.pop(next(iter(cache)))
+            cache[key] = _group_to_ranges(group, references=references, vdom=vdom, ipv6=ipv6)
+        return cache[key]
     # Never publish a partial union as the complete selector. Exclusions
     # need set subtraction and must not be ignored.
     if group.name in active or not group.members or (group.exclude or "").lower() == "enable":

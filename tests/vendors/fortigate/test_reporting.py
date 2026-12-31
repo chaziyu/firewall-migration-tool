@@ -47,22 +47,18 @@ def test_fortigate_reporter_is_registered_and_keeps_analysis_opaque():
 
 
 def test_progressive_preview_reuses_source_coverage(monkeypatch):
-    from fwmigrate.vendors.fortigate.reporting import context as reporting_context
+    from fwmigrate.vendors.fortigate.extraction import result as extraction_result
 
     reporter = source_reporters.get("fortigate")
     analysis = reporter.analyze_source(SOURCE)
-    classify = reporting_context.classify_source_evidence
-    classifications = []
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Reporting must reuse extraction coverage")
 
-    def track(extracted, **kwargs):
-        classifications.append(extracted)
-        return classify(extracted, **kwargs)
-
-    monkeypatch.setattr(reporting_context, "classify_source_evidence", track)
+    monkeypatch.setattr(extraction_result, "calculate_coverage", unexpected)
     initial = reporter.build_preview(analysis, defer_details=True)
     inventory = reporter.build_preview(analysis, detail_section="source_inventory")
 
-    assert classifications == [analysis.extracted]
+    assert analysis.source_coverage[0] is analysis.extracted.coverage.record_statuses
     assert initial["sections"]["source_inventory"] == []
     assert len(inventory["rows"]) == initial["summary"]["records"]
 
@@ -390,7 +386,7 @@ def test_fortigate_unsupported_source_is_preserved_without_failing_preview():
 
 
 
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.extraction.coverage import build_typed_source_inventory
 from fwmigrate.vendors.fortigate.model.objects.address import FGMulticastAddress
 from fwmigrate.vendors.fortigate.model.firewall.multicast import FGMulticastPolicy

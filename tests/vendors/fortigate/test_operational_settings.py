@@ -299,7 +299,10 @@ end
     assert config.objects.addresses[0].associated_interface is None
     assert config.objects.addresses[0].interface == "missing"
     assert not {"peer", "exception"} & {
-        row["name"] for row in analyze_fortigate_hygiene(config)["unused_objects"]
+        row["name"] for row in analyze_fortigate_hygiene(
+            config, references=result.derived.references,
+            relationship_context=result.derived.relationship_context,
+        )["unused_objects"]
     }
     check_exports(
         result,

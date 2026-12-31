@@ -1,8 +1,7 @@
+from tests.support.fortigate import extract_fortigate_source
 from fwmigrate.vendors.fortigate.extraction.coverage import (
     build_typed_source_identity_index, build_typed_source_inventory, find_typed_source_object,
 )
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 
 
 SOURCE = """config global
@@ -47,7 +46,7 @@ end
 
 
 def test_scope_propagation_and_exact_coverage():
-    extracted = extract_fortigate_config(parse_fortigate_config(SOURCE))
+    extracted = extract_fortigate_source(SOURCE)
     port, unassigned = extracted.config.network.interfaces
     assert port.source_scope.kind == "global" and port.vdom == "red"
     assert unassigned.source_scope.kind == "global" and unassigned.vdom is None

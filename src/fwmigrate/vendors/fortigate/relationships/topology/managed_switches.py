@@ -10,7 +10,7 @@ from ...model.config import FortiGateConfig
 from ..references.index import ReferenceIndex
 from ..references.models import ReferenceKind
 from ..references.resolver import resolve_scoped_reference
-from .context import TopologyBuildContext, build_topology_context
+from .context import TopologyBuildContext
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,12 +168,11 @@ def build_managed_switch_topology(
     config: FortiGateConfig,
     references: ReferenceIndex,
     *,
-    topology_context: TopologyBuildContext | None = None,
+    topology_context: TopologyBuildContext,
 ) -> ManagedSwitchTopology:
     """Resolve configured managed-switch relationships without inferring live links."""
     if not config.switching.managed_switches:
         return ManagedSwitchTopology(ports=(), edges=(), findings=())
-    topology_context = topology_context if topology_context is not None else build_topology_context(config)
 
     findings: list[ManagedSwitchTopologyFinding] = []
     edges: list[ManagedSwitchTopologyEdge] = []

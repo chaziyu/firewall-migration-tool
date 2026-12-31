@@ -151,9 +151,9 @@ def _interface_topology_rows(
     return result
 
 def _address_rows(config: FortiGateConfig, issue_index: ValidationIssueIndex, fortios_version: str | None = None,
-                  references: dict[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
+                  references: dict[str, list[dict[str, Any]]] | None = None, *, semantics) -> list[dict[str, Any]]:
     rows = []
-    for item, value, metadata in address_report_records(config.objects.addresses, fortios_version):
+    for item, value, metadata in address_report_records(config.objects.addresses, semantics):
         rows.append({
             "name": item.name,
             "vdom": item.vdom,

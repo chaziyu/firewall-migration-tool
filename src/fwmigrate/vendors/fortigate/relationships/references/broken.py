@@ -17,7 +17,7 @@ def collect_broken_references(
     *,
     index: ReferenceIndex | None = None,
     on_reference: Callable[[str, str], None] | None = None,
-    context: RelationshipContext | None = None,
+    context: RelationshipContext,
 ) -> list[BrokenReference]:
     """
     Check migration-relevant direct references.
@@ -25,17 +25,13 @@ def collect_broken_references(
     This reports problems only; it never modifies source data.
     """
 
-    if context is None:
-        from ..dependencies import build_relationship_context
-
-        context = build_relationship_context(config, references=index)
     if index is not None and context.references is not index:
         raise ValueError("Reference context and index must share the same ReferenceIndex")
     issues: list[BrokenReference] = []
-    for occurrence in context.occurrences:
+    for record in context.records:
+        occurrence, resolution = record.occurrence, record.resolution
         if on_reference is not None and occurrence.callback_enabled:
             on_reference(occurrence.source_vdom, occurrence.reference)
-        resolution = context.resolve_occurrence(occurrence)
         if resolution.status.value == "Resolved":
             continue
         if not occurrence.report_broken_reference:
@@ -49,6 +45,8 @@ def collect_broken_references(
                 reference=occurrence.reference,
                 expected_kinds=occurrence.allowed_kinds,
                 resolution_status=resolution.status.value,
+                source_identity=occurrence.source_identity,
+                source_occurrence=occurrence.sequence,
             )
         )
     return issues

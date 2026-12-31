@@ -10,7 +10,7 @@ BASELINE = ROOT / 'docs/baselines'
 
 def test_validation_public_snapshot_matches_v1():
     expected = json.loads((BASELINE / 'fortigate_validation_v1_snapshot.json').read_text(encoding='utf-8'))
-    delta = json.loads((BASELINE / 'fortigate_validation_v6_cli_delta.json').read_text(encoding='utf-8'))
+    delta = json.loads((BASELINE / 'fortigate_validation_v7_occurrence_delta.json').read_text(encoding='utf-8'))
     assert matches_reviewed_delta(expected, capture(ROOT), delta)
 
 

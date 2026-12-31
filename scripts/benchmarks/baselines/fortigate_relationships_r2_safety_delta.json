@@ -1,0 +1,20 @@
+{
+  "reason": "Unverified policy status requires manual review.",
+  "cases": {
+    "p0_edge_cases.conf": {
+      "before": "a37aa675f5ae9e5fa9a281d913280798197375810c24c67c62b3093e48529bcf",
+      "after": "247ba653ee3585cc96ba37ef205d6d9a5adfc69575aede940f3b36e72e00654e",
+      "policy_ids": [
+        100
+      ]
+    },
+    "p0_migration_critical.conf": {
+      "before": "10f85f9c0b6d99529e6d28b2c71e290bf34d998b81004931690ef6129d907603",
+      "after": "4c406c8ccfc62cf257a607e6194d1d989332d98dfb27ce796b3b5a8e2a49906d",
+      "policy_ids": [
+        10,
+        20
+      ]
+    }
+  }
+}

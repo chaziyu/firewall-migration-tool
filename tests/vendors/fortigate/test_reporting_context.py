@@ -6,6 +6,7 @@ import io
 from unittest.mock import patch
 
 from fwmigrate.vendors.fortigate.reporting import context as reporting_context
+from fwmigrate.vendors.fortigate.extraction import result as extraction_result
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
 from fwmigrate.vendors.fortigate.web_report.builder import build_web_report
 
@@ -48,26 +49,29 @@ def test_report_context_lazy_and_reused_across_surfaces():
     with (
         patch.object(reporting_context, "ValidationIssueIndex", wraps=reporting_context.ValidationIssueIndex) as vi_mock,
         patch.object(reporting_context, "policy_nat_entries", wraps=reporting_context.policy_nat_entries) as nat_mock,
-        patch.object(reporting_context, "classify_address", wraps=reporting_context.classify_address) as addr_mock,
-        patch.object(reporting_context, "classify_source_evidence", wraps=reporting_context.classify_source_evidence) as cov_mock,
+        patch("fwmigrate.vendors.fortigate.transform.transformer.classify_address", side_effect=AssertionError("address semantics rebuilt")) as addr_mock,
+        patch.object(extraction_result, "calculate_coverage", side_effect=AssertionError("coverage rebuilt")) as cov_mock,
+        patch("fwmigrate.vendors.fortigate.relationships.dependencies.iter_reference_occurrences",
+              side_effect=AssertionError("relationships rebuilt")),
     ):
         # First deferred preview populates lazy caches once.
         reporter.build_preview(analysis, defer_details=True)
         assert vi_mock.call_count == 1
         assert nat_mock.call_count == 1
-        assert addr_mock.call_count == 1
-        assert cov_mock.call_count == 1
+        assert addr_mock.call_count == 0
+        assert cov_mock.call_count == 0
 
         # Repeated deferred preview, detail requests and Fast/Full Excel exports reuse them.
         reporter.build_preview(analysis, defer_details=True)
         reporter.build_preview(analysis, detail_section="policies")
+        reporter.build_preview(analysis)
         reporter.export_excel(analysis, io.BytesIO(), profile="fast", source_name="test")
         reporter.export_excel(analysis, io.BytesIO(), profile="full", source_name="test")
 
         assert vi_mock.call_count == 1
         assert nat_mock.call_count == 1
-        assert addr_mock.call_count == 1
-        assert cov_mock.call_count == 1
+        assert addr_mock.call_count == 0
+        assert cov_mock.call_count == 0
 
 
 def test_report_context_isolation_and_command_exclusion():

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,6 +25,30 @@ TypedSourceIdentity = FGSourceIdentity
 TypedSourceInventory = dict[str, tuple[TypedSourceObject, ...]]
 TypedSourceIdentityIndex = dict[TypedSourceIdentity, tuple[TypedSourceObject, ...]]
 _MISSING = object()
+
+
+@dataclass(frozen=True, slots=True)
+class CoverageResult:
+    record_statuses: tuple[str, ...]
+    typed_counts: dict[str, int]
+    counts_by_path: dict[str, dict[str, int]]
+    total_counts: dict[str, int]
+
+
+def calculate_coverage(source_objects, typed_inventory, identity_index) -> CoverageResult:
+    """Measure extraction once, in the order of the captured source records."""
+    statuses = []
+    by_path = defaultdict(Counter)
+    totals = Counter()
+    for record in source_objects:
+        status = extraction_status(supports_path(record.source_path), find_typed_source_object(identity_index, record), record)
+        statuses.append(status)
+        by_path[record.source_path][status] += 1
+        totals[status] += 1
+    return CoverageResult(
+        tuple(statuses), {path: len(items) for path, items in typed_inventory.items() if items},
+        {path: dict(counts) for path, counts in by_path.items()}, dict(totals),
+    )
 
 
 
@@ -115,6 +140,15 @@ def build_typed_source_identity_index(
         for typed_object in typed_objects:
             candidates.setdefault(typed_object.identity, []).append(typed_object)
     return {identity: tuple(items) for identity, items in candidates.items()}
+
+
+def build_model_identity_index(inventory: TypedSourceInventory) -> dict[int, FGSourceIdentity]:
+    """Map actual model occurrences to their unambiguous native identities."""
+    candidates: dict[int, set[FGSourceIdentity]] = {}
+    for objects in inventory.values():
+        for item in objects:
+            candidates.setdefault(id(item.model), set()).add(item.identity)
+    return {key: next(iter(values)) for key, values in candidates.items() if len(values) == 1}
 
 
 def extraction_status(

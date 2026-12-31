@@ -92,10 +92,12 @@ end
         assert analysis.extracted.config.nat.vips[0].type is None
         assert analysis.extracted.config.firewall.firewall_policies[0].action is None
         assert analysis.extracted.config.firewall.firewall_policies[1].action == 'accept'
-        assert effective_value(analysis.derived, 'root', 'vip', 'web', 'type') == expected
-        assert effective_value(analysis.derived, 'root', 'policy', 1, 'action') == ('deny' if version in {'7.2.13', '7.4.6'} else None)
-        assert effective_value(analysis.derived, 'root', 'policy', 2, 'action') is None
-        assert effective_value(analysis.derived, 'other', 'vip', 'web', 'type') is None
+        vip = analysis.extracted.config.nat.vips[0]
+        first, second = analysis.extracted.config.firewall.firewall_policies
+        assert effective_value(analysis.derived, vip, 'type') == expected
+        assert effective_value(analysis.derived, first, 'action') == ('deny' if version in {'7.2.13', '7.4.6'} else None)
+        assert effective_value(analysis.derived, second, 'action') is None
+        assert effective_value(analysis.derived, vip.model_copy(update={'vdom': 'other'}), 'type') is None
         assert all(row.origin == 'FORTIOS_DEFAULT' and row.reference for row in analysis.derived.effective_values)
 
 

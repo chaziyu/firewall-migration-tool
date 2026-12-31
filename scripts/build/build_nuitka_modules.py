@@ -92,7 +92,7 @@ TARGET_MODULES: tuple[str, ...] = (
     "fwmigrate.vendors.fortigate.export.excel_rows.system",
     "fwmigrate.vendors.fortigate.export.excel_common",
     "fwmigrate.vendors.fortigate.web_report.shared",
-    "fwmigrate.vendors.fortigate.web_report.summary",
+    "fwmigrate.vendors.fortigate.reporting.summary",
     "fwmigrate.vendors.fortigate.web_report.sections",
     "fwmigrate.vendors.palo_alto.source_builder",
     "fwmigrate.vendors.palo_alto.source_accounting.models",

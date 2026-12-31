@@ -21,8 +21,7 @@ if TYPE_CHECKING:
 
 
 def _address_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
-    version = context.extracted.source_metadata.fortios_version
-    for item, value, metadata in address_report_records(context.config.objects.addresses, version):
+    for item, value, metadata in address_report_records(context.config.objects.addresses, context.derived.address_semantics):
         row = {
             "Name": item.name,
             "Type": item.type,
@@ -147,7 +146,7 @@ def _schedule_group_rows(context: _ExcelContext, headers: Sequence[str]) -> Iter
 
 def _derived_service_rows(context: _ExcelContext, headers: Sequence[str]) -> Iterator[dict[str, Any]]:
     source = {(item.vdom, item.name): item for item in context.config.objects.services}
-    for item in context.derived.services.services:
+    for item in context.report_context.service_rows[0]:
         source_item = source.get((item.vdom, item.source_name or item.name))
         row = {
             "Name": item.name,
@@ -176,7 +175,7 @@ def _derived_service_rows(context: _ExcelContext, headers: Sequence[str]) -> Ite
         yield row
 
     source = {(item.vdom, item.name): item for item in context.config.objects.service_groups}
-    for item in context.derived.services.groups:
+    for item in context.report_context.service_rows[1]:
         source_item = source.get((item.vdom, item.name))
         row = {
             "Name": item.name,

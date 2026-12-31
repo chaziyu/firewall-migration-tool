@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fwmigrate.vendors.fortigate.transform.address_families import (
+from fwmigrate.vendors.fortigate.model.address_families import (
     ipv4_dhcp_servers,
     ipv4_ip_pools,
     ipv4_vip_groups,
@@ -222,7 +222,7 @@ def build_network_sections(
             "nat64", "nat66", "ndp_reply", "ipv4_mappedip", "ipv4_mappedport", "comment", "realservers",
         ),
     )
-    vip_references = vip_policy_references(config, derived.references)
+    vip_references = vip_policy_references(config, derived.references, derived.relationship_context)
     modes = (derived.transformation_context.nat_modes
              if derived.transformation_context is not None else nat_modes(config, derived.effective_values))
     for i, (item, row) in enumerate(zip(vip_items, vip_rows)):

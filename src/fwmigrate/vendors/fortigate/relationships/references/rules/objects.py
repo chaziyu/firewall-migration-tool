@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .common import ReferenceOccurrenceBuilder
-from fwmigrate.vendors.fortigate.transform.address_families import ipv4_vip_groups
+from fwmigrate.vendors.fortigate.model.address_families import ipv4_vip_groups
 from ..models import ReferenceKind
 
 

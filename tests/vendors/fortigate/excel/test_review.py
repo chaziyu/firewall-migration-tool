@@ -1,11 +1,10 @@
 from __future__ import annotations
+from tests.support.fortigate import extract_fortigate_source
 import io
 import unittest
 from openpyxl import load_workbook
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.export import export_excel
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
@@ -176,9 +175,7 @@ end
 
 class ExcelReportTest(unittest.TestCase):
     def _workbook(self, config_text: str = ""):
-        extracted = extract_fortigate_config(
-            parse_fortigate_config(config_text),
-        )
+        extracted = extract_fortigate_source(config_text)
         derived = build_derived_views(extracted.config)
         validation = validate_config(extracted.config, derived=derived)
         output = io.BytesIO()

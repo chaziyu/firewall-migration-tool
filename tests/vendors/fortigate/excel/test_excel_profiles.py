@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.support.fortigate import extract_fortigate_source
 
 from copy import deepcopy
 
@@ -9,12 +10,10 @@ import unittest
 from openpyxl import load_workbook
 import pytest
 
-from fwmigrate.vendors.fortigate.derived import build_derived_views
+from tests.support.fortigate import build_derived_views
 from fwmigrate.vendors.fortigate.export import export_excel
 from fwmigrate.vendors.fortigate.export.excel import _build_workbook, _ExcelContext, _model_rows
 
-from fwmigrate.vendors.fortigate.extraction.extractor import extract_fortigate_config
-from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.validation.validator import validate_config
 
 from fwmigrate.source_reporting import ExcelExportProfile
@@ -212,17 +211,17 @@ end
         assert "Description" not in first_widths and "Description" in second_widths
 
     def test_fast_does_not_build_typed_source_inventory(self):
-        from fwmigrate.vendors.fortigate.reporting import context as reporting_context
+        from fwmigrate.vendors.fortigate.extraction import coverage as coverage_module
 
+        extracted = extract_fortigate_source(_SAMPLE_CONFIG)
+        derived = build_derived_views(extracted.config)
+        validation = validate_config(extracted.config, derived=derived)
         with pytest.MonkeyPatch.context() as monkeypatch:
             monkeypatch.setattr(
-                reporting_context,
+                coverage_module,
                 "build_typed_source_inventory",
                 lambda *args, **kwargs: self.fail("FAST must not build typed source inventory"),
             )
-            extracted = extract_fortigate_config(parse_fortigate_config(_SAMPLE_CONFIG))
-            derived = build_derived_views(extracted.config)
-            validation = validate_config(extracted.config, derived=derived)
             export_excel(
                 extracted=extracted,
                 derived=derived,
@@ -233,7 +232,7 @@ end
             )
 
     def test_export_profiles_do_not_mutate_analysis(self):
-        extracted = extract_fortigate_config(parse_fortigate_config(_SAMPLE_CONFIG))
+        extracted = extract_fortigate_source(_SAMPLE_CONFIG)
         derived = build_derived_views(extracted.config)
         validation = validate_config(extracted.config, derived=derived)
         before = deepcopy((extracted.config, extracted.source_objects, derived, validation))
@@ -250,7 +249,7 @@ end
                 assert (extracted.config, extracted.source_objects, derived, validation) == before
 
     def test_fast_export_metrics_are_value_free_and_split_build_from_save(self):
-        extracted = extract_fortigate_config(parse_fortigate_config(_SAMPLE_CONFIG))
+        extracted = extract_fortigate_source(_SAMPLE_CONFIG)
         derived = build_derived_views(extracted.config)
         validation = validate_config(extracted.config, derived=derived)
         without_metrics = io.BytesIO()
@@ -302,7 +301,7 @@ end
     def test_fast_sheet_timing_starts_before_first_row_is_materialized(self):
         import fwmigrate.vendors.fortigate.export.excel as fg_excel
 
-        extracted = extract_fortigate_config(parse_fortigate_config(_SAMPLE_CONFIG))
+        extracted = extract_fortigate_source(_SAMPLE_CONFIG)
         derived = build_derived_views(extracted.config)
         validation = validate_config(extracted.config, derived=derived)
         context = _ExcelContext(
@@ -341,7 +340,7 @@ end
         self.assertEqual(1000.0, by_name["Addresses"]["duration_ms"])
 
     def test_model_rows_precompute_sheet_mapping_once(self):
-        extracted = extract_fortigate_config(parse_fortigate_config(_SAMPLE_CONFIG))
+        extracted = extract_fortigate_source(_SAMPLE_CONFIG)
         derived = build_derived_views(extracted.config)
         validation = validate_config(extracted.config, derived=derived)
         context = _ExcelContext(
