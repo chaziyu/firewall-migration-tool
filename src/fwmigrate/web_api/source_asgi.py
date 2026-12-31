@@ -240,3 +240,51 @@ async def import_collection_snapshot(request: Request):
         raise SourceSizeError(str(exc)) from exc
     except ValueError:
         return error_json(400, "Invalid or unsupported collection snapshot.")
+
+
+@router.post("/api/extract/excel")
+async def extract_excel(request: Request, data: SourcePayload):
+    from fwmigrate.application.source.export import SourceExportService
+    from fwmigrate.infrastructure.artifact_storage import artifact_file_for_app
+    from fwmigrate.source_reporting import ExcelExportProfile, ExcelExportUnavailableError
+    from fwmigrate.source_reporting.options import ExcelReportLimitError
+    from fwmigrate.web_support.asgi_transport import acquire_export_permit, stream_artifact_response
+
+    release_export, busy = acquire_export_permit(request)
+    if busy is not None:
+        return busy
+    output = None
+    try:
+        payload = data.model_dump()
+        try:
+            profile = ExcelExportProfile(payload.get("excel_profile") or "fast")
+        except (TypeError, ValueError):
+            release_export()
+            return error_json(400, "excel_profile must be one of: fast, full")
+        deps = dependencies_from(request)
+        vendor = deps.source_reporters.get(payload.get("source_vendor") or "fortigate").vendor_id
+        entry, deps = _analyze(request, payload, vendor, use_cache=True)
+        output = artifact_file_for_app(request.app.state.host_app)
+        artifact = SourceExportService(deps).export_excel(entry, profile=profile, output=output)
+        output = None
+        return stream_artifact_response(request, artifact, on_close=release_export)
+    except ExcelReportLimitError:
+        if output is not None:
+            output.close()
+        release_export()
+        return error_json(422, "Report exceeds Excel worksheet limits. Reduce the source scope and retry.")
+    except ExcelExportUnavailableError:
+        if output is not None:
+            output.close()
+        release_export()
+        return error_json(503, "Excel export is unavailable for this source.")
+    except KeyError:
+        if output is not None:
+            output.close()
+        release_export()
+        return error_json(422, "Vendor-native Excel is not available")
+    except BaseException:
+        if output is not None:
+            output.close()
+        release_export()
+        raise

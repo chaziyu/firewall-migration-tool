@@ -59,6 +59,92 @@ def dependencies_from(request: Request) -> ApplicationDependencies:
     return build_app_dependencies_from_app(request.app.state.host_app, use_cache=True)
 
 
+def _init_standalone_state(app: FastAPI, config: dict[str, Any], get_session_id: Any) -> None:
+    """Own runtime config, caches, coordinator, and request controls directly on ``app.state``."""
+    import threading
+    from types import SimpleNamespace
+
+    from fwmigrate.application.dependencies import build_application_dependencies
+    from fwmigrate.application.source.session import SourceSessionCoordinator
+    from fwmigrate.collection import source_collectors
+    from fwmigrate.collection.builtin import register_builtin_collectors
+    from fwmigrate.conversion.builtin import register_builtin_conversion_pairs
+    from fwmigrate.conversion.registry import conversion_pairs
+    from fwmigrate.infrastructure.artifact_storage import (
+        ArtifactStorageBudget,
+        DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES,
+        DEFAULT_MAX_EXPORT_ARTIFACT_BYTES,
+        DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES,
+    )
+    from fwmigrate.infrastructure.cache import AnalysisCache, SealedSourceStore, SourceSessionStore
+    from fwmigrate.source_reporting import source_reporters
+    from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
+    from fwmigrate.web_support.request_controls import ApiShutdownGate, IPRateLimiter
+    from fwmigrate.web_support.runtime_config import resolve_app_runtime_config
+
+    register_builtin_collectors()
+    register_builtin_source_reporters()
+    register_builtin_conversion_pairs()
+
+    resolved = dict(config)
+    resolved.setdefault("WEB_MODE", "public")
+    resolved.setdefault("ALLOWED_HOSTS", ["localhost", "127.0.0.1", "::1"])
+    resolved.update(resolve_app_runtime_config(resolved))
+    resolved.setdefault("MAX_EXPORT_ARTIFACT_BYTES", DEFAULT_MAX_EXPORT_ARTIFACT_BYTES)
+    resolved.setdefault("MAX_EXPORT_ARTIFACT_STORAGE_BYTES", DEFAULT_MAX_EXPORT_ARTIFACT_STORAGE_BYTES)
+    resolved.setdefault("EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES", DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES)
+
+    analysis_cache = AnalysisCache(
+        max_entries=int(resolved["ANALYSIS_CACHE_MAX_ENTRIES"]),
+        max_bytes=int(resolved["ANALYSIS_CACHE_MAX_BYTES"]),
+        ttl_seconds=int(resolved["ANALYSIS_CACHE_TTL_SECONDS"]),
+    )
+    sealed_store = SealedSourceStore(
+        max_entries=int(resolved["ANALYSIS_CACHE_MAX_ENTRIES"]),
+        max_bytes=int(resolved["SEALED_SOURCE_CACHE_MAX_BYTES"]),
+        ttl_seconds=int(resolved["ANALYSIS_CACHE_TTL_SECONDS"]),
+    )
+    session_store = SourceSessionStore(ttl_seconds=int(resolved["ANALYSIS_CACHE_TTL_SECONDS"]))
+    coordinator = SourceSessionCoordinator(
+        analysis_cache=analysis_cache,
+        sealed_source_store=sealed_store,
+        source_session_store=session_store,
+    )
+    controls = {
+        "rate_limiter": IPRateLimiter(limit=resolved["API_RATE_LIMIT_PER_MINUTE"]),
+        "semaphore": threading.BoundedSemaphore(resolved["MAX_CONCURRENT_REQUESTS"]),
+        "exports": threading.BoundedSemaphore(resolved["MAX_CONCURRENT_EXPORTS"]),
+        "shutdown_gate": ApiShutdownGate(),
+    }
+    extensions: dict[str, Any] = {
+        "analysis_cache": analysis_cache,
+        "sealed_source_store": sealed_store,
+        "source_session_store": session_store,
+        "source_session_coordinator": coordinator,
+        "request_controls": controls,
+        "artifact_storage_budget": ArtifactStorageBudget(
+            max_artifact_bytes=int(resolved["MAX_EXPORT_ARTIFACT_BYTES"]),
+            max_total_bytes=int(resolved["MAX_EXPORT_ARTIFACT_STORAGE_BYTES"]),
+        ),
+        "application_dependencies": build_application_dependencies(
+            source_reporters=source_reporters,
+            source_collectors=resolved.get("SOURCE_COLLECTOR_REGISTRY") or source_collectors,
+            conversion_pairs=conversion_pairs,
+            analysis_cache=analysis_cache,
+            sealed_source_store=sealed_store,
+            source_session_store=session_store,
+            session_coordinator=coordinator,
+            max_source_bytes=resolved["MAX_SOURCE_BYTES"],
+        ),
+    }
+    host = SimpleNamespace(config=resolved, extensions=extensions)
+    app.state.host_app = host
+    app.state.config = resolved
+    app.state.controls = controls
+    app.state.tsf_bridge = None
+    app.state.get_session_id = get_session_id
+
+
 def _bind_shared_state(app: FastAPI, host_app: Any, get_session_id: Any) -> None:
     """Bind shared host runtime objects onto ``app.state`` without duplicating stores."""
     app.state.host_app = host_app
@@ -170,22 +256,30 @@ def _register_exception_handlers(app: FastAPI) -> None:
 
 
 def create_asgi_app(
-    host_app: Any,
+    host_app: Any = None,
     *,
+    config: dict[str, Any] | None = None,
     get_session_id: Any = None,
     routers: tuple[APIRouter, ...] | None = None,
 ) -> FastAPI:
-    """Create the shared FastAPI application backed by ``host_app`` state."""
+    """Create the shared FastAPI application backed by ``host_app`` or standalone ``config``."""
+
+    def _bind(fastapi_app: FastAPI) -> None:
+        if host_app is not None:
+            _bind_shared_state(fastapi_app, host_app, get_session_id)
+        else:
+            _init_standalone_state(fastapi_app, config or {}, get_session_id)
 
     @asynccontextmanager
     async def _lifespan(fastapi_app: FastAPI):
-        # Ensure shared state is bound when running under a standard ASGI server.
-        _bind_shared_state(fastapi_app, host_app, get_session_id)
+        # Ensure state is bound when running under a standard ASGI server.
+        if getattr(fastapi_app.state, "host_app", None) is None:
+            _bind(fastapi_app)
         yield
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=_lifespan)
     # Direct in-worker ASGI calls do not automatically invoke lifespan events.
-    _bind_shared_state(app, host_app, get_session_id)
+    _bind(app)
     app.add_middleware(_SecurityAndAdmissionMiddleware, fastapi_app=app)
     _register_exception_handlers(app)
 
@@ -193,7 +287,6 @@ def create_asgi_app(
         from fwmigrate.web_api.backup_asgi import router as backup_router
         from fwmigrate.web_api.conversion_asgi import router as conversion_router
         from fwmigrate.web_api.diagnostics_asgi import router as diagnostics_router
-        from fwmigrate.web_api.export_tsf_asgi import router as export_tsf_router
         from fwmigrate.web_api.portable_cli_asgi import router as portable_cli_router
         from fwmigrate.web_api.reference_asgi import router as reference_router
         from fwmigrate.web_api.sanitizer_asgi import router as sanitizer_router
@@ -210,7 +303,6 @@ def create_asgi_app(
             simulators_router,
             conversion_router,
             backup_router,
-            export_tsf_router,
             tsf_router,
         )
     for router in routers:

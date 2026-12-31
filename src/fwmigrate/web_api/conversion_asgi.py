@@ -5,11 +5,11 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from fwmigrate.application.errors import ConflictError, NotFoundError, ValidationError
+from fwmigrate.application.errors import NotFoundError, ValidationError
 from fwmigrate.infrastructure.artifact_storage import artifact_file_for_app
 from fwmigrate.web_api.source_asgi import _analyze
 from fwmigrate.web_asgi import session_id_from
@@ -30,14 +30,14 @@ class ConversionStartRequest(BaseModel):
     source_digest: str | None = None
     source_name: str | None = None
     source: dict[str, Any] | None = None
-    pair: str = ""
+    pair: str = Field(min_length=1)
     scope: str = "full"
     options: dict[str, Any] | None = None
 
 
 class ConversionPatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    revision: int
+    revision: int = Field(ge=1)
     scope: str | None = None
     options: dict[str, Any] | None = None
 
@@ -62,129 +62,78 @@ def _engine(request: Request):
 
 
 def _resolve_entry(request: Request, payload: dict[str, Any], source_vendor: str):
-    source_id = payload.get("source_id") or payload.get("evidence_id")
-    src_payload: dict[str, Any] = {}
-    if source_id:
-        src_payload["evidence_id"] = source_id
-    if payload.get("source_digest"):
-        src_payload["source_digest"] = payload["source_digest"]
-    if payload.get("source_name"):
-        src_payload["source_name"] = payload["source_name"]
-    if payload.get("source") is not None:
-        src_payload["source"] = payload["source"]
-    if not src_payload.get("evidence_id") and not src_payload.get("source_digest") and src_payload.get("source") is None:
+    src = {k: payload[k] for k in ("source_digest", "source_name", "source") if payload.get(k) is not None}
+    if payload.get("source_id") or payload.get("evidence_id"):
+        src["evidence_id"] = payload.get("source_id") or payload.get("evidence_id")
+    if not src.get("evidence_id") and not src.get("source_digest") and src.get("source") is None:
         raise ValidationError("A valid source_id or source payload is required")
-    entry, _ = _analyze(request, src_payload, source_vendor, use_cache=True)
+    entry, _ = _analyze(request, src, source_vendor, use_cache=True)
     return entry
 
 
-def _conv_error(exc: Exception) -> JSONResponse:
-    if isinstance(exc, NotFoundError):
-        return error_json(404, str(exc))
-    if isinstance(exc, ConflictError):
-        return error_json(409, str(exc))
-    if isinstance(exc, (ValidationError, ValueError, TypeError)):
-        return error_json(400, str(exc))
-    return error_json(500, "Conversion request failed")
-
-
 @router.get("/api/conversion/pairs")
-async def conversion_list_pairs(request: Request, source_vendor: str | None = None):
-    return {"success": True, "pairs": _engine(request).list_pairs(source_vendor=source_vendor)}
+async def conversion_list_pairs(source_vendor: str | None = None, engine=Depends(_engine)):
+    return {"success": True, "pairs": engine.list_pairs(source_vendor=source_vendor)}
 
 
 @router.post("/api/conversion")
-async def conversion_start(request: Request, data: ConversionStartRequest):
-    engine = _engine(request)
-    if not data.pair.strip():
-        return error_json(400, "A valid 'pair' identifier is required")
+async def conversion_start(request: Request, data: ConversionStartRequest, engine=Depends(_engine)):
     try:
         reg = engine.registry.get_pair(data.pair)
-    except KeyError:
-        return error_json(404, f"Conversion pair '{data.pair}' is not supported")
-    try:
-        entry = _resolve_entry(request, data.model_dump(), reg.source_vendor)
-        conv = engine.convert(
-            entry, pair_id=reg.pair_id, scope=data.scope, options=data.options, session_id=session_id_from(request),
-        )
-        return JSONResponse(content=conv.to_response(), status_code=201)
-    except Exception as exc:
-        return _conv_error(exc)
+    except KeyError as exc:
+        raise NotFoundError(f"Conversion pair '{data.pair}' is not supported") from exc
+    entry = _resolve_entry(request, data.model_dump(), reg.source_vendor)
+    conv = engine.convert(entry, pair_id=reg.pair_id, scope=data.scope, options=data.options, session_id=session_id_from(request))
+    return JSONResponse(content=conv.to_response(), status_code=201)
 
 
 @router.patch("/api/conversion/{conversion_id}")
-async def conversion_patch(request: Request, conversion_id: str, data: ConversionPatchRequest):
-    if data.revision < 1:
-        return error_json(400, "A positive integer 'revision' is required")
-    session_id = session_id_from(request)
-    engine = _engine(request)
-    try:
-        existing = engine.get_session(conversion_id, session_id=session_id)
-        entry = _resolve_entry(
-            request, {"evidence_id": existing.source_id, "source_digest": existing.source_digest}, existing.source_vendor,
-        )
-        conv = engine.update(
-            conversion_id, expected_revision=data.revision, entry=entry,
-            scope=data.scope, options=data.options, session_id=session_id,
-        )
-        return conv.to_response()
-    except Exception as exc:
-        return _conv_error(exc)
+async def conversion_patch(request: Request, conversion_id: str, data: ConversionPatchRequest, engine=Depends(_engine)):
+    sid = session_id_from(request)
+    existing = engine.get_session(conversion_id, session_id=sid)
+    entry = _resolve_entry(request, {"evidence_id": existing.source_id, "source_digest": existing.source_digest}, existing.source_vendor)
+    return engine.update(
+        conversion_id, expected_revision=data.revision, entry=entry, scope=data.scope, options=data.options, session_id=sid,
+    ).to_response()
 
 
 @router.get("/api/conversion/{conversion_id}/result")
-async def conversion_result(request: Request, conversion_id: str):
-    try:
-        return _engine(request).get_result(conversion_id, session_id=session_id_from(request))
-    except Exception as exc:
-        return _conv_error(exc)
+async def conversion_result(request: Request, conversion_id: str, engine=Depends(_engine)):
+    return engine.get_result(conversion_id, session_id=session_id_from(request))
 
 
 @router.get("/api/conversion/{conversion_id}/cli")
-async def conversion_cli(request: Request, conversion_id: str, revision: int | None = None):
-    if revision is None:
-        return error_json(400, "A valid revision is required")
-    try:
-        out = _engine(request).get_output(conversion_id, expected_revision=revision, session_id=session_id_from(request))
-        return {"conversion_id": out.conversion_id, "revision": out.revision, "commands": out.commands}
-    except Exception as exc:
-        return _conv_error(exc)
+async def conversion_cli(request: Request, conversion_id: str, revision: int, engine=Depends(_engine)):
+    out = engine.get_output(conversion_id, expected_revision=revision, session_id=session_id_from(request))
+    return {"conversion_id": out.conversion_id, "revision": out.revision, "commands": out.commands}
 
 
 @router.get("/api/conversion/{conversion_id}/export")
 async def conversion_export(
-    request: Request,
-    conversion_id: str,
-    format: str = "commands",
-    revision: int | None = None,
+    request: Request, conversion_id: str, format: str = "commands", revision: int | None = None, engine=Depends(_engine),
 ):
     release_export, busy = acquire_export_permit(request)
     if busy is not None:
         return busy
     export_format = format.strip().casefold()
-    session_id = session_id_from(request)
-    engine = _engine(request)
+    sid = session_id_from(request)
     output = None
     try:
         if export_format == "bundle":
-            engine.get_session(conversion_id, session_id=session_id)
+            engine.get_session(conversion_id, session_id=sid)
             output = artifact_file_for_app(request.app.state.host_app)
-        artifact = engine.export(
-            conversion_id, expected_revision=revision, export_format=export_format,
-            session_id=session_id, output=output,
-        )
+        artifact = engine.export(conversion_id, expected_revision=revision, export_format=export_format, session_id=sid, output=output)
         output = None
         return stream_artifact_response(request, artifact, on_close=release_export)
-    except Exception as exc:
+    except BaseException:
         if output is not None:
             output.close()
         release_export()
-        return _conv_error(exc)
+        raise
 
 
 @router.delete("/api/conversion/{conversion_id}")
-async def conversion_delete(request: Request, conversion_id: str):
-    deleted = _engine(request).delete(conversion_id, session_id=session_id_from(request))
-    if not deleted:
+async def conversion_delete(request: Request, conversion_id: str, engine=Depends(_engine)):
+    if not engine.delete(conversion_id, session_id=session_id_from(request)):
         return error_json(404, "Conversion session not found")
     return {"success": True, "deleted": True}

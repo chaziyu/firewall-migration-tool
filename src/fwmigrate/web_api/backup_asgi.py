@@ -7,8 +7,8 @@ from dataclasses import replace
 from typing import Any
 from urllib.parse import unquote
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.infrastructure.artifact_storage import artifact_file_for_app
@@ -28,27 +28,47 @@ _CHECKPOINT_BACKUP_SUFFIXES = (".zip", ".tgz", ".tar.gz")
 def _backup_basename(value: object) -> str | None:
     if not isinstance(value, str) or not value or len(value) > 255:
         return None
-    if any(ord(char) < 32 or ord(char) == 127 for char in value) or "/" in value or "\\" in value or ":" in value:
+    if any(ord(c) < 32 or ord(c) == 127 for c in value) or "/" in value or "\\" in value or ":" in value:
         return None
     return value if value.lower().endswith(_CHECKPOINT_BACKUP_SUFFIXES) else None
 
 
-class FmcWorkspaceRequest(BaseModel):
-    model_config = ConfigDict(extra="allow")
+class FmcRevisionRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
     backup_id: str
+    backup_revision_token: str | None = None
 
 
-def _ensure_offline(request: Request):
+class FmcSelectRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    backup_id: str
+    archive_id: str = Field(pattern=r"^[0-9]{1,20}$")
+    revision: str = Field(pattern=r"^[0-9]{1,20}$")
+    cli_member: str | None = Field(default=None, max_length=4096)
+
+
+class FmcSectionRequest(FmcRevisionRequest):
+    section: str
+    page: dict[str, Any] | None = None
+
+
+class FmcExcelRequest(FmcRevisionRequest):
+    excel_profile: str = "fast"
+
+
+def _require_offline(request: Request) -> None:
     remote_addr = request.client.host if request.client else None
     host_header = request.headers.get("host") or request.url.netloc
     if not is_offline_backup_allowed(
         request.app.state.config, remote_addr=remote_addr, host_url=f"{request.url.scheme}://{host_header}/",
     ):
-        return error_json(403, "Offline backup reading is available only in an offline processing runtime.")
-    return None
+        from fwmigrate.application.errors import AccessDeniedError
+
+        raise AccessDeniedError("Offline backup reading is available only in an offline processing runtime.")
 
 
 def _fmc_workspace(request: Request):
+    _require_offline(request)
     host_app = request.app.state.host_app
     workspace = host_app.extensions.get("fmc_backup_workspace")
     if workspace is not None:
@@ -75,9 +95,7 @@ def _fmc_operation(request: Request):
 
 @router.post("/api/checkpoint-backup/upload")
 async def checkpoint_upload(request: Request):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
+    _require_offline(request)
     mount = mounted_file_from(request)
     if mount is None:
         return error_json(415, "A binary Check Point ZIP or TGZ upload is required.")
@@ -85,8 +103,7 @@ async def checkpoint_upload(request: Request):
     from fwmigrate.collection.source_limits import checkpoint_intake_bytes
 
     limit = checkpoint_intake_bytes(request.app.state.config["MAX_SOURCE_BYTES"])
-    size = path.stat().st_size
-    if not 0 < size <= limit:
+    if not 0 < path.stat().st_size <= limit:
         return error_json(413, "Check Point backup exceeds the upload limit or has no length.")
     encoded_name = request.headers.get("x-source-filename") or str(form.get("filename") or "")
     try:
@@ -121,10 +138,7 @@ async def checkpoint_upload(request: Request):
 
 
 @router.post("/api/fmc-backup/upload")
-async def fmc_upload(request: Request):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
+async def fmc_upload(request: Request, workspace=Depends(_fmc_workspace)):
     mount = mounted_file_from(request)
     if mount is None:
         return error_json(415, "A binary FMC TAR upload is required.")
@@ -132,30 +146,15 @@ async def fmc_upload(request: Request):
     from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import MAX_ARCHIVE_BYTES
 
     try:
-        workspace = _fmc_workspace(request)
-        return {
-            "success": True,
-            **workspace.stage_mounted(session_id_from(request), str(path), max_bytes=MAX_ARCHIVE_BYTES, operation=_fmc_operation(request)),
-        }
+        return {"success": True, **workspace.stage_mounted(session_id_from(request), str(path), max_bytes=MAX_ARCHIVE_BYTES, operation=_fmc_operation(request))}
     except CollectionError as exc:
         return error_json(400, str(exc))
 
 
 @router.post("/api/fmc-backup/select")
-async def fmc_select(request: Request, data: FmcWorkspaceRequest):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
-    payload: dict[str, Any] = data.model_dump()
-    archive_id, revision = payload.get("archive_id"), payload.get("revision")
-    if not all(isinstance(v, str) and v.isascii() and v.isdecimal() and len(v) <= 20 for v in (archive_id, revision)):
-        return error_json(400, "Select a valid archive group and revision.")
-    cli_member = payload.get("cli_member")
-    if cli_member is not None and (not isinstance(cli_member, str) or len(cli_member) > 4096):
-        return error_json(400, "Invalid archived CLI selection.")
+async def fmc_select(request: Request, data: FmcSelectRequest, workspace=Depends(_fmc_workspace)):
     try:
-        op = _fmc_operation(request)
-        entry = _fmc_workspace(request).select(session_id_from(request), data.backup_id, archive_id, revision, cli_member, operation=op)
+        entry = workspace.select(session_id_from(request), data.backup_id, data.archive_id, data.revision, data.cli_member, operation=_fmc_operation(request))
         from fwmigrate.application.source.preview import SourcePreviewService
 
         return SourcePreviewService(dependencies_from(request)).build_preview(entry, defer_details=True)
@@ -164,59 +163,41 @@ async def fmc_select(request: Request, data: FmcWorkspaceRequest):
 
 
 @router.post("/api/fmc-backup/section")
-async def fmc_section(request: Request, data: FmcWorkspaceRequest):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
+async def fmc_section(request: Request, data: FmcSectionRequest, workspace=Depends(_fmc_workspace)):
     from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
 
-    payload = data.model_dump()
-    section_name = payload.get("section")
-    if not is_supported_preview_section("cisco_ftd", section_name):
+    if not is_supported_preview_section("cisco_ftd", data.section):
         return error_json(400, "Unsupported FMC backup preview section.")
     try:
-        entry = _fmc_workspace(request).analysis(session_id_from(request), data.backup_id, payload.get("backup_revision_token"))
+        entry = workspace.analysis(session_id_from(request), data.backup_id, data.backup_revision_token)
         service = SourcePreviewService(dependencies_from(request))
-        if "page" in payload:
-            return service.build_section_page(entry, section_name, payload["page"])
-        return service.build_section(entry, section_name)
+        return service.build_section_page(entry, data.section, data.page) if data.page is not None else service.build_section(entry, data.section)
     except (CollectionError, ValueError) as exc:
         return error_json(400, str(exc))
 
 
 @router.post("/api/fmc-backup/overview")
-async def fmc_overview(request: Request, data: FmcWorkspaceRequest):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
+async def fmc_overview(request: Request, data: FmcRevisionRequest, workspace=Depends(_fmc_workspace)):
     from fwmigrate.application.diagnostics import DiagnosticsService
 
     try:
-        entry = _fmc_workspace(request).analysis(session_id_from(request), data.backup_id, data.model_dump().get("backup_revision_token"))
-        return DiagnosticsService().run_overview(entry)
+        return DiagnosticsService().run_overview(workspace.analysis(session_id_from(request), data.backup_id, data.backup_revision_token))
     except CollectionError as exc:
         return error_json(400, str(exc))
 
 
 @router.post("/api/fmc-backup/audit")
-async def fmc_audit(request: Request, data: FmcWorkspaceRequest):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
+async def fmc_audit(request: Request, data: FmcRevisionRequest, workspace=Depends(_fmc_workspace)):
     from fwmigrate.application.diagnostics import DiagnosticsService
 
     try:
-        entry = _fmc_workspace(request).analysis(session_id_from(request), data.backup_id, data.model_dump().get("backup_revision_token"))
-        return DiagnosticsService().run_security_audit(entry)
+        return DiagnosticsService().run_security_audit(workspace.analysis(session_id_from(request), data.backup_id, data.backup_revision_token))
     except CollectionError as exc:
         return error_json(400, str(exc))
 
 
 @router.post("/api/fmc-backup/excel")
-async def fmc_excel(request: Request, data: FmcWorkspaceRequest):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
+async def fmc_excel(request: Request, data: FmcExcelRequest, workspace=Depends(_fmc_workspace)):
     release_export, busy = acquire_export_permit(request)
     if busy is not None:
         return busy
@@ -225,13 +206,12 @@ async def fmc_excel(request: Request, data: FmcWorkspaceRequest):
         from fwmigrate.application.source.export import SourceExportService
         from fwmigrate.source_reporting import ExcelExportProfile
 
-        payload = data.model_dump()
         try:
-            profile = ExcelExportProfile(payload.get("excel_profile", "fast"))
+            profile = ExcelExportProfile(data.excel_profile)
         except (ValueError, TypeError):
             release_export()
             return error_json(400, "Invalid workbook profile.")
-        entry = _fmc_workspace(request).analysis(session_id_from(request), data.backup_id, payload.get("backup_revision_token"))
+        entry = workspace.analysis(session_id_from(request), data.backup_id, data.backup_revision_token)
         output = artifact_file_for_app(request.app.state.host_app)
         artifact = SourceExportService(dependencies_from(request)).export_excel(entry, profile=profile, output=output)
         output = None
@@ -249,9 +229,6 @@ async def fmc_excel(request: Request, data: FmcWorkspaceRequest):
 
 
 @router.delete("/api/fmc-backup/{token}")
-async def fmc_delete(request: Request, token: str):
-    denied = _ensure_offline(request)
-    if denied is not None:
-        return denied
-    _fmc_workspace(request).delete(session_id_from(request), token)
+async def fmc_delete(request: Request, token: str, workspace=Depends(_fmc_workspace)):
+    workspace.delete(session_id_from(request), token)
     return {"success": True}

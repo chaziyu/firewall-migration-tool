@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from fwmigrate.application.errors import AccessDeniedError, ValidationError
@@ -15,6 +17,7 @@ from fwmigrate.web_support.asgi_transport import (
     error_json,
     mounted_file_from,
     stream_artifact_response,
+    stream_file_response,
 )
 
 router = APIRouter()
@@ -63,6 +66,46 @@ def _require_scan_owner(request: Request, ctx: dict[str, Any], scan_id: str) -> 
         owner = ctx["scan_owners"].get(scan_id)
     if owner is not None and owner != caller:
         raise AccessDeniedError("Access denied for this TSF scan.")
+
+
+@router.post("/api/tsf/upload")
+async def tsf_upload(request: Request):
+    bridge = request.app.state.tsf_bridge
+    mount = mounted_file_from(request)
+    if bridge is None or mount is None:
+        return error_json(400, "A TSF (.zip, .tgz, .tar.gz) file is required.")
+    from fwmigrate.application.tsf.ingestion import TsfBusyError
+
+    path, form = mount
+    try:
+        payload = bridge["start_upload"](
+            str(form.get("filename") or ""),
+            owner=session_id_from(request),
+            mounted_path=Path(path),
+            progress=request.scope.get("fwmigrate.browser_progress"),
+        )
+        return JSONResponse(content=payload, status_code=202)
+    except TsfBusyError as exc:
+        return error_json(429, str(exc), error_code="tsf_busy", headers={"Retry-After": "5"})
+    except (RuntimeError, OSError):
+        return error_json(500, "Failed to open TSF archive.")
+
+
+@router.get("/api/tsf/download")
+async def tsf_download(request: Request, session_id: str = "", path: str = ""):
+    bridge = request.app.state.tsf_bridge
+    if bridge is None:
+        return error_json(503, "TSF service is unavailable.")
+    resolved, download_name, readers = bridge["resolve_download"](session_id, path, caller=session_id_from(request))
+    try:
+        return stream_file_response(
+            resolved,
+            filename=download_name,
+            on_close=(readers.close if isinstance(readers, ExitStack) else None),
+        )
+    except BaseException:
+        readers.close()
+        raise
 
 
 @router.get("/api/tsf/progress/{job_id}")
