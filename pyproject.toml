@@ -32,9 +32,12 @@ dev = [
     "ruff>=0.16.10,<0.18",
     "psutil>=7.2.2",
     "waitress==3.0.2",
+    "uvicorn>=0.30",
+    "httpx>=0.28",
 ]
 desktop = [
     "waitress==3.0.2",
+    "uvicorn>=0.30",
 ]
 collection = [
     "netmiko>=4.8.0",

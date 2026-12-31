@@ -84,13 +84,109 @@ def _fmc_workspace(request: Request):
     return workspace
 
 
+def _fmc_operations(request: Request):
+    host_app = request.app.state.host_app
+    ops = host_app.extensions.get("fmc_backup_operations")
+    if ops is None:
+        from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperations
+
+        ops = BackupOperations()
+        host_app.extensions["fmc_backup_operations"] = ops
+    return ops
+
+
 def _fmc_operation(request: Request):
     progress = request.scope.get("fwmigrate.browser_progress")
     if request.app.state.config.get("BROWSER_RUNTIME") and progress is not None:
         from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperation
 
         return BackupOperation(session_id_from(request), progress=progress)
-    return None
+    token = request.headers.get("x-fmc-operation")
+    if token is None:
+        return None
+    op = _fmc_operations(request).get(session_id_from(request), token)
+    op.check()
+    return op
+
+
+@router.post("/api/fmc-backup/operation")
+async def fmc_start_operation(request: Request):
+    _require_offline(request)
+    return {"success": True, "operation_id": _fmc_operations(request).start(session_id_from(request))}
+
+
+@router.get("/api/fmc-backup/operation/{token}")
+async def fmc_operation_progress(request: Request, token: str):
+    _require_offline(request)
+    return {"success": True, **_fmc_operations(request).get(session_id_from(request), token).snapshot()}
+
+
+@router.delete("/api/fmc-backup/operation/{token}")
+async def fmc_finish_operation(request: Request, token: str):
+    _require_offline(request)
+    _fmc_operations(request).finish(session_id_from(request), token)
+    return {"success": True}
+
+
+@router.post("/api/fmc-backup/open-local")
+async def fmc_open_local(request: Request, workspace=Depends(_fmc_workspace)):
+    consume = request.scope.get("fwmigrate.consume_fmc_file")
+    if not request.scope.get("fwmigrate.authenticated_desktop") or not callable(consume):
+        return error_json(403, "Native FMC file selection is unavailable.")
+    body = await request.json()
+    token = body.get("file_token") if isinstance(body, dict) else None
+    if not isinstance(token, str) or len(token) != 32:
+        return error_json(400, "Invalid native FMC file token.")
+    selected = consume(token)
+    if selected is None:
+        return error_json(400, "Native FMC file selection expired or changed.")
+    path, identity = selected
+    from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import MAX_ARCHIVE_BYTES
+
+    try:
+        return {"success": True, **workspace.stage_mounted(session_id_from(request), path, max_bytes=MAX_ARCHIVE_BYTES, expected_identity=identity, operation=_fmc_operation(request))}
+    except CollectionError as exc:
+        return error_json(400, str(exc))
+
+
+@router.post("/api/checkpoint-backup/open-local")
+async def checkpoint_open_local(request: Request):
+    _require_offline(request)
+    consume = request.scope.get("fwmigrate.consume_local_file")
+    if not request.scope.get("fwmigrate.authenticated_desktop") or not callable(consume):
+        return error_json(403, "Native Check Point file selection is unavailable.")
+    from fwmigrate.collection.source_limits import checkpoint_intake_bytes
+    from fwmigrate.web_support.file_source import open_local_file_token
+
+    body = await request.json()
+    token = body.get("file_token") if isinstance(body, dict) else None
+    limit = checkpoint_intake_bytes(request.app.state.config["MAX_SOURCE_BYTES"])
+    try:
+        with open_local_file_token(token, consume, max_bytes=limit, allowed_suffixes=_CHECKPOINT_BACKUP_SUFFIXES) as (path, stream):
+            from fwmigrate.application.source.intake import SourceIntakeService
+            from fwmigrate.application.source.preview import SourcePreviewService
+            from fwmigrate.collection.checkpoint.backup_archive import read_checkpoint_backup_bundle
+            from fwmigrate.collection.snapshot import prepare_collected_bundle_data
+
+            collected, bundle = read_checkpoint_backup_bundle(stream)
+            name = _backup_basename(path.name)
+            if name:
+                collected = replace(collected, source_name=name)
+            snapshot, validated, sanitized_bundle = prepare_collected_bundle_data(collected, bundle)
+            deps = dependencies_from(request)
+            entry = SourceIntakeService(deps).analyze_text(
+                validated.vendor_id, validated.source_text,
+                source_name=validated.source_name, collection_status=validated.status,
+                evidence=snapshot, session_id=session_id_from(request), use_cache=True,
+                parsed_source=sanitized_bundle,
+            )
+            return SourcePreviewService(deps).build_preview(entry, defer_details=True)
+    except PermissionError:
+        return error_json(403, "Native Check Point file selection is unavailable.")
+    except CollectionError as exc:
+        return error_json(400, str(exc))
+    except ValueError:
+        return error_json(400, "Check Point backup evidence exceeds limits or is invalid.")
 
 
 @router.post("/api/checkpoint-backup/upload")
