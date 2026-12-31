@@ -33,14 +33,14 @@ def test_native_parser_entry_point_delegates_and_returns_tree(monkeypatch):
     if os.environ.get("FWMIGRATE_NATIVE_MODE") == "off":
         pytest.skip("Native parser delegation is covered by the required-native job")
     native = pytest.importorskip("fwmigrate.vendors.fortigate._fortigate_native")
-    original = native.parse_fortigate_config
+    original = native.parse_fortigate_compact
     calls = []
 
     def delegated(*args):
         calls.append(args[0])
         return original(*args)
 
-    monkeypatch.setattr(native, "parse_fortigate_config", delegated)
+    monkeypatch.setattr(native, "parse_fortigate_compact", delegated)
     tree = fortigate_parser.parse_fortigate_config(
         "config system interface\n edit wan1\n set ip 192.0.2.1 255.255.255.0\n next\nend\n"
     )
@@ -291,7 +291,7 @@ def test_native_command_evaluation_matches_python_and_uses_fast_path(monkeypatch
         "declared_fields": {"members", "enabled", "comment", "priority", "ports", "overlap"},
     }
     original = [CommandNode(c.operation, c.key, list(c.values)) for c in commands]
-    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None)
+    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: None)
     expected = command_evaluator.evaluate_commands(commands, **fields)
     calls = []
 
@@ -299,7 +299,7 @@ def test_native_command_evaluation_matches_python_and_uses_fast_path(monkeypatch
         calls.append(args)
         return native.evaluate_commands(*args)
 
-    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", native_call)
+    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: native_call)
     actual = command_evaluator.evaluate_commands(commands, **fields)
 
     assert calls
@@ -369,7 +369,7 @@ def test_native_command_evaluation_declines_malformed_integer_and_python_fallbac
         commands, CommandNode, set(), {"priority"}, set(), set(), {"priority"}
     ) is NotImplemented
 
-    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", native.evaluate_commands)
+    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: native.evaluate_commands)
     result = command_evaluator.evaluate_commands(commands, integer_fields={"priority"})
     assert result.values == {}
     assert result.untyped_values == {"unparsed_priority": "not-an-int"}
@@ -378,7 +378,7 @@ def test_native_command_evaluation_declines_malformed_integer_and_python_fallbac
 @pytest.mark.fallback
 def test_command_evaluation_falls_back_when_native_method_is_absent(monkeypatch):
     commands = [CommandNode("set", "members", ["alice"])]
-    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None)
+    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: None)
 
     result = command_evaluator.evaluate_commands(commands, list_fields={"members"})
 
@@ -390,7 +390,7 @@ def test_command_evaluation_keeps_generators_on_python_path(monkeypatch):
     def fail_if_called(*_args):
         raise AssertionError("native path used for generator")
 
-    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", fail_if_called)
+    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: fail_if_called)
     commands = (node for node in [CommandNode("set", "members", ["alice"])])
 
     result = command_evaluator.evaluate_commands(commands, list_fields={"members"})

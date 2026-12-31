@@ -1,35 +1,34 @@
 #include "compact_ast.h"
 
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
 namespace fwmigrate::fortigate::parsing {
 
-CompactSlice CompactAST::MakeSlice(std::string_view sv) {
-    const char* base = source.data();
-    const char* end = base + source.size();
-    if (!sv.empty() && sv.data() >= base && sv.data() + sv.size() <= end) {
-        return CompactSlice{
-            static_cast<uint32_t>(sv.data() - base),
-            static_cast<uint32_t>(sv.size()),
-            false,
-        };
-    }
-    if (sv.empty()) {
-        return CompactSlice{0, 0, false};
-    }
-    const uint32_t idx = static_cast<uint32_t>(owned_strings.size());
-    owned_strings.emplace_back(sv.data(), sv.size());
-    return CompactSlice{idx, static_cast<uint32_t>(sv.size()), true};
+uint32_t CompactAST::CheckedU32(size_t value) {
+    if (value > std::numeric_limits<uint32_t>::max())
+        throw std::overflow_error("Compact AST exceeds 32-bit storage limits");
+    return static_cast<uint32_t>(value);
 }
 
-CompactSlice CompactAST::MakeOwnedSlice(std::string s) {
-    if (s.empty()) {
-        return CompactSlice{0, 0, false};
-    }
-    const uint32_t idx = static_cast<uint32_t>(owned_strings.size());
-    const uint32_t len = static_cast<uint32_t>(s.size());
-    owned_strings.push_back(std::move(s));
+CompactSlice CompactAST::StoreSource(SourceSpan span) {
+    if (span.offset > source.size() || span.length > source.size() - span.offset)
+        throw std::out_of_range("Invalid source span");
+    return {CheckedU32(span.offset), CheckedU32(span.length), false};
+}
+
+CompactSlice CompactAST::StoreOwned(std::string value) {
+    if (value.empty()) return {};
+    const uint32_t idx = CheckedU32(owned_strings.size());
+    const uint32_t len = CheckedU32(value.size());
+    owned_strings.push_back(std::move(value));
     return CompactSlice{idx, len, true};
+}
+
+CompactSlice CompactAST::Store(Argument arg) {
+    if (auto* span = std::get_if<SourceSpan>(&arg)) return StoreSource(*span);
+    return StoreOwned(std::move(std::get<std::string>(arg)));
 }
 
 std::string_view CompactAST::View(const CompactSlice& s) const noexcept {
@@ -58,10 +57,12 @@ void CompactAST::Release() noexcept {
 }
 
 size_t CompactAST::MemoryUsageBytes() const noexcept {
-    size_t total = sizeof(CompactAST) + source.capacity();
+    const size_t inline_capacity = std::string().capacity();
+    size_t total = sizeof(CompactAST);
+    if (source.capacity() > inline_capacity) total += source.capacity() + 1;
     total += owned_strings.capacity() * sizeof(std::string);
     for (const auto& s : owned_strings) {
-        if (s.capacity() > sizeof(std::string)) total += s.capacity() + 1;
+        if (s.capacity() > inline_capacity) total += s.capacity() + 1;
     }
     total += value_slices.capacity() * sizeof(CompactSlice);
     total += commands.capacity() * sizeof(CompactCommand);

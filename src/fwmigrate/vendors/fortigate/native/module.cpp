@@ -8,12 +8,13 @@ namespace {
 using namespace fwmigrate::fortigate::bindings;
 
 PyMethodDef kMethods[] = {
-    {"parse_fortigate_config", PyParseFortiGateConfig, METH_VARARGS, "Tokenize and parse FortiGate CLI text in C++17."},
     {"parse_fortigate_compact", PyParseFortiGateCompact, METH_VARARGS, "Tokenize and parse FortiGate CLI text into a compact native AST capsule."},
     {"compact_get_top_info", PyCompactGetTopInfo, METH_O, "Return (top_config_ids, top_comments, top_unknown_ids) from compact AST."},
     {"compact_get_config_info", PyCompactGetConfigInfo, METH_VARARGS, "Return config metadata and child IDs from compact AST."},
     {"compact_get_edit_info", PyCompactGetEditInfo, METH_VARARGS, "Return edit metadata and child IDs from compact AST."},
     {"compact_get_commands", PyCompactGetCommands, METH_VARARGS, "Materialize command nodes for one config or edit block."},
+    {"compact_get_comments", PyCompactGetComments, METH_VARARGS, "Materialize comments for one config or edit block."},
+    {"compact_get_unknown_commands", PyCompactGetUnknownCommands, METH_VARARGS, "Materialize top-level unknown commands."},
     {"compact_memory_usage_bytes", PyCompactMemoryUsageBytes, METH_O, "Return native compact AST memory usage in bytes."},
     {"compact_release", PyCompactRelease, METH_O, "Release compact AST native buffers immediately."},
     {"evaluate_commands", PyEvaluateCommands, METH_VARARGS, "Evaluate ordinary FortiGate command nodes in C++."},

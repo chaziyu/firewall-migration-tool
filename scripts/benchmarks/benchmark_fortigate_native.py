@@ -24,16 +24,9 @@ import psutil
 
 from fwmigrate.vendors.fortigate import command_evaluator
 from fwmigrate.vendors.fortigate.compact_ast import CompactFortiGateTree
-from fwmigrate.vendors.fortigate.nodes import (
-    CommandNode,
-    CommentNode,
-    ConfigNode,
-    EditNode,
-    FortiGateConfigTree,
-    UnknownCommandNode,
-)
-from fwmigrate.vendors.fortigate.parser import FortiGateParser, ParserError
-from fwmigrate.vendors.fortigate.tokenizer import FortiGateTokenizer, TokenizerError
+from fwmigrate.vendors.fortigate.nodes import CommandNode
+from fwmigrate.vendors.fortigate.parser import ParserError, parse_fortigate_config
+from fwmigrate.vendors.fortigate.tokenizer import TokenizerError
 from fwmigrate.vendors.fortigate import _fortigate_native as fg_native
 
 
@@ -117,26 +110,14 @@ def _build_eval_commands(count: int) -> list[CommandNode]:
 
 def _run_parse_bench(text: str, *, warmups: int, samples: int) -> dict[str, Any]:
     proc = psutil.Process(os.getpid())
-    full_args = (
-        text,
-        FortiGateConfigTree,
-        ConfigNode,
-        EditNode,
-        CommandNode,
-        UnknownCommandNode,
-        CommentNode,
-        TokenizerError,
-        ParserError,
-    )
-
     for _ in range(warmups):
-        _ = fg_native.parse_fortigate_config(*full_args)
+        _ = parse_fortigate_config(text)
     full_ms: list[float] = []
     gc.collect()
     tracemalloc.start()
     for _ in range(samples):
         t0 = time.perf_counter()
-        tree = fg_native.parse_fortigate_config(*full_args)
+        tree = parse_fortigate_config(text)
         t1 = time.perf_counter()
         full_ms.append((t1 - t0) * 1000.0)
         del tree
@@ -191,18 +172,7 @@ def _check_parity() -> dict[str, Any]:
         "end",
         "unknown_top arg1 arg2",
     ])
-    py_tree = FortiGateParser(FortiGateTokenizer(sample)).parse()
-    full_tree = fg_native.parse_fortigate_config(
-        sample,
-        FortiGateConfigTree,
-        ConfigNode,
-        EditNode,
-        CommandNode,
-        UnknownCommandNode,
-        CommentNode,
-        TokenizerError,
-        ParserError,
-    )
+    full_tree = parse_fortigate_config(sample)
     cap = fg_native.parse_fortigate_compact(sample, TokenizerError, ParserError)
     compact_tree = CompactFortiGateTree(fg_native, cap)
 
@@ -212,6 +182,7 @@ def _check_parity() -> dict[str, Any]:
             cfg.start_line_number,
             cfg.end_line_number,
             [(c.operation if isinstance(c, CommandNode) else c.keyword, getattr(c, "key", None), tuple(c.values), c.line_number) for c in cfg.commands],
+            [(c.value, c.line_number) for c in cfg.comments],
             [_sig_edit(e) for e in cfg.edits],
             [_sig_cfg(ch) for ch in cfg.children],
         )
@@ -222,6 +193,7 @@ def _check_parity() -> dict[str, Any]:
             ed.start_line_number,
             ed.end_line_number,
             [(c.operation if isinstance(c, CommandNode) else c.keyword, getattr(c, "key", None), tuple(c.values), c.line_number) for c in ed.commands],
+            [(c.value, c.line_number) for c in ed.comments],
             [_sig_cfg(ch) for ch in ed.children],
         )
 
@@ -232,7 +204,6 @@ def _check_parity() -> dict[str, Any]:
             [(u.keyword, tuple(u.values), u.line_number) for u in tree.unknown_commands],
         )
 
-    sig_py = _sig_tree(py_tree)
     sig_full = _sig_tree(full_tree)
     sig_compact = _sig_tree(compact_tree)
     compact_has_unknown = bool(compact_tree.has_top_level_unknown_commands)
@@ -249,7 +220,7 @@ def _check_parity() -> dict[str, Any]:
     )
     from unittest.mock import patch
 
-    with patch.object(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None):
+    with patch.object(command_evaluator, "_native_evaluate_commands", return_value=None):
         py_eval = command_evaluator.evaluate_commands(
             cmds,
             list_fields=list_fields,
@@ -267,9 +238,8 @@ def _check_parity() -> dict[str, Any]:
     )
 
     return {
-        "parser_py_vs_full_match": sig_py == sig_full,
-        "parser_py_vs_compact_match": (
-            sig_py[:2] == sig_compact[:2] and compact_has_unknown == bool(py_tree.unknown_commands)
+        "parser_full_vs_compact_match": (
+            sig_full == sig_compact and compact_has_unknown == bool(full_tree.unknown_commands)
         ),
         "compact_preserves_top_unknown_flag": compact_has_unknown,
         "evaluator_py_vs_native_match": eval_ok,

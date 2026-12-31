@@ -21,6 +21,8 @@ def extract_fortigate_config(
     metrics: SourceReportMetrics | None = None,
 ) -> ExtractionResult:
     """Extract explicit source state without resolving or deriving vendor semantics."""
+    index = None
+    cache = None
     try:
         source = FortiGateConfig()
         started = perf_counter() if metrics is not None else None
@@ -29,7 +31,8 @@ def extract_fortigate_config(
             metrics.add("fortigate_section_index", (perf_counter() - started) * 1000)
             metrics.set_metadata("section_index_entries", len(index.entries))
 
-        with use_evaluation_cache(CommandEvaluationCache()):
+        cache = CommandEvaluationCache()
+        with use_evaluation_cache(cache):
             started = perf_counter() if metrics is not None else None
             for binding in BINDINGS:
                 binding.execute(index, source)
@@ -57,6 +60,9 @@ def extract_fortigate_config(
             source_metadata=capture_source_metadata(tree, index=index),
         )
     finally:
+        if cache is not None:
+            cache.clear()
+        index = None
         release = getattr(tree, "release", None)
         if callable(release):
             release()

@@ -21,6 +21,11 @@ class CommandEvaluationCache:
     )
     _owners: dict[int, object] = field(default_factory=dict)
 
+    def clear(self) -> None:
+        """Drop extraction-scoped evaluations and their node owners."""
+        self._values.clear()
+        self._owners.clear()
+
     def get(self, kind: str, section_path: str, node: object):
         return self._values.get((kind, section_path, id(node)))
 

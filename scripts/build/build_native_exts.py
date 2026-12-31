@@ -80,9 +80,8 @@ _EXTENSIONS: tuple[NativeExtensionSpec, ...] = (
         (
             ROOT / "src/fwmigrate/vendors/fortigate/native/module.cpp",
             ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/tokenizer.cpp",
-            ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/object_parser.cpp",
             ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/compact_ast.cpp",
-            ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/compact_parser.cpp",
+            ROOT / "src/fwmigrate/vendors/fortigate/native/parsing/parser.cpp",
             ROOT / "src/fwmigrate/vendors/fortigate/native/bindings/compact_ast_bindings.cpp",
             ROOT / "src/fwmigrate/vendors/fortigate/native/extraction/command_evaluator.cpp",
         ),

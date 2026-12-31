@@ -16,7 +16,6 @@ from fwmigrate.vendors.fortigate.model.switching.managed_switch import FGManaged
 from fwmigrate.vendors.fortigate.relationships.topology.managed_switches import build_managed_switch_topology
 from fwmigrate.vendors.fortigate.relationships.references import ReferenceKind, build_reference_index
 from fwmigrate.vendors.fortigate.source_report import FortiGateSourceReporter
-from fwmigrate.vendors.fortigate import parser as parser_module
 from fwmigrate.vendors.fortigate import command_evaluator
 
 
@@ -442,14 +441,10 @@ def test_managed_switch_relationships_match_native_and_python_execution(monkeypa
     from fwmigrate.sanitization import secret_redaction
     from fwmigrate.analysis.objects import ip_match
 
-    if parser_module._fortigate_native is None:
-        pytest.skip("FortiGate native parser is not built in this environment")
-    monkeypatch.setattr(parser_module, "_fortigate_native", native)
-    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", native.evaluate_commands)
+    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: native.evaluate_commands)
     native_result = _analysis()
 
-    monkeypatch.setattr(parser_module, "_fortigate_native", None)
-    monkeypatch.setattr(command_evaluator, "_NATIVE_EVALUATE_COMMANDS", None)
+    monkeypatch.setattr(command_evaluator, "_native_evaluate_commands", lambda: None)
     python_result = _analysis()
     assert native_result.extracted.config == python_result.extracted.config
     assert native_result.extracted.source_metadata == python_result.extracted.source_metadata

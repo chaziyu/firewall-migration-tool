@@ -1,343 +1,222 @@
 #include "tokenizer.h"
 
-#include <cctype>
-#include <string>
-#include <string_view>
 #include <utility>
-#include <vector>
 
 namespace fwmigrate::fortigate::parsing {
-
 namespace {
 
-inline bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view lower_b) noexcept {
-    if (a.size() != lower_b.size()) {
-        return false;
-    }
-    for (size_t i = 0; i < a.size(); ++i) {
-        unsigned char c = static_cast<unsigned char>(a[i]);
-        if (c >= 'A' && c <= 'Z') {
-            c = static_cast<unsigned char>(c + ('a' - 'A'));
-        }
-        if (static_cast<char>(c) != lower_b[i]) {
-            return false;
-        }
-    }
-    return true;
+bool IsLineBreak(char ch) noexcept {
+    return ch == '\n' || ch == '\r' || ch == '\v' || ch == '\f';
 }
 
-TokType ClassifyKeyword(std::string_view s) noexcept {
-    switch (s.size()) {
-        case 3:
-            if (EqualsIgnoreCaseAscii(s, "set")) return TokType::SET;
-            if (EqualsIgnoreCaseAscii(s, "end")) return TokType::END;
-            break;
-        case 4:
-            if (EqualsIgnoreCaseAscii(s, "edit")) return TokType::EDIT;
-            if (EqualsIgnoreCaseAscii(s, "next")) return TokType::NEXT;
-            break;
-        case 5:
-            if (EqualsIgnoreCaseAscii(s, "unset")) return TokType::UNSET;
-            break;
-        case 6:
-            if (EqualsIgnoreCaseAscii(s, "config")) return TokType::CONFIG;
-            if (EqualsIgnoreCaseAscii(s, "append")) return TokType::APPEND;
-            break;
-        default:
-            break;
-    }
-    return TokType::UNKNOWN;
+bool IsSpace(char ch) noexcept {
+    return ch == ' ' || ch == '\t';
 }
 
-inline bool IsSpaceTab(char c) noexcept {
-    return c == ' ' || c == '\t';
+bool IsWordCharacter(char ch) noexcept {
+    return !IsSpace(ch) && !IsLineBreak(ch) && ch != '"' && ch != '\'' && ch != '\\';
 }
 
-inline bool IsAsciiWhitespace(char c) noexcept {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
-}
-
-std::string_view TrimAscii(std::string_view s) noexcept {
-    while (!s.empty() && IsAsciiWhitespace(s.front())) {
-        s.remove_prefix(1);
+// Preserve the original evidence for an unfinished logical command.
+std::string UnfinishedSource(std::string_view source) {
+    std::string result;
+    for (size_t i = 0; i < source.size(); ++i) {
+        char ch = source[i];
+        if (ch == '\r') {
+            if (i + 1 < source.size() && source[i + 1] == '\n') ++i;
+            ch = '\n';
+        }
+        if (ch == '\n' && i + 1 == source.size()) break;
+        result.push_back(ch);
+        if ((ch == '\v' || ch == '\f') && i + 1 < source.size()) result.push_back('\n');
     }
-    while (!s.empty() && IsAsciiWhitespace(s.back())) {
-        s.remove_suffix(1);
-    }
-    return s;
-}
-
-void SplitWhitespaceParts(std::string_view line, std::vector<std::string>& out) {
-    out.clear();
-    size_t i = 0;
-    const size_t n = line.size();
-    while (i < n) {
-        while (i < n && IsAsciiWhitespace(line[i])) {
-            ++i;
-        }
-        if (i >= n) {
-            break;
-        }
-        size_t j = i;
-        while (j < n && !IsAsciiWhitespace(line[j])) {
-            ++j;
-        }
-        out.emplace_back(line.substr(i, j - i));
-        i = j;
-    }
-}
-
-bool TrySplitSimpleQuoted(std::string_view line, std::vector<std::string>& out) {
-    out.clear();
-    size_t i = 0;
-    const size_t n = line.size();
-    while (i < n) {
-        while (i < n && IsSpaceTab(line[i])) {
-            ++i;
-        }
-        if (i >= n) {
-            break;
-        }
-        if (line[i] == '"') {
-            const size_t close = line.find('"', i + 1);
-            if (close == std::string_view::npos) {
-                return false;
-            }
-            if (close + 1 < n && !IsSpaceTab(line[close + 1])) {
-                return false;
-            }
-            out.emplace_back(line.substr(i + 1, close - (i + 1)));
-            i = close + 1;
-        } else {
-            size_t j = i;
-            while (j < n && !IsSpaceTab(line[j])) {
-                if (line[j] == '"' || line[j] == '\'' || line[j] == '\\' ||
-                    line[j] == '\r' || line[j] == '\n' || line[j] == '\v' || line[j] == '\f') {
-                    return false;
-                }
-                ++j;
-            }
-            out.emplace_back(line.substr(i, j - i));
-            i = j;
-        }
-    }
-    return true;
-}
-
-void ScanLexicalState(std::string_view text, char& quote, bool& escaped) noexcept {
-    for (char ch : text) {
-        if (escaped) {
-            escaped = false;
-            continue;
-        }
-        if (quote == '\'') {
-            if (ch == '\'') {
-                quote = '\0';
-            }
-            continue;
-        }
-        if (ch == '\\') {
-            escaped = true;
-        } else if (quote == '\0' && (ch == '"' || ch == '\'')) {
-            quote = ch;
-        } else if (quote == '"' && ch == '"') {
-            quote = '\0';
-        }
-    }
-}
-
-// POSIX shlex(posix=True, whitespace_split=True, commenters="")
-bool SplitShlexPosix(std::string_view cmd, std::vector<std::string>& out, std::string& err_msg) {
-    out.clear();
-    std::string current;
-    bool has_token = false;
-    char quote = '\0';
-    bool escaped = false;
-
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char ch = cmd[i];
-        if (escaped) {
-            if (quote == '"' && ch != '"' && ch != '\\') {
-                current.push_back('\\');
-            }
-            if (ch != '\n' || quote != '\0') {
-                current.push_back(ch);
-            }
-            escaped = false;
-            has_token = true;
-            continue;
-        }
-        if (quote == '\'') {
-            if (ch == '\'') {
-                quote = '\0';
-            } else {
-                current.push_back(ch);
-            }
-            has_token = true;
-            continue;
-        }
-        if (quote == '"') {
-            if (ch == '"') {
-                quote = '\0';
-            } else if (ch == '\\') {
-                escaped = true;
-            } else {
-                current.push_back(ch);
-            }
-            has_token = true;
-            continue;
-        }
-        if (IsAsciiWhitespace(ch)) {
-            if (has_token) {
-                out.push_back(std::move(current));
-                current.clear();
-                has_token = false;
-            }
-            continue;
-        }
-        if (ch == '\\') {
-            escaped = true;
-            has_token = true;
-        } else if (ch == '"' || ch == '\'') {
-            quote = ch;
-            has_token = true;
-        } else {
-            current.push_back(ch);
-            has_token = true;
-        }
-    }
-    if (quote != '\0') {
-        err_msg = "No closing quotation";
-        return false;
-    }
-    if (escaped) {
-        err_msg = "No escaped character";
-        return false;
-    }
-    if (has_token) {
-        out.push_back(std::move(current));
-    }
-    return true;
-}
-
-void EmitParts(const std::vector<std::string>& parts, Py_ssize_t line_no, std::vector<NativeToken>& tokens) {
-    if (parts.empty()) {
-        return;
-    }
-    tokens.push_back(NativeToken{ClassifyKeyword(parts[0]), parts[0], line_no});
-    for (size_t i = 1; i < parts.size(); ++i) {
-        tokens.push_back(NativeToken{TokType::STRING, parts[i], line_no});
-    }
+    return result;
 }
 
 }  // namespace
 
-bool TokenizeFortiGate(
-    std::string_view text,
-    std::vector<NativeToken>& tokens,
-    std::string& out_err) {
-    tokens.reserve(text.size() / 12 + 16);
-    std::vector<std::string_view> logical_lines;
-    Py_ssize_t start_line = 0;
+Tokenizer::Tokenizer(std::string_view text) : text_(text) {
+    if (text_.size() >= 3 && text_.substr(0, 3) == "\xEF\xBB\xBF") {
+        pos_ = line_start_ = 3;
+    }
+}
+
+const LogicalCommand* Tokenizer::Peek() {
+    if (!current_ && !finished_) {
+        current_ = NextCommand();
+        if (!current_) finished_ = true;
+    }
+    return current_ ? &*current_ : nullptr;
+}
+
+LogicalCommand Tokenizer::Take() {
+    if (!Peek()) throw ParseException("Unexpected end of command stream");
+    LogicalCommand command = std::move(*current_);
+    current_.reset();
+    return command;
+}
+
+std::optional<LogicalCommand> Tokenizer::NextCommand() {
+    LogicalCommand cmd;
+    Argument word = SourceSpan{};
+    auto append_source = [&](size_t offset, size_t length) {
+        if (auto* span = std::get_if<SourceSpan>(&word)) {
+            if (span->length == 0) {
+                *span = {offset, length};
+                return;
+            }
+            if (span->offset + span->length == offset) {
+                span->length += length;
+                return;
+            }
+            std::string decoded(text_.substr(span->offset, span->length));
+            decoded.append(text_.substr(offset, length));
+            word = std::move(decoded);
+        } else {
+            std::get<std::string>(word).append(text_.substr(offset, length));
+        }
+    };
+    auto append_decoded = [&](char value) {
+        if (auto* span = std::get_if<SourceSpan>(&word)) {
+            std::string decoded(text_.substr(span->offset, span->length));
+            decoded.push_back(value);
+            word = std::move(decoded);
+        } else {
+            std::get<std::string>(word).push_back(value);
+        }
+    };
     char quote = '\0';
     bool escaped = false;
-    std::vector<std::string> parts;
-    std::string logical_buf;
+    bool active = false;
+    bool comment = false;
+    size_t raw_start = line_start_;
 
-    size_t pos = 0;
-    const size_t n = text.size();
-    Py_ssize_t line_no = 1;
-
-    while (pos < n) {
-        size_t line_end = pos;
-        while (line_end < n && text[line_end] != '\n' && text[line_end] != '\r') {
-            ++line_end;
-        }
-        std::string_view physical_line(text.data() + pos, line_end - pos);
-        bool has_newline = false;
-        if (line_end < n) {
-            has_newline = true;
-            if (text[line_end] == '\r' && line_end + 1 < n && text[line_end + 1] == '\n') {
-                pos = line_end + 2;
-            } else {
-                pos = line_end + 1;
-            }
+    // An empty quoted keyword is still a completed word.
+    bool have_keyword = false;
+    auto finish_word = [&]() {
+        if (!active) return;
+        if (!have_keyword) {
+            cmd.keyword = std::string(ArgumentView(word, text_));
+            if (const auto* span = std::get_if<SourceSpan>(&word)) cmd.keyword_source = *span;
+            have_keyword = true;
         } else {
-            pos = n;
+            cmd.args.push_back(std::move(word));
         }
+        word = SourceSpan{};
+        active = false;
+    };
+    auto finish_comment = [&]() {
+        auto span = std::get<SourceSpan>(word);
+        while (span.length && IsSpace(text_[span.offset + span.length - 1])) --span.length;
+        cmd.keyword = std::string(text_.substr(span.offset, span.length));
+        cmd.keyword_source = span;
+        cmd.comment = true;
+    };
 
-        if (logical_lines.empty()) {
-            std::string_view stripped = TrimAscii(physical_line);
-            if (stripped.empty()) {
-                ++line_no;
-                continue;
-            }
-            if (stripped.front() == '#') {
-                tokens.push_back(NativeToken{TokType::COMMENT, std::string(stripped), line_no});
-                ++line_no;
-                continue;
-            }
-            const bool has_special =
-                physical_line.find('"') != std::string_view::npos ||
-                physical_line.find('\'') != std::string_view::npos ||
-                physical_line.find('\\') != std::string_view::npos;
-            if (!has_special) {
-                SplitWhitespaceParts(physical_line, parts);
-                EmitParts(parts, line_no, tokens);
-                ++line_no;
-                continue;
-            }
-            if (physical_line.find('\'') == std::string_view::npos &&
-                physical_line.find('\\') == std::string_view::npos &&
-                TrySplitSimpleQuoted(physical_line, parts)) {
-                EmitParts(parts, line_no, tokens);
-                ++line_no;
-                continue;
-            }
-            start_line = line_no;
+    while (pos_ < text_.size()) {
+        const Py_ssize_t current_line = line_;
+        const size_t current_line_start = line_start_;
+        char ch = text_[pos_++];
+        if (ch == '\r') {
+            if (pos_ < text_.size() && text_[pos_] == '\n') ++pos_;
+            ch = '\n';
         }
-
-        logical_lines.push_back(physical_line);
-        ScanLexicalState(physical_line, quote, escaped);
-        if (has_newline && escaped) {
-            escaped = false;
+        const bool line_break = IsLineBreak(ch);
+        if (line_break) {
+            ++line_;
+            line_start_ = pos_;
         }
-        if (quote != '\0' || escaped) {
-            ++line_no;
+        if (comment) {
+            if (line_break) {
+                finish_comment();
+                return cmd;
+            }
+            append_source(pos_ - 1, 1);
             continue;
         }
-
-        logical_buf.clear();
-        for (size_t i = 0; i < logical_lines.size(); ++i) {
-            if (i > 0) {
-                logical_buf.push_back('\n');
+        if (escaped) {
+            escaped = false;
+            if (line_break && quote == '\0' && ch == '\n') {
+                throw ParseException("Malformed syntax at line " + std::to_string(cmd.start_line) +
+                                     ": No escaped character", true);
             }
-            logical_buf.append(logical_lines[i]);
-        }
-        std::string err_msg;
-        if (!SplitShlexPosix(logical_buf, parts, err_msg)) {
-            out_err = "Malformed syntax at line " + std::to_string(start_line) + ": " + err_msg;
-            return false;
-        }
-        EmitParts(parts, start_line, tokens);
-        logical_lines.clear();
-        start_line = 0;
-        quote = '\0';
-        escaped = false;
-        ++line_no;
-    }
-
-    if (!logical_lines.empty()) {
-        logical_buf.clear();
-        for (size_t i = 0; i < logical_lines.size(); ++i) {
-            if (i > 0) {
-                logical_buf.push_back('\n');
+            if (quote == '"' && ch != '"' && ch != '\\') append_decoded('\\');
+            append_decoded(ch);
+            active = true;
+            cmd.end_line = current_line;
+            if (line_break && quote == '\0') {
+                finish_word();
+                return cmd;
             }
-            logical_buf.append(logical_lines[i]);
+            if (line_break && (ch == '\v' || ch == '\f')) append_decoded('\n');
+            continue;
         }
-        tokens.push_back(NativeToken{TokType::UNKNOWN, std::move(logical_buf), start_line});
+        if (quote) {
+            cmd.end_line = current_line;
+            if (ch == quote) {
+                quote = '\0';
+            } else if (ch == '\\' && quote == '"') {
+                escaped = true;
+            } else if (!line_break) {
+                const size_t begin = pos_ - 1;
+                while (pos_ < text_.size() && text_[pos_] != quote &&
+                       !IsLineBreak(text_[pos_]) && !(quote == '"' && text_[pos_] == '\\')) {
+                    ++pos_;
+                }
+                append_source(begin, pos_ - begin);
+            } else {
+                if (ch == '\n' && text_[pos_ - 1] == '\n') append_source(pos_ - 1, 1);
+                else append_decoded(ch);
+                if (line_break && (ch == '\v' || ch == '\f')) append_decoded('\n');
+            }
+            continue;
+        }
+        if (line_break) {
+            finish_word();
+            if (have_keyword) return cmd;
+            continue;
+        }
+        if (IsSpace(ch)) {
+            finish_word();
+            continue;
+        }
+        if (!cmd.start_line) {
+            cmd.start_line = current_line;
+            raw_start = current_line_start;
+        }
+        cmd.end_line = current_line;
+        if (!have_keyword && !active && ch == '#') {
+            comment = true;
+            append_source(pos_ - 1, 1);
+        } else if (ch == '"' || ch == '\'') {
+            quote = ch;
+            if (!active) word = SourceSpan{pos_, 0};
+            active = true;
+        } else if (ch == '\\') {
+            escaped = true;
+            if (!active) word = SourceSpan{pos_, 0};
+            active = true;
+        } else {
+            const size_t begin = pos_ - 1;
+            while (pos_ < text_.size() && IsWordCharacter(text_[pos_])) ++pos_;
+            append_source(begin, pos_ - begin);
+            active = true;
+        }
     }
-    return true;
+    if (comment) {
+        finish_comment();
+        return cmd;
+    }
+    if (quote || escaped) {
+        cmd.keyword = UnfinishedSource(text_.substr(raw_start));
+        cmd.keyword_source.reset();
+        cmd.args.clear();
+        cmd.unknown = true;
+        return cmd;
+    }
+    finish_word();
+    if (have_keyword) return cmd;
+    return std::nullopt;
 }
 
 }  // namespace fwmigrate::fortigate::parsing

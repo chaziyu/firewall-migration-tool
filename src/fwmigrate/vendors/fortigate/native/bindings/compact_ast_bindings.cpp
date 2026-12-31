@@ -1,9 +1,11 @@
 #include "entrypoints.h"
 #include "../common/python_ref.h"
 #include "../parsing/compact_ast.h"
+#include "../parsing/parser.h"
 #include "../parsing/tokenizer.h"
 
 #include <new>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,9 +22,8 @@ using parsing::CompactComment;
 using parsing::CompactConfig;
 using parsing::CompactEdit;
 using parsing::CompactParser;
-using parsing::NativeToken;
+using parsing::Tokenizer;
 using parsing::ParseException;
-using parsing::TokenizeFortiGate;
 
 constexpr const char* kCompactAstCapsuleName = "fwmigrate.fortigate_ast";
 
@@ -30,13 +31,38 @@ void DeleteCompactAST(PyObject* capsule) {
     delete static_cast<CompactAST*>(PyCapsule_GetPointer(capsule, kCompactAstCapsuleName));
 }
 
-CompactAST* UnwrapCompactAST(PyObject* capsule) {
+CompactAST* UnwrapCompactAST(PyObject* capsule, bool allow_released = false) {
     if (!PyCapsule_IsValid(capsule, kCompactAstCapsuleName)) {
         PyErr_SetString(PyExc_TypeError, "Expected a valid CompactAST capsule");
         return nullptr;
     }
-    return static_cast<CompactAST*>(PyCapsule_GetPointer(capsule, kCompactAstCapsuleName));
+    auto* ast = static_cast<CompactAST*>(PyCapsule_GetPointer(capsule, kCompactAstCapsuleName));
+    if (ast && ast->released && !allow_released) {
+        PyErr_SetString(PyExc_RuntimeError, "Compact AST has been released");
+        return nullptr;
+    }
+    return ast;
 }
+
+class ScopedGILRelease {
+public:
+    ScopedGILRelease() : state_(PyEval_SaveThread()) {}
+    ~ScopedGILRelease() { PyEval_RestoreThread(state_); }
+    ScopedGILRelease(const ScopedGILRelease&) = delete;
+    ScopedGILRelease& operator=(const ScopedGILRelease&) = delete;
+private:
+    PyThreadState* state_;
+};
+
+class ScopedRead {
+public:
+    explicit ScopedRead(CompactAST& ast) : ast_(ast) { ++ast_.readers; }
+    ~ScopedRead() { --ast_.readers; }
+    ScopedRead(const ScopedRead&) = delete;
+    ScopedRead& operator=(const ScopedRead&) = delete;
+private:
+    CompactAST& ast_;
+};
 
 PyObject* PyStrView(std::string_view sv) {
     return PyUnicode_FromStringAndSize(sv.data(), static_cast<Py_ssize_t>(sv.size()));
@@ -59,7 +85,7 @@ PyObject* MaterializeCommandList(
             if (!v) return nullptr;
             PyList_SET_ITEM(vals.get(), static_cast<Py_ssize_t>(j), v.release());
         }
-        PyRef ln(PyLong_FromLong(c.line_number));
+        PyRef ln(PyLong_FromSsize_t(c.line_number));
         PyRef op(PyStrView(ast.View(c.op)));
         if (!ln || !op) return nullptr;
         PyObject* node = nullptr;
@@ -87,58 +113,36 @@ PyObject* PyParseFortiGateCompact(PyObject* /*self*/, PyObject* args) {
         return nullptr;
     }
 
-    CompactAST* ast = nullptr;
     try {
-        ast = new CompactAST();
+        auto ast = std::make_unique<CompactAST>();
+        CompactAST::CheckedU32(static_cast<size_t>(text_len));
         ast->source.assign(text_ptr, static_cast<size_t>(text_len));
 
-        std::string err_msg;
-        bool is_tok_err = false;
-        bool ok = false;
-
-        Py_BEGIN_ALLOW_THREADS
-        std::vector<NativeToken> tokens;
-        ok = TokenizeFortiGate(ast->source, tokens, err_msg);
-        if (!ok) {
-            is_tok_err = true;
-        } else {
-            try {
-                CompactParser parser(tokens, *ast);
-                parser.Parse();
-                std::vector<NativeToken>().swap(tokens);
-            } catch (const ParseException& exc) {
-                ok = false;
-                is_tok_err = exc.is_tokenizer_error;
-                err_msg = exc.what();
-            }
-        }
-        Py_END_ALLOW_THREADS
-
-        if (!ok) {
-            delete ast;
-            PyErr_SetString(is_tok_err ? tokenizer_err_cls : parser_err_cls, err_msg.c_str());
+        try {
+            ScopedGILRelease release_gil;
+            Tokenizer tokenizer(ast->source);
+            CompactParser parser(tokenizer, *ast);
+            parser.Parse();
+        } catch (const ParseException& exc) {
+            PyErr_SetString(exc.is_tokenizer_error ? tokenizer_err_cls : parser_err_cls, exc.what());
             return nullptr;
         }
 
-        PyObject* capsule = PyCapsule_New(ast, kCompactAstCapsuleName, DeleteCompactAST);
-        if (!capsule) {
-            delete ast;
-            return nullptr;
-        }
+        PyObject* capsule = PyCapsule_New(ast.get(), kCompactAstCapsuleName, DeleteCompactAST);
+        if (capsule) ast.release();
         return capsule;
     } catch (const std::bad_alloc&) {
-        delete ast;
         return PyErr_NoMemory();
     } catch (const std::exception& exc) {
-        delete ast;
         PyErr_SetString(PyExc_RuntimeError, exc.what());
         return nullptr;
     }
 }
 
 PyObject* PyCompactGetTopInfo(PyObject* /*self*/, PyObject* capsule) {
-    const CompactAST* ast = UnwrapCompactAST(capsule);
+    CompactAST* ast = UnwrapCompactAST(capsule);
     if (!ast) return nullptr;
+    ScopedRead read(*ast);
     PyRef top_cfgs(PyTuple_New(static_cast<Py_ssize_t>(ast->top_configs.size())));
     PyRef top_cmts(PyList_New(static_cast<Py_ssize_t>(ast->top_comments.size())));
     PyRef top_unks(PyTuple_New(static_cast<Py_ssize_t>(ast->top_unknown_commands.size())));
@@ -152,7 +156,7 @@ PyObject* PyCompactGetTopInfo(PyObject* /*self*/, PyObject* capsule) {
     for (size_t i = 0; i < ast->top_comments.size(); ++i) {
         const CompactComment& cm = ast->comments[ast->top_comments[i]];
         PyRef val(PyStrView(ast->View(cm.value)));
-        PyRef ln(PyLong_FromLong(cm.line_number));
+        PyRef ln(PyLong_FromSsize_t(cm.line_number));
         if (!val || !ln) return nullptr;
         PyObject* pair = PyTuple_Pack(2, val.get(), ln.get());
         if (!pair) return nullptr;
@@ -170,16 +174,17 @@ PyObject* PyCompactGetConfigInfo(PyObject* /*self*/, PyObject* args) {
     PyObject* capsule = nullptr;
     unsigned long cfg_id = 0;
     if (!PyArg_ParseTuple(args, "Ok", &capsule, &cfg_id)) return nullptr;
-    const CompactAST* ast = UnwrapCompactAST(capsule);
+    CompactAST* ast = UnwrapCompactAST(capsule);
     if (!ast) return nullptr;
+    ScopedRead read(*ast);
     if (cfg_id >= ast->configs.size()) {
         PyErr_SetString(PyExc_IndexError, "config_id out of range");
         return nullptr;
     }
     const CompactConfig& cfg = ast->configs[cfg_id];
     PyRef name(PyStrView(ast->View(cfg.name)));
-    PyRef sl(PyLong_FromLong(cfg.start_line));
-    PyRef el(PyLong_FromLong(cfg.end_line));
+    PyRef sl(PyLong_FromSsize_t(cfg.start_line));
+    PyRef el(PyLong_FromSsize_t(cfg.end_line));
     PyRef ed_ids(PyTuple_New(static_cast<Py_ssize_t>(cfg.edits.size())));
     PyRef ch_ids(PyTuple_New(static_cast<Py_ssize_t>(cfg.children.size())));
     PyRef cm_ids(PyTuple_New(static_cast<Py_ssize_t>(cfg.comments.size())));
@@ -208,16 +213,17 @@ PyObject* PyCompactGetEditInfo(PyObject* /*self*/, PyObject* args) {
     PyObject* capsule = nullptr;
     unsigned long edit_id = 0;
     if (!PyArg_ParseTuple(args, "Ok", &capsule, &edit_id)) return nullptr;
-    const CompactAST* ast = UnwrapCompactAST(capsule);
+    CompactAST* ast = UnwrapCompactAST(capsule);
     if (!ast) return nullptr;
+    ScopedRead read(*ast);
     if (edit_id >= ast->edits.size()) {
         PyErr_SetString(PyExc_IndexError, "edit_id out of range");
         return nullptr;
     }
     const CompactEdit& ed = ast->edits[edit_id];
     PyRef name(PyStrView(ast->View(ed.name)));
-    PyRef sl(PyLong_FromLong(ed.start_line));
-    PyRef el(PyLong_FromLong(ed.end_line));
+    PyRef sl(PyLong_FromSsize_t(ed.start_line));
+    PyRef el(PyLong_FromSsize_t(ed.end_line));
     PyRef ch_ids(PyTuple_New(static_cast<Py_ssize_t>(ed.children.size())));
     PyRef cm_ids(PyTuple_New(static_cast<Py_ssize_t>(ed.comments.size())));
     if (!name || !sl || !el || !ch_ids || !cm_ids) return nullptr;
@@ -244,8 +250,9 @@ PyObject* PyCompactGetCommands(PyObject* /*self*/, PyObject* args) {
     if (!PyArg_ParseTuple(args, "OpkOO", &capsule, &is_edit, &node_id, &cmd_cls, &unknown_cls)) {
         return nullptr;
     }
-    const CompactAST* ast = UnwrapCompactAST(capsule);
+    CompactAST* ast = UnwrapCompactAST(capsule);
     if (!ast) return nullptr;
+    ScopedRead read(*ast);
     if (is_edit) {
         if (node_id >= ast->edits.size()) {
             PyErr_SetString(PyExc_IndexError, "edit_id out of range");
@@ -260,15 +267,57 @@ PyObject* PyCompactGetCommands(PyObject* /*self*/, PyObject* args) {
     return MaterializeCommandList(*ast, ast->configs[node_id].commands, cmd_cls, unknown_cls);
 }
 
-PyObject* PyCompactMemoryUsageBytes(PyObject* /*self*/, PyObject* capsule) {
-    const CompactAST* ast = UnwrapCompactAST(capsule);
+PyObject* PyCompactGetComments(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    PyObject* comment_cls = nullptr;
+    int is_edit = 0;
+    unsigned long node_id = 0;
+    if (!PyArg_ParseTuple(args, "OpkO", &capsule, &is_edit, &node_id, &comment_cls)) return nullptr;
+    CompactAST* ast = UnwrapCompactAST(capsule);
     if (!ast) return nullptr;
-    return PyLong_FromSize_t(ast->MemoryUsageBytes());
+    if (node_id >= (is_edit ? ast->edits.size() : ast->configs.size())) {
+        PyErr_SetString(PyExc_IndexError, "node_id out of range");
+        return nullptr;
+    }
+    ScopedRead read(*ast);
+    const auto& ids = is_edit ? ast->edits[node_id].comments : ast->configs[node_id].comments;
+    PyRef list(PyList_New(static_cast<Py_ssize_t>(ids.size())));
+    if (!list) return nullptr;
+    for (size_t i = 0; i < ids.size(); ++i) {
+        const auto& comment = ast->comments[ids[i]];
+        PyRef value(PyStrView(ast->View(comment.value)));
+        PyRef line(PyLong_FromSsize_t(comment.line_number));
+        if (!value || !line) return nullptr;
+        PyObject* node = PyObject_CallFunctionObjArgs(comment_cls, value.get(), line.get(), nullptr);
+        if (!node) return nullptr;
+        PyList_SET_ITEM(list.get(), static_cast<Py_ssize_t>(i), node);
+    }
+    return list.release();
+}
+
+PyObject* PyCompactGetUnknownCommands(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    PyObject* unknown_cls = nullptr;
+    if (!PyArg_ParseTuple(args, "OO", &capsule, &unknown_cls)) return nullptr;
+    CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    ScopedRead read(*ast);
+    return MaterializeCommandList(*ast, ast->top_unknown_commands, Py_None, unknown_cls);
+}
+
+PyObject* PyCompactMemoryUsageBytes(PyObject* /*self*/, PyObject* capsule) {
+    const CompactAST* ast = UnwrapCompactAST(capsule, true);
+    if (!ast) return nullptr;
+    return PyLong_FromSize_t(ast->released ? 0 : ast->MemoryUsageBytes());
 }
 
 PyObject* PyCompactRelease(PyObject* /*self*/, PyObject* capsule) {
-    CompactAST* ast = UnwrapCompactAST(capsule);
+    CompactAST* ast = UnwrapCompactAST(capsule, true);
     if (!ast) return nullptr;
+    if (ast->readers) {
+        PyErr_SetString(PyExc_RuntimeError, "Compact AST is being read");
+        return nullptr;
+    }
     ast->Release();
     Py_RETURN_NONE;
 }

@@ -1,18 +1,27 @@
 #pragma once
 
-#include <string>
+#include <optional>
 #include <string_view>
-#include <vector>
 
 #include "token.h"
 
 namespace fwmigrate::fortigate::parsing {
 
-// Pure C++ tokenizer; never touches Python API and reports errors via out_err instead of throwing
-// across Py_BEGIN_ALLOW_THREADS / Py_END_ALLOW_THREADS.
-bool TokenizeFortiGate(
-    std::string_view text,
-    std::vector<NativeToken>& tokens,
-    std::string& out_err);
+// The source must outlive the tokenizer. Only one command of lookahead is kept.
+class Tokenizer {
+public:
+    explicit Tokenizer(std::string_view text);
+    const LogicalCommand* Peek();
+    LogicalCommand Take();
+
+private:
+    std::optional<LogicalCommand> NextCommand();
+    std::string_view text_;
+    size_t pos_ = 0;
+    Py_ssize_t line_ = 1;
+    size_t line_start_ = 0;
+    std::optional<LogicalCommand> current_;
+    bool finished_ = false;
+};
 
 }  // namespace fwmigrate::fortigate::parsing

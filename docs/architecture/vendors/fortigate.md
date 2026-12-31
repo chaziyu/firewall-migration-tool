@@ -121,4 +121,4 @@ Regression baselines live under `scripts/benchmarks/baselines/` and are exercise
 
 ## Native C++ Extension
 
-The optional C++17 extension `fwmigrate.vendors.fortigate._fortigate_native` is organised under `src/fwmigrate/vendors/fortigate/native/`. See [FortiGate native C++ extension architecture](../fortigate_native.md) for layout, build manifest, and export contracts.
+The required C++17 extension `fwmigrate.vendors.fortigate._fortigate_native` owns tokenization and both object and compact parsing. The Python entry point selects the AST representation; extraction consumes the existing node contracts. Extension loading fails explicitly when the native or WASM module is unavailable. See [FortiGate native C++ extension architecture](../fortigate_native.md) for layout, build manifest, and export contracts.

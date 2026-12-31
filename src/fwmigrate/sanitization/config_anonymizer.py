@@ -12,12 +12,11 @@ from fwmigrate.native_runtime import extension_reference
 from fwmigrate.sanitization.secret_redaction import is_sensitive_key
 from fwmigrate.vendors.cisco_asa.sanitizer import sanitize_cisco_asa_source
 from fwmigrate.vendors.cisco_asa.section_scanner import scan_cisco_asa_sections
-from fwmigrate.vendors.fortigate.parser import FortiGateParser
+from fwmigrate.vendors.fortigate.parser import parse_fortigate_config
 from fwmigrate.vendors.fortigate.security.extraction import (
     _classify_source_key,
     _normalize_source_key,
 )
-from fwmigrate.vendors.fortigate.tokenizer import FortiGateTokenizer
 from fwmigrate.vendors.palo_alto.sanitization import _is_metadata_node
 from fwmigrate.vendors.palo_alto.xml_loader import reject_unsafe_xml_declarations
 
@@ -510,7 +509,7 @@ def _sanitize_fortigate(text: str, options: SanitizeOptions, mapper: _Determinis
     identity_scope_warning = False
     if full:
         try:
-            tree = FortiGateParser(FortiGateTokenizer(text)).parse()
+            tree = parse_fortigate_config(text)
             users: dict[tuple[str, str], str] = {}
             references = []
 
@@ -916,7 +915,7 @@ def _post_verify(
         elif vendor == "cisco_asa":
             scan_cisco_asa_sections(sanitized_text)
         else:
-            FortiGateParser(FortiGateTokenizer(sanitized_text)).parse()
+            parse_fortigate_config(sanitized_text)
     except Exception as exc:
         parser_valid = False
         warnings.append(f"Sanitized output parser verification failed: {exc}")
