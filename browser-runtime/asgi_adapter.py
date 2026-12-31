@@ -41,11 +41,11 @@ def initialize() -> str:
         return json.dumps({"asgiInitMs": 0, "reused": True})
     started = perf_counter()
     import wsgi_adapter
-    from fwmigrate.web_api.sanitizer_asgi import create_sanitizer_app
+    from fwmigrate.web_asgi import create_asgi_app
 
     flask_app, origin, _max_request_bytes, _max_response_bytes = wsgi_adapter.shared_context()
     _origin = origin
-    _app = create_sanitizer_app(flask_app, get_session_id=wsgi_adapter.get_session_id)
+    _app = create_asgi_app(flask_app, get_session_id=wsgi_adapter.get_session_id)
     return json.dumps({"asgiInitMs": round((perf_counter() - started) * 1000), "reused": False})
 
 
