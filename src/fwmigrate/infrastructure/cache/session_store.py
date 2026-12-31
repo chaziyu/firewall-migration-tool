@@ -7,6 +7,8 @@ import threading
 import time
 from typing import Callable
 
+from fwmigrate.storage.lifecycle import is_expired, refresh_expiry
+
 from .settings import DEFAULT_CACHE_TTL_SECONDS, DEFAULT_SOURCE_SESSION_MAX_ENTRIES
 
 
@@ -30,11 +32,26 @@ class SourceSessionStore:
         self._rejections = 0
 
     def _prune_locked(self, now: float) -> None:
-        expired = [key for key, expires_at in self._entries.items() if expires_at <= now]
+        expired = [key for key, expires_at in self._entries.items() if is_expired(expires_at, now)]
         for key in expired:
             self._entries.pop(key, None)
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
+
+    def touch_session(self, session_id: str | None) -> list[tuple[str, str]]:
+        """Refresh expiry for live entries owned by session_id; never revives expired ones."""
+        if not session_id:
+            return []
+        with self._lock:
+            now = self._clock()
+            self._prune_locked(now)
+            deadline = refresh_expiry(now, self._ttl_seconds)
+            refreshed: list[tuple[str, str]] = []
+            for key in [k for k in self._entries if k[0] == session_id]:
+                self._entries[key] = deadline
+                self._entries.move_to_end(key)
+                refreshed.append((key[1], key[2]))
+            return refreshed
 
     def register(self, session_id: str | None, vendor_id: str, source_digest: str) -> None:
         if not session_id:

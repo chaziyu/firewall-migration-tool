@@ -21,12 +21,28 @@ from fwmigrate.infrastructure.artifact_storage import (
 )
 
 
+def trusted_local_request() -> bool:
+    """Return True only for exact loopback peer and loopback Host requests."""
+    return (
+        request.remote_addr in {'127.0.0.1', '::1'}
+        and urlsplit(request.host_url).hostname in {'localhost', '127.0.0.1', '::1'}
+    )
+
+
 def live_device_access_allowed(app):
     return (
-        app.config['WEB_MODE'] == 'local'
+        bool(app.config.get('LIVE_DEVICE_ACCESS_ENABLED', app.config['WEB_MODE'] == 'local'))
         and not app.config.get('BROWSER_RUNTIME', False)
-        and request.remote_addr in {'127.0.0.1', '::1'}
-        and urlsplit(request.host_url).hostname in {'localhost', '127.0.0.1', '::1'}
+        and trusted_local_request()
+    )
+
+
+def exposure_probe_access_allowed(app):
+    """Require both the exposure-probe capability and a trusted local request."""
+    return (
+        bool(app.config.get('EXPOSURE_PROBE_ENABLED', app.config['WEB_MODE'] == 'local'))
+        and not app.config.get('BROWSER_RUNTIME', False)
+        and trusted_local_request()
     )
 
 

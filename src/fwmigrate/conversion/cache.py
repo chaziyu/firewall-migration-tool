@@ -13,14 +13,16 @@ from dataclasses import dataclass, fields, is_dataclass
 from sys import getsizeof
 from threading import RLock
 import time
-from typing import Any
+from typing import Any, Callable
+
+from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS, is_expired, refresh_expiry
 
 from .contracts import ConversionSession
 
 DEFAULT_MAX_SESSIONS = 16
 DEFAULT_MAX_UNIT_ENTRIES = 512
 DEFAULT_MAX_BYTES = 128 * 1024 * 1024
-DEFAULT_TTL_SECONDS = 1800.0
+DEFAULT_TTL_SECONDS = SESSION_IDLE_TTL_SECONDS
 
 
 def _approx_size(value: Any) -> int:
@@ -81,11 +83,13 @@ class ConversionCache:
         max_unit_entries: int = DEFAULT_MAX_UNIT_ENTRIES,
         max_bytes: int = DEFAULT_MAX_BYTES,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._max_sessions = max(1, int(max_sessions))
         self._max_unit_entries = max(1, int(max_unit_entries))
         self._max_bytes = max(1024, int(max_bytes))
         self._ttl_seconds = float(ttl_seconds)
+        self._clock = clock
         self._lock = RLock()
         self._units: OrderedDict[str, _TimedEntry] = OrderedDict()
         self._assembled: OrderedDict[str, _TimedEntry] = OrderedDict()
@@ -104,16 +108,16 @@ class ConversionCache:
             return self._generation
 
     def _now(self) -> float:
-        return time.monotonic()
+        return self._clock()
 
     def _prune_expired_units(self, now: float) -> None:
-        for k in [k for k, v in self._units.items() if now >= v.expires_at]:
+        for k in [k for k, v in self._units.items() if is_expired(v.expires_at, now)]:
             removed = self._units.pop(k)
             self._unit_bytes -= removed.size_bytes
             self.stats.evictions += 1
 
     def _prune_sessions(self, now: float) -> None:
-        for k in [k for k, exp in self._session_expires.items() if now >= exp]:
+        for k in [k for k, exp in self._session_expires.items() if is_expired(exp, now)]:
             self._sessions.pop(k, None)
             self._session_expires.pop(k, None)
             self._session_sizes.pop(k, None)
@@ -251,9 +255,45 @@ class ConversionCache:
                 return None
             if session_id is not None and conv.session_id != session_id:
                 return None
+            self._session_expires[conversion_id] = refresh_expiry(now, self._ttl_seconds)
             self._sessions.move_to_end(conversion_id)
             self.stats.l4_hits += 1
             return conv
+
+    def touch_session(self, session_id: str) -> int:
+        """Extend idle expiry for live conversion entries owned by session_id."""
+        if not session_id:
+            return 0
+        with self._lock:
+            now = self._now()
+            self._prune_sessions(now)
+            self._prune_expired_units(now)
+            self._prune_expired_assembled(now)
+            deadline = refresh_expiry(now, self._ttl_seconds)
+            touched = 0
+            for cid, conv in self._sessions.items():
+                if conv.session_id == session_id:
+                    self._session_expires[cid] = deadline
+                    touched += 1
+            for entry in self._units.values():
+                if entry.session_id == session_id:
+                    entry.expires_at = deadline
+                    touched += 1
+            for entry in self._assembled.values():
+                if entry.session_id == session_id:
+                    entry.expires_at = deadline
+                    touched += 1
+            return touched
+
+    def prune_expired(self) -> int:
+        """Reclaim expired sessions, units, and assembled outputs."""
+        with self._lock:
+            before = self.stats.evictions
+            now = self._now()
+            self._prune_sessions(now)
+            self._prune_expired_units(now)
+            self._prune_expired_assembled(now)
+            return self.stats.evictions - before
 
     def put_session(self, conv: ConversionSession) -> bool:
         # Reject an oversized replacement before evicting the previous revision.

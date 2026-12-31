@@ -12,7 +12,7 @@ from fwmigrate.application.diagnostics_contracts import SUPPORTED_DIAGNOSTIC_VEN
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.public_errors import safe_validation_message
 from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError
-from fwmigrate.web_support.request_controls import limit_export_response, live_device_access_allowed
+from fwmigrate.web_support.request_controls import exposure_probe_access_allowed, limit_export_response
 from fwmigrate.web_support.request_source import SourceCacheExpiredError, analyze_request_source
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,7 +83,7 @@ def register_diagnostic_routes(app) -> None:
     @app.route("/api/source/exposure-probe", methods=["POST"])
     def source_exposure_probe():
         """Perform local-only TCP/TLS/SSH reachability checks on exposed public management targets."""
-        if not live_device_access_allowed(app):
+        if not exposure_probe_access_allowed(app):
             return jsonify({"success": False, "error": "Live exposure probing is disabled on this server."}), 403
         try:
             _vendor, entry = _parse_audit_request()

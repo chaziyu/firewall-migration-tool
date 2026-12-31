@@ -7,7 +7,31 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterator
 
+from fwmigrate.application.errors import SourceLimitError
 from fwmigrate.collection.contracts import CollectionError
+
+
+def read_bounded(stream: BinaryIO, *, max_bytes: int, chunk_size: int = 1024**2) -> bytes:
+    """Read at most max_bytes from stream without allocating max_bytes for small seekable files."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes must not be negative")
+    if stream.seekable():
+        position = stream.tell()
+        stream.seek(0, 2)
+        remaining = stream.tell() - position
+        stream.seek(position)
+        if not 0 <= remaining <= max_bytes:
+            raise SourceLimitError("Source configuration exceeds the size limit.")
+        raw = stream.read(remaining + 1)
+        if len(raw) > max_bytes:
+            raise SourceLimitError("Source configuration exceeds the size limit.")
+        return raw
+    raw = bytearray()
+    while chunk := stream.read(min(chunk_size, max_bytes + 1 - len(raw))):
+        raw.extend(chunk)
+        if len(raw) > max_bytes:
+            raise SourceLimitError("Source configuration exceeds the size limit.")
+    return bytes(raw)
 
 
 def local_file_identity(path: Path) -> tuple[int, int, int, int]:

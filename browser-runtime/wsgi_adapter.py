@@ -9,62 +9,34 @@ _client = None
 _origin = None
 
 # Browser-only conservative retention budgets, not a process memory limit.
-MIB = 1024 * 1024
-from fwmigrate.collection.source_limits import (
-    BROWSER_TSF_EXTRACT_BYTES,
-    BROWSER_TSF_FILE_BYTES,
-    BROWSER_TSF_MAX_MEMBERS,
-    BROWSER_TSF_METADATA_BYTES,
-    BROWSER_TSF_SCAN_BYTES,
-    DEFAULT_CONFIG_MIB,
-    DEFAULT_TSF_MIB,
-)
+from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB, MIB
 
 MAX_SOURCE_BYTES = DEFAULT_CONFIG_MIB * MIB
 MAX_REQUEST_BYTES = 64 * MIB
 MAX_RESPONSE_BYTES = 48 * MIB
 
 
-def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='["text", "excel"]'):
+def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats=None):
     global _client, _origin
     if not wasm_enabled:
         raise RuntimeError("Static Web requires compiled WASM extensions.")
     started = perf_counter()
     from fwmigrate.native_runtime import configure_wasm_extensions
+    from fwmigrate.runtime_config import SUPPORTED_EXPORT_FORMATS
     configure_wasm_extensions(json.loads(wasm_modules))
     configured = perf_counter()
     from fwmigrate.web import create_app
     imported = perf_counter()
 
     _origin = origin
+    resolved_formats = list(SUPPORTED_EXPORT_FORMATS) if export_formats is None else json.loads(export_formats)
     app = create_app({
         "WEB_MODE": "public",
         "BROWSER_RUNTIME": True,
-        "STORAGE_MODE": "memfs",
-        "TSF_EXPORT_FORMATS": json.loads(export_formats),
         "ALLOWED_HOSTS": [urlsplit(origin).hostname],
-        "API_RATE_LIMIT_PER_MINUTE": 300,
-        "MAX_CONCURRENT_REQUESTS": 1,
-        "MAX_CONCURRENT_EXPORTS": 1,
-        "TSF_MAX_ZIP_MB": DEFAULT_TSF_MIB,
-        "TSF_SESSIONS_DIR": "/tmp/fwmigrate-browser-tsf",
-        "MAX_CONCURRENT_TSF_JOBS": 1,
-        "TSF_THREADED_EXECUTION": False,
-        "TSF_MAX_EXTRACT_BYTES": BROWSER_TSF_EXTRACT_BYTES,
-        "TSF_MAX_SINGLE_FILE_BYTES": BROWSER_TSF_FILE_BYTES,
-        "TSF_MAX_SCAN_BYTES": BROWSER_TSF_SCAN_BYTES,
-        "TSF_MAX_MEMBERS": BROWSER_TSF_MAX_MEMBERS,
-        "TSF_MAX_METADATA_BYTES": BROWSER_TSF_METADATA_BYTES,
-        "TSF_STRICT_TOTAL_LIMIT": True,
-        "TSF_RETAINED_BYTES_BUDGET": BROWSER_TSF_EXTRACT_BYTES,
-        "TSF_MAX_ACTIVE_SESSIONS": 2,
-        "MAX_UPLOAD_MB": MAX_SOURCE_BYTES // MIB,
-        "MAX_SOURCE_BYTES": MAX_SOURCE_BYTES,
+        "WORKSPACE_ROOT": "/tmp/fwmigrate-browser",
+        "TSF_EXPORT_FORMATS": resolved_formats,
         "MAX_CONTENT_LENGTH": MAX_REQUEST_BYTES,
-        "ANALYSIS_CACHE_MAX_ENTRIES": 4,
-        "ANALYSIS_CACHE_MAX_BYTES": 128 * MIB,
-        "SEALED_SOURCE_MAX_BYTES": 32 * MIB,
-        "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS": 1,
     })
     app_created = perf_counter()
     from flask import request
@@ -136,8 +108,17 @@ def finish_archive_request():
     return json.dumps(paths)
 
 
+def _response_limit_reply(size_bytes):
+    return reply(413, {"success": False, "error":
+                       f"Local response exceeds 48 MiB during local operation "
+                       f"({size_bytes / MIB:.1f} MiB). Use the desktop application for this configuration.",
+                       "error_code": "browser_response_limit", "response_bytes": size_bytes})
+
+
 def dispatch(metadata, body, mounted=None, progress=None):
     request = json.loads(metadata)
+    if not isinstance(request, dict) or not isinstance(request.get("path"), str) or not isinstance(request.get("method"), str):
+        return reply(400, {"success": False, "error": "Invalid local API request"})
     path = request["path"]
     parsed = urlsplit(path)
     if parsed.scheme or parsed.netloc or not parsed.path.startswith("/api/"):
@@ -169,19 +150,21 @@ def dispatch(metadata, body, mounted=None, progress=None):
         environ["fwmigrate.browser_progress"] = progress
         environ["fwmigrate.browser_form"] = request.get("form", {})
     response = _client.open(path, method=request["method"], data=body, headers=headers,
-                            base_url=_origin, environ_overrides=environ, buffered=True)
+                            base_url=_origin, environ_overrides=environ, buffered=False)
     try:
-        payload = response.get_data()
-        if len(payload) > MAX_RESPONSE_BYTES:
-            # Report only a fixed operation class and byte count, never config data.
-            operation = "local operation"
-            return reply(413, {"success": False, "error":
-                               f"Local response exceeds 48 MiB during {operation} "
-                               f"({len(payload) / MIB:.1f} MiB). Use the desktop application for this configuration.",
-                               "error_code": "browser_response_limit", "response_bytes": len(payload)})
+        declared = response.content_length
+        if declared is not None and declared > MAX_RESPONSE_BYTES:
+            return _response_limit_reply(declared)
+        payload = bytearray()
+        for chunk in response.iter_encoded():
+            if not chunk:
+                continue
+            if len(payload) + len(chunk) > MAX_RESPONSE_BYTES:
+                return _response_limit_reply(declared or (len(payload) + len(chunk)))
+            payload.extend(chunk)
         outgoing = [(key, value) for key, value in response.headers
                     if key.lower() not in {"set-cookie", "content-length", "content-encoding",
                                            "transfer-encoding", "connection"}]
-        return response.status_code, json.dumps(outgoing), payload
+        return response.status_code, json.dumps(outgoing), bytes(payload)
     finally:
         response.close()

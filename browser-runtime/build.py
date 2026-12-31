@@ -397,6 +397,11 @@ def build(*, skip_frontend: bool = False, pack_zip: bool = False, zip_out: Path 
         "application": {"sha256": app_zip_sha, "bytes": app_zip_bytes},
         "excludedDependencies": [],
     }
+    required_groups = ("core", "excel", *DOCUMENT_PACKAGES.keys())
+    for group in required_groups:
+        entry = manifest["packages"].get(group)
+        if not entry or not entry.get("sha256") or int(entry.get("bytes", 0)) <= 0:
+            raise RuntimeError(f"Required Static Web package group missing or empty: {group}")
     (engine_stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     engine_hash = _hash_directory(engine_stage)
     engine_rel = f"engine/{engine_hash}"

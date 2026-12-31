@@ -26,7 +26,7 @@ from fwmigrate.infrastructure.cache import (
 )
 from fwmigrate.web_support.request_controls import live_device_access_allowed, register_request_controls
 from fwmigrate.web_support.request_source import SourceCacheExpiredError
-from fwmigrate.web_support.public_errors import safe_validation_message
+from fwmigrate.web_support.public_errors import map_application_error, safe_validation_message
 
 from fwmigrate.collection.builtin import register_builtin_collectors
 from fwmigrate.collection.snapshot import MAX_BYTES
@@ -170,6 +170,65 @@ def clear_app_temporary_state(app) -> None:
         tsf_cleanup()
 
 
+def touch_workspace(app, owner_id: str | None) -> bool:
+    """Refresh idle deadlines for all live resources owned by owner_id."""
+    if app is None or not owner_id:
+        return False
+    touched = False
+    coordinator = app.extensions.get('source_session_coordinator')
+    if coordinator is not None and hasattr(coordinator, 'touch_session'):
+        touched = bool(coordinator.touch_session(owner_id)) or touched
+    conversion_engine = app.extensions.get('conversion_engine')
+    conv_cache = getattr(conversion_engine, 'cache', None)
+    if conv_cache is not None and hasattr(conv_cache, 'touch_session'):
+        touched = bool(conv_cache.touch_session(owner_id)) or touched
+    backup_workspace = app.extensions.get('fmc_backup_workspace')
+    if backup_workspace is not None and hasattr(backup_workspace, 'touch'):
+        touched = bool(backup_workspace.touch(owner_id)) or touched
+    tsf_manager = app.extensions.get('tsf_session_manager')
+    if tsf_manager is not None and hasattr(tsf_manager, 'touch_owner'):
+        touched = bool(tsf_manager.touch_owner(owner_id)) or touched
+    return touched
+
+
+def sweep_expired_workspaces(app) -> None:
+    """Prune expired temporary sessions across all stores without disturbing active tasks."""
+    if app is None:
+        return
+    coordinator = app.extensions.get('source_session_coordinator')
+    if coordinator is not None and hasattr(coordinator, 'prune_expired'):
+        coordinator.prune_expired()
+    conversion_engine = app.extensions.get('conversion_engine')
+    conv_cache = getattr(conversion_engine, 'cache', None)
+    if conv_cache is not None and hasattr(conv_cache, 'prune_expired'):
+        conv_cache.prune_expired()
+    backup_workspace = app.extensions.get('fmc_backup_workspace')
+    if backup_workspace is not None and hasattr(backup_workspace, 'expire_if_needed'):
+        backup_workspace.expire_if_needed()
+    tsf_manager = app.extensions.get('tsf_session_manager')
+    if tsf_manager is not None and hasattr(tsf_manager, 'prune_expired_sessions'):
+        tsf_manager.prune_expired_sessions()
+
+
+def reset_workspace(app, owner_id: str | None) -> None:
+    """Revoke and reclaim resources owned by owner_id without clearing unrelated owners."""
+    if app is None or not owner_id:
+        return
+    coordinator = app.extensions.get('source_session_coordinator')
+    if coordinator is not None and hasattr(coordinator, 'reset_session'):
+        coordinator.reset_session(owner_id)
+    conversion_engine = app.extensions.get('conversion_engine')
+    conv_cache = getattr(conversion_engine, 'cache', None)
+    if conv_cache is not None and hasattr(conv_cache, 'clear_session'):
+        conv_cache.clear_session(owner_id)
+    backup_workspace = app.extensions.get('fmc_backup_workspace')
+    if backup_workspace is not None and hasattr(backup_workspace, 'clear_owner'):
+        backup_workspace.clear_owner(owner_id)
+    tsf_manager = app.extensions.get('tsf_session_manager')
+    if tsf_manager is not None and hasattr(tsf_manager, 'clear_owner'):
+        tsf_manager.clear_owner(owner_id)
+
+
 def recover_app_orphans(app) -> None:
     """Best-effort bounded orphan recovery for managed temporary roots."""
     if app is None or bool(app.config.get('BROWSER_RUNTIME')):
@@ -231,7 +290,6 @@ def create_app(test_config=None):
         lifecycle_cache_dir = (Path(root) / 'FirewallMigrationTool' / 'lifecycle'
                                if root else Path.home() / '.local' / 'share' / 'fwmigrate' / 'lifecycle')
     browser_runtime = bool(app.config.get('BROWSER_RUNTIME'))
-    app.config.setdefault('STORAGE_MODE', 'memfs' if browser_runtime else 'filesystem')
     catalog_snapshot.configure(lifecycle_cache_dir if is_local_mode else None,
                                browser=browser_runtime,
                                online=app.config.get('LIFECYCLE_CATALOG_ONLINE', is_local_mode or browser_runtime))
@@ -247,97 +305,8 @@ def create_app(test_config=None):
         'ALLOW_DEV_ORIGINS',
         str(os.environ.get('FWMIGRATE_ALLOW_DEV_ORIGIN', '')).strip().lower() in {'1', 'true', 'yes', 'on'},
     )
-    app.config.setdefault(
-        'API_RATE_LIMIT_PER_MINUTE',
-        int(os.environ.get('FWMIGRATE_API_RATE_LIMIT_PER_MINUTE', '300' if is_local_mode else '30')),
-    )
-    app.config.setdefault(
-        'MAX_CONCURRENT_REQUESTS',
-        int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_REQUESTS', '6' if is_local_mode else '2')),
-    )
-    app.config.setdefault(
-        'MAX_CONCURRENT_EXPORTS',
-        int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_EXPORTS', '3' if is_local_mode else '2')),
-    )
-    from fwmigrate.collection.source_limits import (
-        BROWSER_TSF_EXTRACT_BYTES,
-        BROWSER_TSF_FILE_BYTES,
-        BROWSER_TSF_MAX_MEMBERS,
-        BROWSER_TSF_METADATA_BYTES,
-        BROWSER_TSF_SCAN_BYTES,
-        DEFAULT_CONFIG_MIB,
-        DEFAULT_MAX_CONCURRENT_TSF_JOBS,
-        DEFAULT_TSF_EXTRACT_BYTES,
-        DEFAULT_TSF_FILE_BYTES,
-        DEFAULT_TSF_MIB,
-        MIB,
-        REQUEST_OVERHEAD_BYTES,
-        local_request_body_limit,
-    )
-    default_max_upload_mb = str(DEFAULT_CONFIG_MIB) if is_local_mode else '50'
-    app.config.setdefault('MAX_UPLOAD_MB', int(os.environ.get('FWMIGRATE_MAX_UPLOAD_MB', default_max_upload_mb)))
-    app.config.setdefault(
-        'MAX_SOURCE_BYTES',
-        app.config['MAX_UPLOAD_MB'] * MIB if is_local_mode else MAX_BYTES,
-    )
-    default_max_content_length = (
-        local_request_body_limit(app.config['MAX_SOURCE_BYTES'])
-        if is_local_mode
-        else 2 * MAX_BYTES + REQUEST_OVERHEAD_BYTES
-    )
-    if app.config.get('MAX_CONTENT_LENGTH') is None:
-        app.config['MAX_CONTENT_LENGTH'] = default_max_content_length
-    default_tsf_max_mb = str(DEFAULT_TSF_MIB) if is_local_mode else '100'
-    app.config.setdefault('TSF_MAX_ZIP_MB', int(os.environ.get('FWMIGRATE_TSF_MAX_ZIP_MB', default_tsf_max_mb)))
-    app.config.setdefault('TSF_SESSION_TTL_HOURS', int(os.environ.get('FWMIGRATE_TSF_SESSION_TTL_HOURS', '6')))
-    app.config.setdefault(
-        'MAX_CONCURRENT_TSF_JOBS',
-        1 if browser_runtime else int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_TSF_JOBS', str(DEFAULT_MAX_CONCURRENT_TSF_JOBS))),
-    )
-    if browser_runtime:
-        app.config['MAX_CONCURRENT_TSF_JOBS'] = 1
-    app.config.setdefault('TSF_THREADED_EXECUTION', not browser_runtime)
-    app.config.setdefault(
-        'TSF_EXPORT_FORMATS',
-        ['text', 'excel'] if browser_runtime else ['text', 'excel', 'word', 'pdf'],
-    )
-    app.config.setdefault(
-        'TSF_MAX_EXTRACT_BYTES',
-        BROWSER_TSF_EXTRACT_BYTES if browser_runtime else DEFAULT_TSF_EXTRACT_BYTES,
-    )
-    app.config.setdefault(
-        'TSF_MAX_SINGLE_FILE_BYTES',
-        BROWSER_TSF_FILE_BYTES if browser_runtime else DEFAULT_TSF_FILE_BYTES,
-    )
-    app.config.setdefault('TSF_MAX_SCAN_BYTES', BROWSER_TSF_SCAN_BYTES if browser_runtime else None)
-    app.config.setdefault('TSF_MAX_MEMBERS', BROWSER_TSF_MAX_MEMBERS if browser_runtime else None)
-    app.config.setdefault('TSF_MAX_METADATA_BYTES', BROWSER_TSF_METADATA_BYTES if browser_runtime else None)
-    app.config.setdefault('TSF_STRICT_TOTAL_LIMIT', browser_runtime)
-    app.config.setdefault('TSF_RETAINED_BYTES_BUDGET', BROWSER_TSF_EXTRACT_BYTES if browser_runtime else None)
-    if browser_runtime:
-        app.config['TSF_MAX_EXTRACT_BYTES'] = min(int(app.config['TSF_MAX_EXTRACT_BYTES']), BROWSER_TSF_EXTRACT_BYTES)
-        app.config['TSF_MAX_SINGLE_FILE_BYTES'] = min(int(app.config['TSF_MAX_SINGLE_FILE_BYTES']), BROWSER_TSF_FILE_BYTES)
-        if app.config['TSF_MAX_SCAN_BYTES'] is not None:
-            app.config['TSF_MAX_SCAN_BYTES'] = min(int(app.config['TSF_MAX_SCAN_BYTES']), BROWSER_TSF_SCAN_BYTES)
-        if app.config['TSF_MAX_MEMBERS'] is not None:
-            app.config['TSF_MAX_MEMBERS'] = min(int(app.config['TSF_MAX_MEMBERS']), BROWSER_TSF_MAX_MEMBERS)
-        if app.config['TSF_MAX_METADATA_BYTES'] is not None:
-            app.config['TSF_MAX_METADATA_BYTES'] = min(int(app.config['TSF_MAX_METADATA_BYTES']), BROWSER_TSF_METADATA_BYTES)
-        if app.config['TSF_RETAINED_BYTES_BUDGET'] is not None:
-            app.config['TSF_RETAINED_BYTES_BUDGET'] = min(int(app.config['TSF_RETAINED_BYTES_BUDGET']), BROWSER_TSF_EXTRACT_BYTES)
-    resolved_tsf_limits = {
-        'max_extract_bytes': int(app.config['TSF_MAX_EXTRACT_BYTES']),
-        'max_single_bytes': int(app.config['TSF_MAX_SINGLE_FILE_BYTES']),
-        'strict_total_limit': bool(app.config['TSF_STRICT_TOTAL_LIMIT']),
-    }
-    if app.config['TSF_MAX_SCAN_BYTES'] is not None:
-        resolved_tsf_limits['max_scan_bytes'] = int(app.config['TSF_MAX_SCAN_BYTES'])
-    if app.config['TSF_MAX_MEMBERS'] is not None:
-        resolved_tsf_limits['max_members'] = int(app.config['TSF_MAX_MEMBERS'])
-    if app.config['TSF_MAX_METADATA_BYTES'] is not None:
-        resolved_tsf_limits['max_metadata_bytes'] = int(app.config['TSF_MAX_METADATA_BYTES'])
-    app.config.setdefault('TSF_EXTRACTION_LIMITS', resolved_tsf_limits)
-    app.config.setdefault('TSF_MAX_ACTIVE_SESSIONS', 2 if browser_runtime else None)
+    from fwmigrate.web_support.runtime_config import resolve_app_runtime_config
+    app.config.update(resolve_app_runtime_config(app.config))
     if os.environ.get('TSF_SESSIONS_DIR'):
         app.config.setdefault('TSF_SESSIONS_DIR', os.environ.get('TSF_SESSIONS_DIR'))
     register_request_controls(app)
@@ -396,11 +365,19 @@ def create_app(test_config=None):
 
     @app.errorhandler(SourceCacheExpiredError)
     def _source_cache_expired(error):
+        status, error_code, message = map_application_error(error)
         return jsonify({
             'success': False,
-            'error': safe_validation_message(error, 'Cached source expired; please re-send configuration.'),
-            'error_code': 'source_expired',
-        }), 410
+            'error': message,
+            'error_code': error_code,
+        }), status
+
+    from fwmigrate.application.errors import ApplicationError
+
+    @app.errorhandler(ApplicationError)
+    def _application_error(error):
+        status, error_code, message = map_application_error(error)
+        return jsonify({'success': False, 'error': message, 'error_code': error_code}), status
 
     @app.errorhandler(ValueError)
     def _invalid_request(error):
@@ -412,10 +389,11 @@ def create_app(test_config=None):
             return error
         if type(error).__name__ == 'ValidationError' and type(error).__module__.startswith('pydantic'):
             return jsonify({'success': False, 'error': 'Invalid configuration fields'}), 400
-        _LOGGER.error('Request processing failed')
-        return jsonify({'success': False, 'error': 'Request processing failed', 'error_code': 'internal_error'}), 500
+        status, error_code, message = map_application_error(error)
+        if status == 500:
+            _LOGGER.error('Request processing failed')
+        return jsonify({'success': False, 'error': message, 'error_code': error_code}), status
 
-    is_browser_runtime = bool(app.config.get('BROWSER_RUNTIME', False))
     register_frontend_routes(app)
     register_source_routes(app, collector_registry=app.config.get('SOURCE_COLLECTOR_REGISTRY'))
     register_fmc_backup_routes(app)
@@ -425,14 +403,32 @@ def create_app(test_config=None):
     register_portable_cli_routes(app)
     register_simulator_routes(app)
     register_tsf_routes(app)
-    if not is_browser_runtime:
+    if not browser_runtime:
         from fwmigrate.web_api.update import register_update_routes
         register_update_routes(app)
     register_reference_routes(app)
-    if not is_browser_runtime:
+    if not browser_runtime:
         from fwmigrate.web_api.chat import register_chat_routes
         register_chat_routes(app)
     register_conversion_routes(app)
+
+    @app.route('/api/session/touch', methods=['POST'])
+    def touch_current_session():
+        from flask import session as flask_session
+        from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS
+        from fwmigrate.web_support.request_source import _SOURCE_SESSION_KEY
+
+        owner_id = flask_session.get(_SOURCE_SESSION_KEY)
+        if not isinstance(owner_id, str) or not owner_id or not touch_workspace(app, owner_id):
+            return jsonify({
+                'success': False,
+                'error_code': 'source_expired',
+                'error': 'Cached source expired; please re-send configuration.',
+            }), 410
+        return jsonify({
+            'success': True,
+            'idle_ttl_seconds': int(SESSION_IDLE_TTL_SECONDS),
+        })
 
     @app.route('/api/session/reset', methods=['POST'])
     def reset_local_session():

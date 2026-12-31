@@ -80,30 +80,24 @@ def register_source_routes(app, collector_registry=None) -> None:
     @app.route("/api/capabilities", methods=["GET"])
     def capabilities():
         from fwmigrate.collection.source_limits import (
-            DEFAULT_CONFIG_MIB,
-            DEFAULT_TSF_EXTRACT_BYTES,
-            DEFAULT_TSF_FILE_BYTES,
-            DEFAULT_TSF_MIB,
             FMC_ARCHIVE_BYTES,
             checkpoint_intake_bytes,
         )
         return jsonify({
             "live_device_access": live_device_access_allowed(app),
-            "acceleration_target": "wasm" if app.config.get("BROWSER_RUNTIME") else "native",
-            "storage_mode": app.config.get("STORAGE_MODE", "filesystem"),
+            "acceleration_target": app.config["NATIVE_TARGET"],
+            "storage_mode": app.config["STORAGE_MODE"],
             "acceleration": __import__("fwmigrate.native_runtime", fromlist=["native_status"]).native_status(),
             "fmc_backup_enabled": offline_backup_access_allowed(app),
             "checkpoint_backup_enabled": offline_backup_access_allowed(app),
             "checkpoint_backup_max_bytes": checkpoint_intake_bytes(app.config["MAX_SOURCE_BYTES"]),
             "fmc_backup_max_bytes": FMC_ARCHIVE_BYTES,
             "tsf_enabled": True,
-            "tsf_export_formats": app.config.get("TSF_EXPORT_FORMATS", ["text", "excel", "word", "pdf"]),
-            "tsf_extract_max_bytes": int(app.config.get("TSF_MAX_EXTRACT_BYTES", DEFAULT_TSF_EXTRACT_BYTES)),
-            "tsf_file_max_bytes": int(app.config.get("TSF_MAX_SINGLE_FILE_BYTES", DEFAULT_TSF_FILE_BYTES)),
-            "tsf_max_zip_mb": int(app.config.get("TSF_MAX_ZIP_MB", DEFAULT_TSF_MIB)),
-            "max_upload_mb": int(
-                app.config.get("MAX_UPLOAD_MB", DEFAULT_CONFIG_MIB if app.config.get("WEB_MODE") == "local" else 50)
-            ),
+            "tsf_export_formats": list(app.config["TSF_EXPORT_FORMATS"]),
+            "tsf_extract_max_bytes": int(app.config["TSF_MAX_EXTRACT_BYTES"]),
+            "tsf_file_max_bytes": int(app.config["TSF_MAX_SINGLE_FILE_BYTES"]),
+            "tsf_max_zip_mb": int(app.config["TSF_MAX_ZIP_MB"]),
+            "max_upload_mb": int(app.config["MAX_UPLOAD_MB"]),
         })
 
     @app.route("/api/vendors", methods=["GET"])

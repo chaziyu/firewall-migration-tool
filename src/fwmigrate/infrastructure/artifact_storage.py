@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 import tempfile
 import threading
 from typing import Any
@@ -60,6 +61,7 @@ class BoundedArtifactFile(io.BufferedIOBase):
         budget: ArtifactStorageBudget,
         *,
         spool_threshold_bytes: int = DEFAULT_ARTIFACT_SPOOL_THRESHOLD_BYTES,
+        temp_dir: str | Path | None = None,
     ) -> None:
         if not 1 <= spool_threshold_bytes <= budget.max_artifact_bytes:
             raise ValueError("Artifact spool threshold must fit the configured artifact size limit")
@@ -71,7 +73,16 @@ class BoundedArtifactFile(io.BufferedIOBase):
         budget.reserve(self._reservation)
         self._reserved = True
         try:
-            self._spool = tempfile.SpooledTemporaryFile(max_size=spool_threshold_bytes, mode="w+b")
+            spool_dir: str | None = None
+            if temp_dir is not None:
+                target_dir = Path(temp_dir)
+                target_dir.mkdir(parents=True, exist_ok=True)
+                spool_dir = str(target_dir)
+            self._spool = tempfile.SpooledTemporaryFile(
+                max_size=spool_threshold_bytes,
+                mode="w+b",
+                dir=spool_dir,
+            )
             self._size = 0
         except BaseException:
             budget.release(self._reservation)
@@ -161,6 +172,7 @@ def artifact_file_for_app(app: Any) -> BoundedArtifactFile:
     return BoundedArtifactFile(
         budget,
         spool_threshold_bytes=int(app.config["EXPORT_ARTIFACT_SPOOL_THRESHOLD_BYTES"]),
+        temp_dir=app.config.get("ARTIFACT_TEMP_DIR"),
     )
 
 

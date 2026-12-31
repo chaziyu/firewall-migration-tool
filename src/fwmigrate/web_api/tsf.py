@@ -15,14 +15,12 @@ from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import _source_session_id
 
 
+from fwmigrate.web_support.public_errors import map_application_error
+
+
 def _error_response(exc: Exception):
-    if isinstance(exc, AccessDeniedError):
-        return jsonify({"success": False, "error": str(exc)}), 403
-    if isinstance(exc, NotFoundError):
-        return jsonify({"success": False, "error": str(exc)}), 404
-    if isinstance(exc, SourceLimitError):
-        return jsonify({"success": False, "error": str(exc)}), 413
-    return jsonify({"success": False, "error": str(exc)}), 400
+    status, error_code, message = map_application_error(exc)
+    return jsonify({"success": False, "error_code": error_code, "error": message}), status
 
 
 def register_tsf_routes(app) -> None:
@@ -59,7 +57,7 @@ def register_tsf_routes(app) -> None:
         if owner is not None and owner != caller:
             raise AccessDeniedError("Access denied for this TSF job.")
 
-    def _require_session_owner(session_id: str) -> None:
+    def _require_session_owner(session_id: str, *, touch: bool = True) -> None:
         if not session_id:
             return
         caller = _source_session_id()
@@ -67,15 +65,19 @@ def register_tsf_routes(app) -> None:
             owner = session_owners.get(session_id)
         if owner is not None and owner != caller:
             raise AccessDeniedError("Access denied for this TSF session.")
-        if not browser and request.method != "DELETE":
-            storage = sessions.require_index(session_id).storage
-            if storage is not None:
-                # Both sides of a comparison must remain readable until the request finishes.
-                readers = request.environ.setdefault("fwmigrate.tsf_readers", ExitStack())
-                try:
-                    readers.enter_context(storage.reading())
-                except OSError as exc:
-                    raise ValidationError("TSF archive changed or expired. Select it again.") from exc
+        if touch:
+            sessions.touch_session(session_id, owner=owner)
+        if request.method != "DELETE":
+            readers = request.environ.setdefault("fwmigrate.tsf_readers", ExitStack())
+            readers.enter_context(sessions.pin_session(session_id))
+            if not browser:
+                storage = sessions.require_index(session_id).storage
+                if storage is not None:
+                    # Both sides of a comparison must remain readable until the request finishes.
+                    try:
+                        readers.enter_context(storage.reading())
+                    except OSError as exc:
+                        raise ValidationError("TSF archive changed or expired. Select it again.") from exc
 
     @app.teardown_request
     def release_tsf_readers(_error):
@@ -110,9 +112,10 @@ def register_tsf_routes(app) -> None:
         ingestion = TsfIngestionService(
             sessions,
             job_tracker,
-            max_concurrent_jobs=1 if browser else max(1, int(app.config.get("MAX_CONCURRENT_TSF_JOBS", 1))),
-            threaded=bool(app.config.get("TSF_THREADED_EXECUTION", not browser)),
-            extraction_limits=app.config.get("TSF_EXTRACTION_LIMITS"),
+            max_concurrent_jobs=int(app.config["MAX_CONCURRENT_TSF_JOBS"]),
+            threaded=(app.config["EXECUTION_MODE"] == "threaded"),
+            parallel_search=bool(app.config["PARALLEL_PROCESSING"]),
+            extraction_limits=app.config["TSF_EXTRACTION_LIMITS"],
         )
 
         app.extensions["tsf_jobs"] = job_tracker.jobs
@@ -129,11 +132,12 @@ def register_tsf_routes(app) -> None:
         initialize_services()
 
     @app.before_request
-    def browser_tsf_export_guard():
-        if browser and request.path in {"/api/tsf/health/export", "/api/tsf/logs/export", "/api/tsf/tac/export"}:
+    def tsf_export_format_guard():
+        if request.path in {"/api/tsf/health/export", "/api/tsf/logs/export", "/api/tsf/tac/export"}:
             payload = request.get_json(silent=True) or {}
-            if isinstance(payload, dict) and str(payload.get('format') or 'excel').lower() not in app.config.get('TSF_EXPORT_FORMATS', ['text', 'excel']):
-                return jsonify(success=False, error='This export format is not available in this runtime.'), 400
+            if isinstance(payload, dict) and str(payload.get('format') or 'excel').lower() not in app.config.get('TSF_EXPORT_FORMATS', ()):
+                return jsonify(success=False, error_code='invalid_input',
+                               error='This export format is not available in this runtime.'), 400
         if browser and request.endpoint and request.endpoint.startswith("tsf_"):
             initialize_services()
 
@@ -195,6 +199,7 @@ def register_tsf_routes(app) -> None:
                     with shared_lock:
                         session_owners[sid] = owner
                         session_info[sid] = {"filename": prog.get("filename"), "skipped_count": prog.get("skipped_count", 0)}
+                    sessions.set_owner(sid, owner)
             return jsonify(payload), 202
         except TsfBusyError as exc:
             resp = jsonify({"success": False, "error": str(exc), "error_code": "tsf_busy"})
@@ -220,6 +225,7 @@ def register_tsf_routes(app) -> None:
                                                           "skipped_count": prog.get("skipped_count", 0)})
                     if owner and tsf_sid in sessions.active_sessions:
                         session_owners.setdefault(tsf_sid, owner)
+                        sessions.set_owner(tsf_sid, owner)
             return jsonify(prog)
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
@@ -228,7 +234,7 @@ def register_tsf_routes(app) -> None:
     def tsf_status():
         try:
             sid = request.args.get("session_id", "")
-            _require_session_owner(sid)
+            _require_session_owner(sid, touch=False)
             return jsonify(sessions.get_status(sid))
         except (ValidationError, NotFoundError, AccessDeniedError) as exc:
             return _error_response(exc)
@@ -591,7 +597,7 @@ def register_tsf_routes(app) -> None:
         owner = _source_session_id()
         try:
             if uploaded and uploaded.filename:
-                max_mb = int(app.config.get("MAX_UPLOAD_MB", 500 if app.config.get("WEB_MODE") == "local" else 50))
+                max_mb = int(app.config["MAX_UPLOAD_MB"])
                 sid = str(request.form.get("session_id") or "")
                 _require_session_owner(sid)
                 result = log_service.analyze_uploaded_stream(

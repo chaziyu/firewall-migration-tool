@@ -83,11 +83,19 @@ class LocalServer:
                 pass
 
 
-def _start_maintenance_timer(app: Any, stop: threading.Event, interval_seconds: float = 300.0) -> threading.Thread:
+from fwmigrate.storage.lifecycle import SESSION_SWEEP_INTERVAL_SECONDS
+
+
+def _start_maintenance_timer(
+    app: Any,
+    stop: threading.Event,
+    interval_seconds: float = SESSION_SWEEP_INTERVAL_SECONDS,
+) -> threading.Thread:
     """Periodically reclaim expired/orphaned temporary resources while Local Web stays open."""
 
     def _run() -> None:
         from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import cleanup_stale_upload_dirs
+        from fwmigrate.web import sweep_expired_workspaces
         from fwmigrate.web_support.update_service import cleanup_update_staging
 
         ttl_hours = float(app.config.get("TSF_SESSION_TTL_HOURS", 6)) if hasattr(app, "config") else 6.0
@@ -102,12 +110,10 @@ def _start_maintenance_timer(app: Any, stop: threading.Event, interval_seconds: 
             pass
         while not stop.wait(interval_seconds):
             try:
+                sweep_expired_workspaces(app)
                 tsf_manager = app.extensions.get("tsf_session_manager") if hasattr(app, "extensions") else None
                 if tsf_manager is not None:
                     tsf_manager.recover_orphans(max_age_hours=ttl_hours)
-                backup_workspace = app.extensions.get("fmc_backup_workspace") if hasattr(app, "extensions") else None
-                if backup_workspace is not None:
-                    backup_workspace.expire_if_needed()
                 cleanup_stale_upload_dirs()
             except Exception:
                 pass

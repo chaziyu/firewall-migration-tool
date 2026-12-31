@@ -529,6 +529,32 @@ class SourceSessionCoordinator:
         if self.source_session_store is None or not self.source_session_store.is_owned_by_any(vendor, digest):
             self.evict(vendor, digest)
 
+    def touch_session(self, session_id: str | None) -> int:
+        """Refresh live authorized sources and their backing cache entries for session_id."""
+        if not session_id or self.source_session_store is None:
+            return 0
+        if not hasattr(self.source_session_store, "touch_session"):
+            return 0
+        refreshed = self.source_session_store.touch_session(session_id)
+        if not refreshed:
+            return 0
+        with self._lock:
+            for vendor, digest in refreshed:
+                if self.sealed_source_store is not None and hasattr(self.sealed_source_store, "has_valid"):
+                    self.sealed_source_store.has_valid(vendor, digest, touch=True)
+                if self.analysis_cache is not None and hasattr(self.analysis_cache, "has_valid"):
+                    self.analysis_cache.has_valid(vendor, digest, touch=True)
+                    variants = self._variant_keys.get((vendor, digest))
+                    if variants:
+                        for kv, kd in list(variants.keys()):
+                            self.analysis_cache.has_valid(kv, kd, touch=True)
+        return len(refreshed)
+
+    def prune_expired(self) -> None:
+        """Prune expired authorizations without touching active live entries."""
+        if self.source_session_store is not None and hasattr(self.source_session_store, "stats"):
+            self.source_session_store.stats()
+
     def reset_session(self, session_id: str | None) -> None:
         """Revoke one session's access and evict any orphaned cached analyses/sources."""
         if not session_id:

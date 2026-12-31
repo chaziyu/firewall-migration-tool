@@ -70,7 +70,7 @@ const init = async () => {
   ]);
   python.globals.set('browser_wasm_enabled', Boolean(manifest.wasmExtensions?.length));
   python.globals.set('browser_wasm_modules', JSON.stringify(manifest.wasmExtensions || []));
-  python.globals.set('browser_export_formats', JSON.stringify(['text', 'excel', ...['word','pdf'].filter(name => manifest.packages?.[name])]));
+  python.globals.set('browser_export_formats', JSON.stringify(['text', 'excel', 'word', 'pdf']));
   const packagesReadyMs = elapsed();
   const [appArchive, coreArchive, adapter] = archiveResult.values;
   python.FS.mkdirTree('/app');
@@ -133,29 +133,35 @@ ready.catch(error => {
   console.error('Static Web runtime initialization failed:', error);
   self.postMessage({type: 'failed'});
 });
-// Install compiled packages asynchronously before synchronous Flask dispatch.
-async function prepareWasm(request, body) {
-  const groups = manifest.wasmPackages || [];
-  if (!groups.length) return;
-  const route = request.path.split('?')[0].replace(/\/$/, '');
+function parseRequestTarget(request, body) {
+  const route = String(request.path || '').split('?')[0].replace(/\/$/, '');
   const isTsf = route.startsWith('/api/tsf/');
   let format = '';
   if (request.method === 'POST' && route.endsWith('/export')) {
     try { format = String(JSON.parse(new TextDecoder().decode(body)).format || 'excel').toLowerCase(); } catch {}
   }
+  return {route, isTsf, format};
+}
+
+// Install compiled packages asynchronously before synchronous Flask dispatch.
+async function prepareWasm(request, target) {
+  const groups = manifest.wasmPackages || [];
+  if (!groups.length) return;
+  const {route, isTsf, format} = target;
   const isExcel = /\/excel(?:\/|$)/.test(route) || (isTsf && format === 'excel');
-  const compute = (request.method === 'POST' && !/^\/api\/(chat|update|collection|session\/reset)(?:\/|$)/.test(route)) || isTsf;
+  const compute = (request.method === 'POST' && !/^\/api\/(chat|update|collection|session\/(?:reset|touch|close))(?:\/|$)/.test(route)) || isTsf;
   for (const pkg of groups) {
     if (completedWasmPackages.has(pkg.name)) continue;
     if (!(pkg.group === 'all' ? compute || isExcel : pkg.group === 'core' ? compute :
           pkg.group === 'tsf' ? isTsf : isExcel)) continue;
     let loaded = false;
+    let loadError = null;
     try {
       await python.loadPackage(pkg.name);
       loaded = true;
       loadedWasmPackages.add(pkg.name);
     } catch (error) {
-      throw new Error(`Required WASM package unavailable: ${pkg.group}`, {cause: error});
+      loadError = error;
     }
     python.globals.set('wasm_package_modules', JSON.stringify(pkg.modules));
     python.globals.set('wasm_package_loaded', loaded);
@@ -165,6 +171,9 @@ async function prepareWasm(request, body) {
     } finally {
       python.globals.delete('wasm_package_modules');
       python.globals.delete('wasm_package_loaded');
+    }
+    if (loadError) {
+      throw new Error(`Required WASM package unavailable: ${pkg.group}`, {cause: loadError});
     }
   }
 }
@@ -242,7 +251,7 @@ self.onmessage = ({data}) => {
     return;
   }
   if (data?.type === 'cancel') {
-    cancelledIds.add(data.id);
+    if (typeof data.id === 'number' || typeof data.id === 'string') cancelledIds.add(data.id);
     return;
   }
   queue = queue.then(async () => {
@@ -268,15 +277,14 @@ self.onmessage = ({data}) => {
     const globals = [];
     const setGlobal = (name, value) => { python.globals.set(name, value); globals.push(name); };
     try {
-      if (request.method === 'GET' && request.path.split('?')[0] === '/api/lifecycle') {
+      const target = parseRequestTarget(request, body);
+      if (request.method === 'GET' && target.route === '/api/lifecycle') {
         await refreshLifecycle();
       }
-      await prepareWasm(request, body);
+      await prepareWasm(request, target);
       stage = 'documents';
-      if (request.method === 'POST' && /^\/api\/tsf\/(health|logs|tac)\/export$/.test(request.path)) {
-        let format;
-        try { format = String(JSON.parse(new TextDecoder().decode(body)).format || '').toLowerCase(); } catch {}
-        if (format === 'word' || format === 'pdf') await loadDocumentPackage(format);
+      if (request.method === 'POST' && /^\/api\/tsf\/(health|logs|tac)\/export$/.test(target.route)) {
+        if (target.format === 'word' || target.format === 'pdf') await loadDocumentPackage(target.format);
       }
       stage = 'mount';
       if (mountedFile) {

@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Sdk,
     [Parameter(Mandatory)][string]$Profile,
     [Parameter(Mandatory)][int]$Port,
-    [Parameter(Mandatory)][string]$StopFile
+    [Parameter(Mandatory)][string]$StopFile,
+    [string]$Url = "about:blank"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,14 +21,14 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-public static class TsfWebViewHost {
+public static class DesktopWebViewHost {
     [STAThread]
-    public static void Run(string profile, int port, string stopFile) {
+    public static void Run(string profile, int port, string stopFile, string url) {
         Application.EnableVisualStyles();
         using (var form = new Form())
         using (var view = new WebView2())
         using (var timer = new System.Windows.Forms.Timer()) {
-            form.Text = "TSF synthetic WebView2 test";
+            form.Text = "Desktop synthetic WebView2 test";
             form.ShowInTaskbar = false;
             form.StartPosition = FormStartPosition.Manual;
             form.Location = new Point(-30000, -30000);
@@ -41,6 +42,9 @@ public static class TsfWebViewHost {
                     var options = new CoreWebView2EnvironmentOptions("--remote-debugging-port=" + port);
                     var env = await CoreWebView2Environment.CreateAsync(null, profile, options);
                     await view.EnsureCoreWebView2Async(env);
+                    if (!string.IsNullOrWhiteSpace(url) && url != "about:blank") {
+                        view.CoreWebView2.Navigate(url);
+                    }
                     timer.Start();
                 } catch (Exception error) {
                     Console.Error.WriteLine(error);
@@ -52,4 +56,4 @@ public static class TsfWebViewHost {
     }
 }
 '@
-[TsfWebViewHost]::Run($Profile, $Port, $StopFile)
+[DesktopWebViewHost]::Run($Profile, $Port, $StopFile, $Url)

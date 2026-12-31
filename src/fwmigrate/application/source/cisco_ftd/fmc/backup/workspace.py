@@ -20,11 +20,12 @@ from fwmigrate.application.contracts import AnalysisResult
 from fwmigrate.collection.contracts import CollectionError, CollectionStatus
 from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits, file_identity, recommended_cli
 from fwmigrate.storage.cleanup import recover_orphaned_entries, safe_delete_path, try_acquire_owner_lock
+from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS, is_expired, refresh_expiry
 
 _LOGGER = logging.getLogger(__name__)
 MAX_ARCHIVE_BYTES = BackupLimits().archive_bytes
 _CHUNK = 1024 * 1024
-_TTL_SECONDS = 900
+_TTL_SECONDS = SESSION_IDLE_TTL_SECONDS
 _UPLOAD_DIR_PREFIX = "fwmigrate-fmc-upload-"
 
 
@@ -45,9 +46,18 @@ def cleanup_stale_upload_dirs(max_age_seconds=_TTL_SECONDS, *, temp_dir=None, ex
 
 
 class BackupWorkspace:
-    def __init__(self, ttl_seconds=_TTL_SECONDS, *, threaded_expiry=True):
+    def __init__(
+        self,
+        ttl_seconds=_TTL_SECONDS,
+        *,
+        threaded_expiry=True,
+        clock=time.monotonic,
+        staging_root=None,
+    ):
         self._lock = threading.RLock()
         self._ttl = ttl_seconds
+        self._clock = clock
+        self._staging_root = Path(staging_root) if staging_root is not None else None
         self._threaded_expiry = threaded_expiry
         self._deadline = None
         self._timer = None
@@ -101,7 +111,7 @@ class BackupWorkspace:
     def _refresh(self):
         if self._ttl is None:
             return
-        self._deadline = time.monotonic() + self._ttl
+        self._deadline = refresh_expiry(self._clock(), self._ttl)
         if not self._threaded_expiry:
             return
         if self._timer is not None:
@@ -113,8 +123,25 @@ class BackupWorkspace:
 
     def expire_if_needed(self):
         with self._lock:
-            if self._deadline is not None and time.monotonic() >= self._deadline:
+            if self._deadline is not None and is_expired(self._deadline, self._clock()):
                 self._clear()
+
+    def touch(self, owner):
+        """Refresh the live workspace deadline only if owned by owner and not expired."""
+        with self._lock:
+            self.expire_if_needed()
+            if not owner or self._owner != owner or self._token is None:
+                return False
+            self._refresh()
+            return True
+
+    def clear_owner(self, owner):
+        """Clear the workspace only if owned by owner."""
+        with self._lock:
+            if owner and self._owner == owner:
+                self._clear()
+                return True
+            return False
 
     def active_path(self):
         self.expire_if_needed()
@@ -168,8 +195,10 @@ class BackupWorkspace:
                 self._owner, self._token = owner, secrets.token_urlsafe(32)
             try:
                 if offset == 0:
-                    cleanup_stale_upload_dirs(max(_TTL_SECONDS, self._ttl or 0))
-                    dir_path = Path(tempfile.mkdtemp(prefix=_UPLOAD_DIR_PREFIX))
+                    cleanup_stale_upload_dirs(max(_TTL_SECONDS, self._ttl or 0), temp_dir=self._staging_root)
+                    if self._staging_root is not None:
+                        self._staging_root.mkdir(parents=True, exist_ok=True)
+                    dir_path = Path(tempfile.mkdtemp(prefix=_UPLOAD_DIR_PREFIX, dir=self._staging_root))
                     self._directory = dir_path
                     self._owner_lock = try_acquire_owner_lock(dir_path.parent / f"{dir_path.name}.owner.lock")
                     if shutil.disk_usage(dir_path).free < total + 384 * 1024**2:

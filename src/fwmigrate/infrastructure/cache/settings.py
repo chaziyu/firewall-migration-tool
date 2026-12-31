@@ -6,7 +6,9 @@ import os
 import sys
 from typing import Any
 
-DEFAULT_CACHE_TTL_SECONDS = 30 * 60
+from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS
+
+DEFAULT_CACHE_TTL_SECONDS = int(SESSION_IDLE_TTL_SECONDS)
 DEFAULT_PUBLIC_CACHE_MAX_ENTRIES = 16
 DEFAULT_LOCAL_CACHE_MAX_ENTRIES = 4
 DEFAULT_PUBLIC_CACHE_MAX_BYTES = 512 * 1024 * 1024
@@ -56,7 +58,9 @@ def default_max_concurrent_loads(web_mode: str = "public") -> int:
 
 
 def cache_settings_from_app(app: Any) -> tuple[int, float]:
-    """Resolve bounded cache limits from Flask config or environment."""
+    """Read resolved bounded cache limits from Flask app config (with fallback for bare stubs)."""
+    if "ANALYSIS_CACHE_MAX_ENTRIES" in app.config and "ANALYSIS_CACHE_TTL_SECONDS" in app.config:
+        return int(app.config["ANALYSIS_CACHE_MAX_ENTRIES"]), float(app.config["ANALYSIS_CACHE_TTL_SECONDS"])
     web_mode = str(app.config.get("WEB_MODE", "public"))
     default_max = default_cache_max_entries(web_mode)
     raw_max = app.config.get(
@@ -71,7 +75,9 @@ def cache_settings_from_app(app: Any) -> tuple[int, float]:
 
 
 def cache_byte_limits_from_app(app: Any) -> tuple[int, int]:
-    """Resolve separate approximate memory budgets for analyses and sealed source bytes."""
+    """Read resolved memory budgets for analyses and sealed source bytes from app config."""
+    if "ANALYSIS_CACHE_MAX_BYTES" in app.config and "SEALED_SOURCE_MAX_BYTES" in app.config:
+        return int(app.config["ANALYSIS_CACHE_MAX_BYTES"]), int(app.config["SEALED_SOURCE_MAX_BYTES"])
     web_mode = str(app.config.get("WEB_MODE", "public"))
     analysis_default = default_cache_max_bytes(web_mode)
     source_default = default_source_max_bytes(web_mode)
@@ -87,7 +93,9 @@ def cache_byte_limits_from_app(app: Any) -> tuple[int, int]:
 
 
 def cache_concurrency_limit_from_app(app: Any) -> int:
-    """Resolve the maximum number of concurrent uncached source analyses."""
+    """Read resolved max concurrent uncached source analyses from app config."""
+    if "ANALYSIS_CACHE_MAX_CONCURRENT_LOADS" in app.config:
+        return max(1, int(app.config["ANALYSIS_CACHE_MAX_CONCURRENT_LOADS"]))
     web_mode = str(app.config.get("WEB_MODE", "public"))
     default_limit = default_max_concurrent_loads(web_mode)
     raw_limit = app.config.get(
@@ -98,7 +106,9 @@ def cache_concurrency_limit_from_app(app: Any) -> int:
 
 
 def cache_estimate_object_limit_from_app(app: Any) -> int:
-    """Resolve the object traversal limit for cache size estimation."""
+    """Read resolved object traversal limit for cache size estimation from app config."""
+    if "ANALYSIS_CACHE_MAX_ESTIMATE_OBJECTS" in app.config:
+        return max(1, int(app.config["ANALYSIS_CACHE_MAX_ESTIMATE_OBJECTS"]))
     web_mode = str(app.config.get("WEB_MODE", "public"))
     default_limit = default_cache_max_estimate_objects(web_mode)
     raw_limit = app.config.get(

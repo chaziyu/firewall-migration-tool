@@ -40,11 +40,13 @@ class TsfIngestionService:
         *,
         max_concurrent_jobs: int | None = None,
         threaded: bool = True,
+        parallel_search: bool | None = None,
         extraction_limits: dict | None = None,
     ) -> None:
         self._sessions = sessions
         self._jobs = jobs
-        self._threaded = threaded
+        self._threaded = bool(threaded)
+        self._parallel_search = self._threaded if parallel_search is None else bool(parallel_search)
         self._extraction_limits = dict(extraction_limits or {})
         if max_concurrent_jobs is not None and max_concurrent_jobs < 1:
             raise ValueError("max_concurrent_jobs must be positive")
@@ -241,7 +243,7 @@ class TsfIngestionService:
         self._jobs.create_job(job_id, raw_name)
 
         source = desktop_source if desktop_source is not None else tmp_zip
-        use_parallel_search = self._threaded if parallel_search is None else bool(parallel_search)
+        use_parallel_search = self._parallel_search if parallel_search is None else bool(parallel_search)
 
         def _worker() -> None:
             self._process_archive(

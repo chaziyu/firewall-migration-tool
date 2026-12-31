@@ -178,3 +178,132 @@ def test_shutdown_gate_waits_for_streamed_export_close():
 def test_invalid_controls_fail_at_startup(setting):
     with pytest.raises(ValueError, match='positive'):
         create_app({'TESTING': True, setting: 0})
+
+
+def test_browser_resource_limits(monkeypatch) -> None:
+    from fwmigrate.collection.source_limits import BROWSER_TSF_EXTRACT_BYTES, BROWSER_TSF_FILE_BYTES
+    from fwmigrate.runtime_config import resolve_runtime_config
+
+    monkeypatch.setenv("FWMIGRATE_MAX_CONCURRENT_TSF_JOBS", "8")
+    monkeypatch.setenv("FWMIGRATE_MAX_UPLOAD_MB", "42")
+
+    browser_app = create_app({
+        "TESTING": True,
+        "WEB_MODE": "public",
+        "BROWSER_RUNTIME": True,
+        "MAX_CONCURRENT_TSF_JOBS": 4,
+        "TSF_THREADED_EXECUTION": True,
+        "TSF_STRICT_TOTAL_LIMIT": False,
+        "TSF_MAX_EXTRACT_BYTES": BROWSER_TSF_EXTRACT_BYTES * 10,
+        "TSF_MAX_SINGLE_FILE_BYTES": BROWSER_TSF_FILE_BYTES * 10,
+        "TSF_MAX_SCAN_BYTES": None,
+        "TSF_RETAINED_BYTES_BUDGET": None,
+        "TSF_MAX_ACTIVE_SESSIONS": 99,
+        "LIVE_DEVICE_ACCESS_ENABLED": True,
+        "TSF_EXTRACTION_LIMITS": {"max_extract_bytes": BROWSER_TSF_EXTRACT_BYTES * 100, "strict_total_limit": False},
+    })
+
+    assert browser_app.config["MAX_CONCURRENT_TSF_JOBS"] == 1
+    assert browser_app.config["EXECUTION_MODE"] == "inline"
+    assert browser_app.config["PARALLEL_PROCESSING"] is False
+    assert browser_app.config["TSF_STRICT_TOTAL_LIMIT"] is True
+    assert browser_app.config["TSF_MAX_EXTRACT_BYTES"] == BROWSER_TSF_EXTRACT_BYTES
+    assert browser_app.config["TSF_EXTRACTION_LIMITS"]["max_extract_bytes"] == BROWSER_TSF_EXTRACT_BYTES
+    assert browser_app.config["TSF_MAX_SCAN_BYTES"] is not None
+    assert browser_app.config["TSF_RETAINED_BYTES_BUDGET"] is not None
+    assert browser_app.config["LIVE_DEVICE_ACCESS_ENABLED"] is False
+
+    with pytest.raises(ValueError, match="boolean"):
+        resolve_runtime_config({}, {"TSF_STRICT_TOTAL_LIMIT": "false"})
+
+
+@pytest.mark.parametrize("seekable", [True, False])
+def test_bounded_input(seekable: bool) -> None:
+    import io
+    from fwmigrate.application.errors import SourceLimitError
+    from fwmigrate.web_support.file_source import read_bounded
+
+    class _NonSeekable:
+        def __init__(self, data: bytes) -> None:
+            self._stream = io.BytesIO(data)
+
+        def seekable(self) -> bool:
+            return False
+
+        def read(self, size: int = -1) -> bytes:
+            return self._stream.read(size)
+
+    def _open(payload: bytes):
+        if seekable:
+            buf = io.BytesIO(b"xx" + payload)
+            buf.seek(2)
+            return buf
+        return _NonSeekable(payload)
+
+    assert read_bounded(_open(b"hello"), max_bytes=5) == b"hello"
+    with pytest.raises(SourceLimitError):
+        read_bounded(_open(b"hello!"), max_bytes=5)
+
+
+def test_artifact_transfer() -> None:
+    import io
+    from fwmigrate.application.contracts import ArtifactResult
+    from fwmigrate.infrastructure.artifact_storage import ArtifactSizeLimitError, ArtifactStorageBusyError
+    from fwmigrate.web_support.downloads import artifact_response
+
+    app = create_app({"TESTING": True, "WEB_MODE": "local"})
+    with app.test_request_context("/api/test", environ_overrides={
+        "fwmigrate.register_artifact": lambda _s: ("tok123", 12),
+    }):
+        resp = artifact_response(ArtifactResult(
+            filename="r.xlsx", mimetype="application/octet-stream", content=io.BytesIO(b"report-bytes"),
+        ))
+        assert resp.status_code == 200
+        assert resp.headers["X-Desktop-Transfer"] == "1"
+        assert resp.headers["Cache-Control"] == "no-store"
+        assert resp.get_json()["token"] == "tok123"
+
+    for exc, expected_status in ((ArtifactSizeLimitError("too big"), 413), (ArtifactStorageBusyError("busy"), 429)):
+        stream = io.BytesIO(b"x")
+        def _fail(_s, _exc=exc):
+            raise _exc
+        with app.test_request_context("/api/test", environ_overrides={"fwmigrate.register_artifact": _fail}):
+            resp, status = artifact_response(ArtifactResult(
+                filename="r.xlsx", mimetype="application/octet-stream", content=stream,
+            ))
+            assert status == expected_status
+            assert stream.closed is True
+
+
+def test_session_lifecycle_expiry_and_pinning(tmp_path: Path) -> None:
+    from fwmigrate.application.source.session import SourceSessionCoordinator
+    from fwmigrate.application.tsf.sessions import TsfSessionManager
+    from fwmigrate.infrastructure.cache.session_store import SourceSessionStore
+    from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS
+
+    now = [1000.0]
+    clock = lambda: now[0]
+    ttl = SESSION_IDLE_TTL_SECONDS
+    store = SourceSessionStore(ttl_seconds=ttl, clock=clock)
+    coord = SourceSessionCoordinator(source_session_store=store)
+    store.register("owner_a", "fortigate", "d1")
+    store.register("owner_b", "fortigate", "d2")
+
+    now[0] += ttl - 1.0
+    assert coord.touch_session("owner_wrong") == 0
+    assert coord.touch_session("owner_a") == 1
+
+    now[0] += 1.0
+    assert store.is_authorized("owner_a", "fortigate", "d1") is True
+    assert store.is_authorized("owner_b", "fortigate", "d2") is False
+    assert coord.touch_session("owner_b") == 0
+
+    tsf = TsfSessionManager(sessions_root_provider=lambda: tmp_path, ttl_seconds=ttl, clock=clock)
+    sid = "a" * 32
+    tsf.mark_active(sid, 123, owner="owner_a")
+    with tsf.pin_session(sid):
+        now[0] += ttl + 10.0
+        assert tsf.prune_expired_sessions() == 0
+        assert sid in tsf.active_sessions
+    assert tsf.prune_expired_sessions() == 1
+    assert sid not in tsf.active_sessions

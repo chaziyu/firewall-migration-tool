@@ -32,7 +32,10 @@ def register_fmc_backup_routes(app):
         from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperations
 
         operations = BackupOperations()
-        workspace = BackupWorkspace(threaded_expiry=not browser)
+        workspace = BackupWorkspace(
+            threaded_expiry=(app.config["EXECUTION_MODE"] == "threaded"),
+            staging_root=app.config.get("FMC_STAGING_DIR"),
+        )
         app.extensions["fmc_backup_workspace"] = workspace
         atexit.register(workspace.clear)
 

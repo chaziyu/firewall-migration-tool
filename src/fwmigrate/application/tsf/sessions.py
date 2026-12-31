@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 import threading
-from typing import TYPE_CHECKING, Any, Callable
+import time
+from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 from fwmigrate.storage.cleanup import OwnerLock, safe_delete_path, try_acquire_owner_lock
+from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS, is_expired, refresh_expiry
 from fwmigrate.tsf.archive_storage import entry_path
 
 from fwmigrate.application.errors import AccessDeniedError, NotFoundError, ValidationError
@@ -25,12 +28,19 @@ class TsfSessionManager:
         lock: threading.Lock | None = None,
         on_session_deleted: Callable[[str], None] | None = None,
         on_cleanup_all: Callable[[], None] | None = None,
+        ttl_seconds: float = SESSION_IDLE_TTL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sessions_root_provider = sessions_root_provider
         self.lock = lock or threading.Lock()
         self.active_sessions: set[str] = set()
         self._session_bytes: dict[str, int] = {}
         self._session_locks: dict[str, OwnerLock] = {}
+        self._session_expires: dict[str, float] = {}
+        self._session_owners: dict[str, str] = {}
+        self._session_pins: dict[str, int] = {}
+        self._ttl_seconds = float(ttl_seconds)
+        self._clock = clock
         self._on_session_deleted = on_session_deleted
         self._on_cleanup_all = on_cleanup_all
 
@@ -70,17 +80,108 @@ class TsfSessionManager:
             raise NotFoundError("TSF session expired or not found.")
         return idx
 
-    def mark_active(self, session_id: str, total_bytes: int = 0) -> None:
+    def mark_active(self, session_id: str, total_bytes: int = 0, *, owner: str | None = None) -> None:
         lock_path = self.sessions_root() / f"{session_id}.owner.lock"
         owner_lock = try_acquire_owner_lock(lock_path)
         with self.lock:
             self.active_sessions.add(session_id)
             self._session_bytes[session_id] = total_bytes
+            self._session_expires[session_id] = refresh_expiry(self._clock(), self._ttl_seconds)
+            if owner:
+                self._session_owners[session_id] = owner
             if owner_lock is not None:
                 prev = self._session_locks.pop(session_id, None)
                 if prev is not None:
                     prev.release()
                 self._session_locks[session_id] = owner_lock
+
+    def set_owner(self, session_id: str, owner: str | None) -> None:
+        if not owner:
+            return
+        with self.lock:
+            if session_id in self.active_sessions:
+                self._session_owners[session_id] = owner
+
+    @contextmanager
+    def pin_session(self, session_id: str) -> Iterator[None]:
+        """Protect a live session from idle expiry for the duration of an active operation."""
+        with self.lock:
+            self._session_pins[session_id] = self._session_pins.get(session_id, 0) + 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                remaining = self._session_pins.get(session_id, 1) - 1
+                if remaining <= 0:
+                    self._session_pins.pop(session_id, None)
+                else:
+                    self._session_pins[session_id] = remaining
+
+    def touch_session(self, session_id: str, *, owner: str | None = None) -> bool:
+        """Refresh idle expiry for one live session; never revives an expired session."""
+        with self.lock:
+            if session_id not in self.active_sessions:
+                return False
+            exp = self._session_expires.get(session_id)
+            now = self._clock()
+            if exp is not None and is_expired(exp, now) and self._session_pins.get(session_id, 0) <= 0:
+                return False
+            session_owner = self._session_owners.get(session_id)
+            if owner is not None and session_owner is not None and session_owner != owner:
+                return False
+            self._session_expires[session_id] = refresh_expiry(now, self._ttl_seconds)
+            return True
+
+    def touch_owner(self, owner: str) -> int:
+        """Refresh idle expiry for all live sessions owned by owner."""
+        if not owner:
+            return 0
+        with self.lock:
+            now = self._clock()
+            deadline = refresh_expiry(now, self._ttl_seconds)
+            touched = 0
+            for sid in list(self.active_sessions):
+                if self._session_owners.get(sid) != owner:
+                    continue
+                exp = self._session_expires.get(sid)
+                if exp is not None and is_expired(exp, now) and self._session_pins.get(sid, 0) <= 0:
+                    continue
+                self._session_expires[sid] = deadline
+                touched += 1
+            return touched
+
+    def prune_expired_sessions(self) -> int:
+        """Delete unpinned sessions whose monotonic idle deadline has elapsed."""
+        now = self._clock()
+        with self.lock:
+            expired = [
+                sid for sid, exp in self._session_expires.items()
+                if sid in self.active_sessions
+                and is_expired(exp, now)
+                and self._session_pins.get(sid, 0) <= 0
+            ]
+        for sid in expired:
+            try:
+                self.delete_session(sid)
+            except ValidationError:
+                continue
+        return len(expired)
+
+    def clear_owner(self, owner: str) -> int:
+        """Delete all unpinned sessions owned by owner."""
+        if not owner:
+            return 0
+        with self.lock:
+            targets = [
+                sid for sid in self.active_sessions
+                if self._session_owners.get(sid) == owner and self._session_pins.get(sid, 0) <= 0
+            ]
+        for sid in targets:
+            try:
+                self.delete_session(sid)
+            except ValidationError:
+                continue
+        return len(targets)
 
     def recover_orphans(self, *, max_age_hours: float = 0.0) -> int:
         from fwmigrate.tsf.extractor import cleanup_old_sessions
@@ -125,6 +226,9 @@ class TsfSessionManager:
         with self.lock:
             self.active_sessions.discard(session_id)
             self._session_bytes.pop(session_id, None)
+            self._session_expires.pop(session_id, None)
+            self._session_owners.pop(session_id, None)
+            self._session_pins.pop(session_id, None)
             lock = self._session_locks.pop(session_id, None)
         if lock is not None:
             lock.release(remove_file=True)
@@ -138,6 +242,9 @@ class TsfSessionManager:
             self.active_sessions.clear()
             self._session_bytes.clear()
             self._session_locks.clear()
+            self._session_expires.clear()
+            self._session_owners.clear()
+            self._session_pins.clear()
         if self._on_cleanup_all is not None:
             self._on_cleanup_all()
         if not session_ids and not locks:

@@ -35,9 +35,11 @@ def artifact_response(artifact: ArtifactResult):
             stream.close()
             raise
     except ArtifactSizeLimitError:
-        return jsonify(error="Export exceeds the artifact size limit"), 413
+        return jsonify(success=False, error_code="resource_limit",
+                       error="Export exceeds the artifact size limit"), 413
     except (ArtifactStorageBusyError, ValueError):
-        return jsonify(error="Desktop export unavailable or busy"), 429
+        return jsonify(success=False, error_code="resource_busy",
+                       error="Desktop export unavailable or busy"), 429
 
     response = jsonify(token=token, size=size, filename=artifact.filename, mimetype=artifact.mimetype)
     response.headers["Cache-Control"] = "no-store"
