@@ -202,6 +202,39 @@ class AsgiPocAdapterTests(unittest.TestCase):
         self.assertEqual(asgi_status, 200)
         self.assertIsInstance(json.loads(asgi_body), dict)
 
+    def test_domain2_preview_section_analysis_and_lifecycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "fg.conf"
+            cfg.write_bytes(SAMPLE_FGT)
+            st, hdrs, body = self._asgi(
+                "/api/preview", "POST", mounted=str(cfg),
+                form={"filename": "fg.conf", "source_vendor": "fortigate", "defer_details": "true"},
+            )
+            self.assertEqual(st, 200)
+            self.assertEqual({k.lower(): v for k, v in json.loads(hdrs)}.get("x-fmt-dispatch"), "asgi")
+            preview = json.loads(body)
+            digest = preview["source_digest"]
+
+            sec_req = json.dumps({
+                "source_vendor": "fortigate", "source_digest": digest,
+                "evidence_id": preview.get("evidence_id"), "section": "addresses",
+                "page": {"offset": 0, "limit": 10, "search": ""},
+            }).encode("utf-8")
+            sec_st, _, sec_body = self._asgi("/api/preview/section", "POST", sec_req, [("Content-Type", "application/json")])
+            self.assertEqual(sec_st, 200)
+            self.assertIn("rows", json.loads(sec_body))
+
+            ana_req = json.dumps({
+                "source_vendor": "fortigate", "source_digest": digest,
+                "evidence_id": preview.get("evidence_id"), "analysis_type": "duplicates",
+            }).encode("utf-8")
+            ana_st, _, _ = self._asgi("/api/source-objects/analysis", "POST", ana_req, [("Content-Type", "application/json")])
+            self.assertEqual(ana_st, 200)
+
+        lc_st, _, lc_body = self._asgi("/api/lifecycle?vendor=fortigate&model=FG-60F&firmware=7.2.0", "GET")
+        self.assertEqual(lc_st, 200)
+        self.assertIn("lifecycle", json.loads(lc_body))
+
     def test_asgi_transport_and_validation_safety(self):
         self.assertEqual(self._asgi("/api/not-migrated", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "GET")[0], 405)

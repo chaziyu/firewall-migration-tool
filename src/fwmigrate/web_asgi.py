@@ -193,8 +193,9 @@ def create_asgi_app(
         from fwmigrate.web_api.export_tsf_asgi import router as export_tsf_router
         from fwmigrate.web_api.reference_asgi import router as reference_router
         from fwmigrate.web_api.sanitizer_asgi import router as sanitizer_router
+        from fwmigrate.web_api.source_asgi import router as source_router
 
-        routers = (reference_router, sanitizer_router, export_tsf_router)
+        routers = (reference_router, source_router, sanitizer_router, export_tsf_router)
     for router in routers:
         app.include_router(router)
 

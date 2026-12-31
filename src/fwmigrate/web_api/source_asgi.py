@@ -1,0 +1,177 @@
+"""FastAPI router for Domain 2: source preview, sections, object analysis, and lifecycle."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict
+
+from fwmigrate.application.contracts import SourceInput
+from fwmigrate.application.errors import SourceDecodeError, SourceLimitError
+from fwmigrate.application.source.intake import (
+    SourceIntakeService,
+    VendorAutoDetectError,
+    detect_source_vendor,
+)
+from fwmigrate.web_asgi import dependencies_from, session_id_from
+from fwmigrate.web_support.asgi_transport import error_json, mounted_file_from, read_mounted_file
+from fwmigrate.web_support.reporting import ConfigurationDecodeError, SourceSizeError, _parse_bool
+
+router = APIRouter()
+
+
+class SourcePayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    source_vendor: str | None = None
+    source: dict[str, Any] | None = None
+    source_digest: str | None = None
+    source_name: str | None = None
+    evidence_id: str | None = None
+
+
+def _analyze(
+    request: Request,
+    payload: dict[str, Any],
+    vendor: str,
+    *,
+    raw_bytes: bytes | None = None,
+    filename: str | None = None,
+    use_cache: bool = True,
+):
+    deps = dependencies_from(request)
+    source_input = SourceInput(
+        vendor=vendor,
+        evidence=payload.get("source"),
+        raw_bytes=raw_bytes,
+        filename=filename,
+        source_digest=payload.get("source_digest"),
+        source_name=payload.get("source_name"),
+        session_id=session_id_from(request),
+        use_cache=use_cache,
+        max_bytes=int(deps.max_source_bytes),
+        evidence_id=payload.get("evidence_id"),
+    )
+    try:
+        return SourceIntakeService(deps).analyze(source_input), deps
+    except SourceLimitError as exc:
+        raise SourceSizeError(str(exc)) from exc
+    except SourceDecodeError as exc:
+        raise ConfigurationDecodeError(str(exc)) from exc
+
+
+@router.post("/api/preview")
+async def preview_source(request: Request):
+    mount = mounted_file_from(request)
+    if mount is None:
+        return error_json(400, "A configuration file is required")
+    path, form = mount
+    deps = dependencies_from(request)
+    raw_bytes = read_mounted_file(path, max_bytes=int(deps.max_source_bytes))
+    filename = str(form.get("filename") or "configuration")
+    source_vendor = str(form.get("source_vendor") or "fortigate")
+    try:
+        if source_vendor.strip().lower() == "auto":
+            sample = raw_bytes[:16384].decode("utf-8", errors="replace")
+            source_vendor = detect_source_vendor(sample, filename)
+        vendor_id = deps.source_reporters.get(source_vendor).vendor_id
+        entry, deps = _analyze(request, {}, vendor_id, raw_bytes=raw_bytes, filename=filename, use_cache=True)
+        from fwmigrate.application.source.preview import SourcePreviewService
+
+        return SourcePreviewService(deps).build_preview(entry, defer_details=_parse_bool(form.get("defer_details")))
+    except VendorAutoDetectError as exc:
+        return error_json(400, str(exc))
+    except KeyError:
+        return error_json(400, "Unsupported source vendor")
+
+
+@router.post("/api/preview/section")
+async def preview_section(request: Request, data: SourcePayload):
+    payload = data.model_dump(exclude_none=True)
+    vendor, section = payload.get("source_vendor"), payload.get("section")
+    identity_id = payload.get("identity_object_id")
+    relationship_id = payload.get("relationship_object_id")
+    if payload.get("prefetch") is True:
+        return error_json(409, "Speculative loading is no longer supported")
+    from fwmigrate.application.source.preview import SourcePreviewService, is_supported_preview_section
+
+    if relationship_id is not None:
+        from fwmigrate.source_reporting.policy_relationships import supported_relationship_section
+
+        if (
+            identity_id is not None
+            or not supported_relationship_section(vendor, section)
+            or not isinstance(relationship_id, str)
+            or len(relationship_id) != 64
+            or any(ch not in "0123456789abcdef" for ch in relationship_id)
+        ):
+            return error_json(400, "Unsupported relationship request")
+        entry, deps = _analyze(request, payload, vendor, use_cache=True)
+        return SourcePreviewService(deps).policy_relationships(entry, section, relationship_id)
+
+    identity_request = (
+        vendor in ("fortigate", "palo_alto")
+        and isinstance(section, str)
+        and isinstance(identity_id, str)
+        and len(identity_id) == 41
+        and identity_id.startswith("identity-")
+    )
+    if (identity_id is not None and not identity_request) or (
+        identity_id is None and not is_supported_preview_section(vendor, section)
+    ):
+        return error_json(400, "Unsupported preview section")
+    entry, deps = _analyze(request, payload, vendor, use_cache=True)
+    service = SourcePreviewService(deps)
+    if identity_request:
+        return service.identity_references(entry, section, identity_id)
+    if "page" in payload:
+        return service.build_section_page(entry, section, payload["page"])
+    return service.build_section(entry, section)
+
+
+@router.post("/api/source-objects/analysis")
+async def analyze_source_objects(request: Request, data: SourcePayload):
+    payload = data.model_dump()
+    vendor = payload.get("source_vendor")
+    analysis_type = payload.get("analysis_type")
+    if vendor not in ("fortigate", "palo_alto", "checkpoint"):
+        return error_json(400, "Object analysis supports FortiGate, Palo Alto and Check Point sources")
+    if analysis_type not in ("duplicates", "overlaps", "usage", "migration_readiness"):
+        return error_json(400, "Unsupported object analysis")
+    if any(type(payload.get(k, 0)) is not int for k in ("limit", "offset", "reference_offset")):
+        return error_json(400, "Invalid analysis pagination")
+    if any(not isinstance(payload.get(k, ""), str) for k in ("scope", "family", "filter", "sort", "search", "focus", "parent", "export")):
+        return error_json(400, "Invalid analysis filters")
+    try:
+        from fwmigrate.application.source.analysis import SourceAnalysisService
+
+        entry, deps = _analyze(request, payload, vendor, use_cache=True)
+        result = SourceAnalysisService(deps).analyze_objects(
+            entry, analysis_type, offset=payload.get("offset", 0), limit=payload.get("limit", 50), options=payload,
+        )
+        if "content" in result:
+            return Response(content=result["content"], media_type=result["mime"])
+        return result
+    except OverflowError:
+        return error_json(400, "Narrow the filters to export at most 1,048,575 results.")
+
+
+@router.get("/api/lifecycle")
+async def evaluate_lifecycle(
+    request: Request,
+    vendor: str = "",
+    model: str = "",
+    firmware: str = "",
+    version: str = "",
+    exact: str | None = None,
+):
+    from fwmigrate.application.source.analysis import SourceAnalysisService
+
+    is_exact = True if exact is None else _parse_bool(exact)
+    try:
+        return SourceAnalysisService(dependencies_from(request)).evaluate_lifecycle(
+            vendor.strip().lower(), model=model, firmware=firmware, version=version, is_exact=is_exact,
+        )
+    except ValueError:
+        return error_json(400, "Unsupported lifecycle vendor")

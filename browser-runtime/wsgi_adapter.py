@@ -97,26 +97,31 @@ def shared_context():
 
 
 def get_session_id():
-    """Read the private worker-local source session ID without exposing cookies."""
+    """Read or initialize the private worker-local source session ID."""
     if _client is None:
         return None
+    import secrets
     from fwmigrate.web_support.request_source import _SOURCE_SESSION_KEY
 
     app = _client.application
     cookie_name = app.config.get("SESSION_COOKIE_NAME", "session")
     domain = urlsplit(_origin or "http://localhost").hostname or "localhost"
-    cookie = _client.get_cookie(cookie_name, domain=domain)
-    if cookie is None or not cookie.value:
-        return None
     serializer = app.session_interface.get_signing_serializer(app)
+    cookie = _client.get_cookie(cookie_name, domain=domain)
+    if cookie is not None and cookie.value and serializer is not None:
+        try:
+            data = serializer.loads(cookie.value)
+            value = data.get(_SOURCE_SESSION_KEY) if isinstance(data, dict) else None
+            if isinstance(value, str) and value:
+                return value
+        except Exception:
+            pass
     if serializer is None:
         return None
-    try:
-        data = serializer.loads(cookie.value)
-    except Exception:
-        return None
-    value = data.get(_SOURCE_SESSION_KEY) if isinstance(data, dict) else None
-    return value if isinstance(value, str) and value else None
+    session_id = secrets.token_urlsafe(32)
+    signed = serializer.dumps({_SOURCE_SESSION_KEY: session_id})
+    _client.set_cookie(cookie_name, signed, domain=domain, path="/", httponly=True)
+    return session_id
 
 
 def active_archive_path():

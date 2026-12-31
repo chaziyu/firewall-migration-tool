@@ -14,6 +14,10 @@ _ALLOWED_ROUTES = frozenset({
     ("GET", "/api/capabilities"),
     ("GET", "/api/vendors"),
     ("GET", "/api/reference/cves"),
+    ("GET", "/api/lifecycle"),
+    ("POST", "/api/preview"),
+    ("POST", "/api/preview/section"),
+    ("POST", "/api/source-objects/analysis"),
     ("POST", "/api/source/sanitize"),
     ("POST", "/api/extract/excel"),
     ("POST", "/api/tsf/upload"),
@@ -21,6 +25,7 @@ _ALLOWED_ROUTES = frozenset({
     ("POST", "/api/session/reset"),
 })
 _MOUNT_ROUTES = frozenset({
+    ("POST", "/api/preview"),
     ("POST", "/api/source/sanitize"),
     ("POST", "/api/tsf/upload"),
 })
