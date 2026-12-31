@@ -40,6 +40,7 @@ from .planning.interfaces import interface_completion_required
 from .planning.naming import allocate_plan_names
 from .recommendations.support_guidance import build_support_guidance
 from .rendering.renderer import PANSetRenderer
+from .rendering.report import consolidate_diagnostics
 from .requirements import build_mapping_requirements
 from .target.plan_validation import assess_target_plan, validate_target_plan
 from .target.profile import bind_vip_external_zones
@@ -49,46 +50,6 @@ FULL = frozenset({"full"})
 FULL_OBJ = frozenset({"full", "objects"})
 FULL_ADDR = frozenset({"full", "addresses", "objects"})
 FULL_SVC = frozenset({"full", "services", "objects"})
-
-
-def _consolidate_diagnostics(items, diagnostics):
-    """Store repeated identical findings once with exact affected item keys.
-
-    Ambiguous or unbound source identities and existing dependency evidence
-    remain unchanged. Only identical scope, family, severity, code and message
-    are merged; every affected configuration item remains traceable.
-    """
-    by_source = {}
-    for item in items:
-        by_source.setdefault((item.family, item.source_scope, item.source_name), []).append(item.key)
-    groups = {}
-    result = []
-    vpn_groups = {}
-    vpn_items = {item.key: item for item in items if item.family == "vpn"}
-    for finding in diagnostics:
-        if (finding.family == "vpn" and finding.code.startswith("VPN_")
-                and len(finding.dependencies) == 1 and finding.dependencies[0] in vpn_items
-                and not finding.target_kind and not finding.target_name):
-            key = (finding.dependencies[0], finding.source_scope, finding.severity, finding.code, finding.message)
-            vpn_groups.setdefault(key, []).append(finding)
-            continue
-        keys = by_source.get((finding.family, finding.source_scope, finding.source_name), ())
-        if (len(keys) != 1 or finding.dependencies or finding.target_kind or finding.target_name
-                or not finding.source_name):
-            result.append(finding)
-            continue
-        group = (finding.family, finding.source_scope, finding.severity, finding.code, finding.message)
-        groups.setdefault(group, []).append((finding, keys[0]))
-    for members in groups.values():
-        keys = tuple(dict.fromkeys(key for _, key in members))
-        if len(keys) < 2:
-            result.extend(finding for finding, _ in members)
-        else:
-            result.append(replace(members[0][0], source_name="", dependencies=keys))
-    for key, members in vpn_groups.items():
-        parent = vpn_items[key[0]]
-        result.append(replace(members[0], source_name=parent.source_name))
-    return tuple(result)
 
 
 def _options_from_ctx(ctx: UnitContext) -> PANMigrationOptions:
@@ -639,7 +600,7 @@ class FortiGateToPaloAltoProvider:
             commands=tuple(rendered.commands),
             items=tuple(items),
             mappings=tuple(mapping_fields),
-            diagnostics=_consolidate_diagnostics(items, diagnostics),
+            diagnostics=consolidate_diagnostics(items, diagnostics),
             report={
                 **rendered.report,
                 "vpn_findings": list(vpn_findings.values()),

@@ -73,6 +73,12 @@ def _value(value: Any) -> Any:
             "scoped_objects": scoped_objects,
             "scoped_duplicates": scoped_duplicates,
         })
+    if type(value).__name__ == "ReferenceGraphIndex":
+        # The native CSR handle is an acceleration cache. Its semantic edges
+        # are captured by the owning reference/relationship projections.
+        return {"native_graph": "derived"}
+    if type(value).__name__ == "InterfaceManagementAccess":
+        return {"profiles": _value(value._profiles)}
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
             field.name: _value(getattr(value, field.name))
@@ -89,6 +95,8 @@ def _value(value: Any) -> Any:
         return [_value(item) for item in value]
     if isinstance(value, (set, frozenset)):
         return sorted((_value(item) for item in value), key=lambda item: json.dumps(item, sort_keys=True))
+    if isinstance(value, enum.Enum):
+        return _value(value.value)
     if isinstance(value, (datetime.date, datetime.time)):
         return value.isoformat()
     if value is None or isinstance(value, (str, int, float, bool)):
