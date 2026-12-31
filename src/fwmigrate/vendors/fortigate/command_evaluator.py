@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import sys
-
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -12,8 +10,21 @@ from .nodes import CommandNode, UnknownCommandNode
 from fwmigrate.native_runtime import extension_reference
 
 _fortigate_native = extension_reference("fwmigrate.vendors.fortigate._fortigate_native")
+_NATIVE_EVALUATE_CACHE: tuple[object, Any] | None = None
 
-_NATIVE_EVALUATE_COMMANDS = getattr(_fortigate_native, "evaluate_commands", None)
+
+def _native_evaluate_commands() -> Any:
+    """Resolve and cache evaluate_commands only once the extension is ready."""
+    global _NATIVE_EVALUATE_CACHE
+    native = _fortigate_native
+    if _NATIVE_EVALUATE_CACHE is not None and _NATIVE_EVALUATE_CACHE[0] is native:
+        return _NATIVE_EVALUATE_CACHE[1]
+    if not native:
+        return None
+    evaluate = getattr(native, "evaluate_commands", None)
+    if evaluate is not None:
+        _NATIVE_EVALUATE_CACHE = (native, evaluate)
+    return evaluate
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,9 +192,7 @@ def evaluate_commands(
             | scalar_fields
         )
 
-    native_evaluate = _NATIVE_EVALUATE_COMMANDS
-    if native_evaluate is None and _fortigate_native and sys.platform == 'emscripten':
-        native_evaluate = getattr(_fortigate_native, 'evaluate_commands', None)
+    native_evaluate = _native_evaluate_commands()
     if (
         native_evaluate is not None
         and type(commands) in (list, tuple)

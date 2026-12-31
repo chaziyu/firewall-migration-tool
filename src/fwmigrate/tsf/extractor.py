@@ -41,11 +41,18 @@ DEFAULT_SESSIONS_ROOT = Path(
     os.environ.get("TSF_SESSIONS_DIR") or Path(tempfile.gettempdir()) / "fwmigrate_tsf_sessions"
 )
 
+from fwmigrate.collection.source_limits import (
+    DEFAULT_TSF_EXTRACT_BYTES,
+    DEFAULT_TSF_FILE_BYTES,
+    DEFAULT_TSF_MIB,
+    MIB,
+)
+
 MAX_DEPTH = 20
-MAX_EXTRACT_BYTES = 5 * 1024**3  # 5 GB total extracted size guard
-MAX_ZIP_MB = 500  # default maximum accepted ZIP upload in MB
+MAX_EXTRACT_BYTES = DEFAULT_TSF_EXTRACT_BYTES  # 5 GiB total extracted size guard
+MAX_ZIP_MB = DEFAULT_TSF_MIB  # default maximum accepted ZIP upload in MiB
 EXTRACT_CHUNK_BYTES = 256 * 1024
-MAX_SINGLE_FILE_MB = 200  # skip individual members larger than this
+MAX_SINGLE_FILE_MB = DEFAULT_TSF_FILE_BYTES // MIB  # skip individual members larger than this
 
 _SESSION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -267,7 +274,7 @@ def _extract_tar_archive(
 
                     if extracted_bytes + member.size > max_extract_bytes:
                         if member_filter or strict_total_limit:
-                            raise _ArchiveLimitError("TSF selected files exceed the browser extraction limit.")
+                            raise _ArchiveLimitError("TSF selected files exceed the extraction limit.")
                         skipped.append(f"[total-size-exceeded] {raw_name}")
                         continue
 
@@ -288,7 +295,7 @@ def _extract_tar_archive(
                         size, reason = _stream_member(member_stream, dest, extracted_bytes, max_extract_bytes, max_single_bytes)
                     if reason:
                         if strict_total_limit and reason == 'total-size-exceeded':
-                            raise _ArchiveLimitError('TSF extracted data exceeds the browser budget.')
+                            raise _ArchiveLimitError('TSF extracted data exceeds the extraction budget.')
                         skipped.append(f"[{reason}] {raw_name}")
                         continue
                     extracted_count += 1
@@ -415,7 +422,7 @@ def validate_and_extract(
     _p(0.05, "Validating archive structure…")
     try:
         if max_metadata_bytes is not None and not zip_directory_within_limits(zip_source, max_members, max_metadata_bytes):
-            return ExtractionResult(success=False, error="TSF ZIP directory exceeds the browser metadata limit or is malformed.")
+            return ExtractionResult(success=False, error="TSF ZIP directory exceeds the metadata limit or is malformed.")
         zf_ctx = zipfile.ZipFile(open_target, "r")
     except zipfile.BadZipFile:
         return ExtractionResult(
@@ -498,7 +505,7 @@ def validate_and_extract(
             if projected_size + info.file_size > max_extract_bytes:
                 if member_filter or strict_total_limit:
                     _remove_session_dir(session_path, root_base)
-                    return ExtractionResult(success=False, error="TSF selected files exceed the browser extraction limit.")
+                    return ExtractionResult(success=False, error="TSF selected files exceed the extraction limit.")
                 skipped.append(f"[total-size-exceeded] {name}")
                 continue
 
@@ -579,7 +586,7 @@ def validate_and_extract(
             if reason:
                 if strict_total_limit and reason == 'total-size-exceeded':
                     _remove_session_dir(session_path, root_base)
-                    return ExtractionResult(success=False, error='TSF extracted data exceeds the browser budget.')
+                    return ExtractionResult(success=False, error='TSF extracted data exceeds the extraction budget.')
                 skipped.append(f"[{reason}] {info.filename}")
                 continue
             extracted_count += 1

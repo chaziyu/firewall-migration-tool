@@ -66,8 +66,9 @@ class _MemoryOnlyUploadRequest(FlaskRequest):
             from fwmigrate.collection.cisco_ftd.fmc.backup.archive import BackupLimits
             return BackupLimits().archive_bytes
         if self.path == '/api/tsf/upload':
-            tsf_max_mb = int(current_app.config.get('TSF_MAX_ZIP_MB', 500))
-            return tsf_max_mb * 1024 * 1024 + 5_000_000
+            from fwmigrate.collection.source_limits import DEFAULT_TSF_MIB, MIB, REQUEST_OVERHEAD_BYTES
+            tsf_max_mb = int(current_app.config.get('TSF_MAX_ZIP_MB', DEFAULT_TSF_MIB))
+            return tsf_max_mb * MIB + REQUEST_OVERHEAD_BYTES
         return super().max_content_length
 
     def _get_file_stream(
@@ -230,6 +231,7 @@ def create_app(test_config=None):
         lifecycle_cache_dir = (Path(root) / 'FirewallMigrationTool' / 'lifecycle'
                                if root else Path.home() / '.local' / 'share' / 'fwmigrate' / 'lifecycle')
     browser_runtime = bool(app.config.get('BROWSER_RUNTIME'))
+    app.config.setdefault('STORAGE_MODE', 'memfs' if browser_runtime else 'filesystem')
     catalog_snapshot.configure(lifecycle_cache_dir if is_local_mode else None,
                                browser=browser_runtime,
                                online=app.config.get('LIFECYCLE_CATALOG_ONLINE', is_local_mode or browser_runtime))
@@ -257,17 +259,31 @@ def create_app(test_config=None):
         'MAX_CONCURRENT_EXPORTS',
         int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_EXPORTS', '3' if is_local_mode else '2')),
     )
-    from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB, DEFAULT_TSF_MIB
+    from fwmigrate.collection.source_limits import (
+        BROWSER_TSF_EXTRACT_BYTES,
+        BROWSER_TSF_FILE_BYTES,
+        BROWSER_TSF_MAX_MEMBERS,
+        BROWSER_TSF_METADATA_BYTES,
+        BROWSER_TSF_SCAN_BYTES,
+        DEFAULT_CONFIG_MIB,
+        DEFAULT_MAX_CONCURRENT_TSF_JOBS,
+        DEFAULT_TSF_EXTRACT_BYTES,
+        DEFAULT_TSF_FILE_BYTES,
+        DEFAULT_TSF_MIB,
+        MIB,
+        REQUEST_OVERHEAD_BYTES,
+        local_request_body_limit,
+    )
     default_max_upload_mb = str(DEFAULT_CONFIG_MIB) if is_local_mode else '50'
     app.config.setdefault('MAX_UPLOAD_MB', int(os.environ.get('FWMIGRATE_MAX_UPLOAD_MB', default_max_upload_mb)))
     app.config.setdefault(
         'MAX_SOURCE_BYTES',
-        app.config['MAX_UPLOAD_MB'] * 1024 * 1024 if is_local_mode else MAX_BYTES,
+        app.config['MAX_UPLOAD_MB'] * MIB if is_local_mode else MAX_BYTES,
     )
     default_max_content_length = (
-        max(app.config['MAX_SOURCE_BYTES'], 2 * MAX_BYTES) + 5_000_000
+        local_request_body_limit(app.config['MAX_SOURCE_BYTES'])
         if is_local_mode
-        else 2 * MAX_BYTES + 5_000_000
+        else 2 * MAX_BYTES + REQUEST_OVERHEAD_BYTES
     )
     if app.config.get('MAX_CONTENT_LENGTH') is None:
         app.config['MAX_CONTENT_LENGTH'] = default_max_content_length
@@ -276,8 +292,52 @@ def create_app(test_config=None):
     app.config.setdefault('TSF_SESSION_TTL_HOURS', int(os.environ.get('FWMIGRATE_TSF_SESSION_TTL_HOURS', '6')))
     app.config.setdefault(
         'MAX_CONCURRENT_TSF_JOBS',
-        int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_TSF_JOBS', '2' if is_local_mode else '1')),
+        1 if browser_runtime else int(os.environ.get('FWMIGRATE_MAX_CONCURRENT_TSF_JOBS', str(DEFAULT_MAX_CONCURRENT_TSF_JOBS))),
     )
+    if browser_runtime:
+        app.config['MAX_CONCURRENT_TSF_JOBS'] = 1
+    app.config.setdefault('TSF_THREADED_EXECUTION', not browser_runtime)
+    app.config.setdefault(
+        'TSF_EXPORT_FORMATS',
+        ['text', 'excel'] if browser_runtime else ['text', 'excel', 'word', 'pdf'],
+    )
+    app.config.setdefault(
+        'TSF_MAX_EXTRACT_BYTES',
+        BROWSER_TSF_EXTRACT_BYTES if browser_runtime else DEFAULT_TSF_EXTRACT_BYTES,
+    )
+    app.config.setdefault(
+        'TSF_MAX_SINGLE_FILE_BYTES',
+        BROWSER_TSF_FILE_BYTES if browser_runtime else DEFAULT_TSF_FILE_BYTES,
+    )
+    app.config.setdefault('TSF_MAX_SCAN_BYTES', BROWSER_TSF_SCAN_BYTES if browser_runtime else None)
+    app.config.setdefault('TSF_MAX_MEMBERS', BROWSER_TSF_MAX_MEMBERS if browser_runtime else None)
+    app.config.setdefault('TSF_MAX_METADATA_BYTES', BROWSER_TSF_METADATA_BYTES if browser_runtime else None)
+    app.config.setdefault('TSF_STRICT_TOTAL_LIMIT', browser_runtime)
+    app.config.setdefault('TSF_RETAINED_BYTES_BUDGET', BROWSER_TSF_EXTRACT_BYTES if browser_runtime else None)
+    if browser_runtime:
+        app.config['TSF_MAX_EXTRACT_BYTES'] = min(int(app.config['TSF_MAX_EXTRACT_BYTES']), BROWSER_TSF_EXTRACT_BYTES)
+        app.config['TSF_MAX_SINGLE_FILE_BYTES'] = min(int(app.config['TSF_MAX_SINGLE_FILE_BYTES']), BROWSER_TSF_FILE_BYTES)
+        if app.config['TSF_MAX_SCAN_BYTES'] is not None:
+            app.config['TSF_MAX_SCAN_BYTES'] = min(int(app.config['TSF_MAX_SCAN_BYTES']), BROWSER_TSF_SCAN_BYTES)
+        if app.config['TSF_MAX_MEMBERS'] is not None:
+            app.config['TSF_MAX_MEMBERS'] = min(int(app.config['TSF_MAX_MEMBERS']), BROWSER_TSF_MAX_MEMBERS)
+        if app.config['TSF_MAX_METADATA_BYTES'] is not None:
+            app.config['TSF_MAX_METADATA_BYTES'] = min(int(app.config['TSF_MAX_METADATA_BYTES']), BROWSER_TSF_METADATA_BYTES)
+        if app.config['TSF_RETAINED_BYTES_BUDGET'] is not None:
+            app.config['TSF_RETAINED_BYTES_BUDGET'] = min(int(app.config['TSF_RETAINED_BYTES_BUDGET']), BROWSER_TSF_EXTRACT_BYTES)
+    resolved_tsf_limits = {
+        'max_extract_bytes': int(app.config['TSF_MAX_EXTRACT_BYTES']),
+        'max_single_bytes': int(app.config['TSF_MAX_SINGLE_FILE_BYTES']),
+        'strict_total_limit': bool(app.config['TSF_STRICT_TOTAL_LIMIT']),
+    }
+    if app.config['TSF_MAX_SCAN_BYTES'] is not None:
+        resolved_tsf_limits['max_scan_bytes'] = int(app.config['TSF_MAX_SCAN_BYTES'])
+    if app.config['TSF_MAX_MEMBERS'] is not None:
+        resolved_tsf_limits['max_members'] = int(app.config['TSF_MAX_MEMBERS'])
+    if app.config['TSF_MAX_METADATA_BYTES'] is not None:
+        resolved_tsf_limits['max_metadata_bytes'] = int(app.config['TSF_MAX_METADATA_BYTES'])
+    app.config.setdefault('TSF_EXTRACTION_LIMITS', resolved_tsf_limits)
+    app.config.setdefault('TSF_MAX_ACTIVE_SESSIONS', 2 if browser_runtime else None)
     if os.environ.get('TSF_SESSIONS_DIR'):
         app.config.setdefault('TSF_SESSIONS_DIR', os.environ.get('TSF_SESSIONS_DIR'))
     register_request_controls(app)

@@ -10,9 +10,6 @@ from pathlib import Path
 from flask import jsonify, request, send_file
 
 from fwmigrate.application.errors import AccessDeniedError, NotFoundError, SourceLimitError, ValidationError
-from fwmigrate.collection.source_limits import (
-    BROWSER_TSF_EXTRACT_BYTES, BROWSER_TSF_FILE_BYTES, BROWSER_TSF_SCAN_BYTES, BROWSER_TSF_MAX_MEMBERS,
-)
 from fwmigrate.web_support.downloads import artifact_response
 from fwmigrate.web_support.request_controls import limit_export_response
 from fwmigrate.web_support.request_source import _source_session_id
@@ -114,15 +111,8 @@ def register_tsf_routes(app) -> None:
             sessions,
             job_tracker,
             max_concurrent_jobs=1 if browser else max(1, int(app.config.get("MAX_CONCURRENT_TSF_JOBS", 1))),
-            threaded=not browser,
-            extraction_limits={
-                "max_extract_bytes": BROWSER_TSF_EXTRACT_BYTES,
-                "max_single_bytes": BROWSER_TSF_FILE_BYTES,
-                "max_scan_bytes": BROWSER_TSF_SCAN_BYTES,
-                "max_members": BROWSER_TSF_MAX_MEMBERS,
-                "strict_total_limit": True,
-                "max_metadata_bytes": 16 * 1024**2,
-            } if browser else None,
+            threaded=bool(app.config.get("TSF_THREADED_EXECUTION", not browser)),
+            extraction_limits=app.config.get("TSF_EXTRACTION_LIMITS"),
         )
 
         app.extensions["tsf_jobs"] = job_tracker.jobs
@@ -177,20 +167,22 @@ def register_tsf_routes(app) -> None:
         owner = _source_session_id()
         try:
             extract_budget = None
-            if browser:
+            max_active = app.config.get("TSF_MAX_ACTIVE_SESSIONS")
+            retained_budget = app.config.get("TSF_RETAINED_BYTES_BUDGET")
+            if max_active is not None or retained_budget is not None:
                 sessions.prune_missing_sessions()
-                # Preserve the primary archive for configuration comparisons.
-                # Both sessions share one extraction budget in this serial worker.
-                if len(sessions.active_sessions) >= 2:
+                if max_active is not None and len(sessions.active_sessions) >= int(max_active):
                     raise TsfBusyError("Close an existing TSF archive before opening another.")
-                extract_budget = BROWSER_TSF_EXTRACT_BYTES - sessions.retained_bytes()
-                if extract_budget <= 0:
-                    raise SourceLimitError("Browser TSF extraction budget exhausted. Close an archive first.")
+                if retained_budget is not None:
+                    remaining = int(retained_budget) - sessions.retained_bytes()
+                    if remaining <= 0:
+                        raise SourceLimitError("TSF extraction budget exhausted. Close an archive first.")
+                    extract_budget = min(int(app.config["TSF_MAX_EXTRACT_BYTES"]), remaining)
             payload = ingestion.start_upload(
                 filename=filename, stream=stream, mounted_path=mounted_path, desktop_source=desktop_source,
                 progress=request.environ.get("fwmigrate.browser_progress") if browser else None,
                 extract_budget=extract_budget,
-                max_zip_mb=int(app.config.get("TSF_MAX_ZIP_MB", 500)),
+                max_zip_mb=int(app.config["TSF_MAX_ZIP_MB"]),
                 ttl_hours=float(app.config.get("TSF_SESSION_TTL_HOURS", 6)),
             )
             if owner and payload.get("job_id"):

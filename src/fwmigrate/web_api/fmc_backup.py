@@ -70,7 +70,7 @@ def register_fmc_backup_routes(app):
 
     def operation():
         progress = request.environ.get("fwmigrate.browser_progress")
-        if app.config.get("BROWSER_RUNTIME") and progress is not None:
+        if browser and progress is not None:
             from fwmigrate.application.source.cisco_ftd.fmc.backup.operation import BackupOperation
             return BackupOperation(_source_session_id(), progress=progress)
         token = request.headers.get("X-FMC-Operation")
@@ -124,9 +124,8 @@ def register_fmc_backup_routes(app):
     def upload():
         from fwmigrate.application.source.cisco_ftd.fmc.backup.workspace import MAX_ARCHIVE_BYTES
 
-        mounted = request.environ.get("fwmigrate.browser_mount") if app.config.get("BROWSER_RUNTIME") else None
+        mounted = request.environ.get("fwmigrate.browser_mount") if browser else None
         if mounted:
-            workspace.expire_if_needed()
             return jsonify(success=True, **workspace.stage_mounted(
                 _source_session_id(), mounted, max_bytes=MAX_ARCHIVE_BYTES,
                 operation=operation()))

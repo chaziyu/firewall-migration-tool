@@ -54,6 +54,78 @@ class TsfIngestionService:
             else None
         )
 
+    def _process_archive(
+        self,
+        *,
+        job_id: str,
+        source: Any,
+        desktop_mode: bool,
+        max_zip_mb: int,
+        sessions_root: Path,
+        extraction_limits: dict[str, Any],
+        cleanup_staging: Any,
+        release_slot: Any,
+        progress: Any = None,
+        parallel_search: bool = True,
+    ) -> None:
+        """Single synchronous TSF archive processing body shared by inline and threaded execution."""
+        from fwmigrate.tsf.extractor import cleanup_session, extract_desktop_archive, validate_and_extract
+        from fwmigrate.tsf.indexer import build_file_index, drop_index, start_content_indexing
+
+        def _progress(fraction, message):
+            self._jobs.update_progress(job_id, fraction, message)
+            if progress is not None:
+                progress("tsf_extracting", fraction)
+
+        try:
+            try:
+                extract = extract_desktop_archive if desktop_mode else validate_and_extract
+                result = extract(
+                    source,
+                    progress_cb=_progress,
+                    max_zip_mb=max_zip_mb,
+                    sessions_root=sessions_root,
+                    **extraction_limits,
+                )
+            except Exception as exc:
+                error = "Could not read the selected TSF archive." if desktop_mode else str(exc)
+                self._jobs.fail_job(job_id, error or "TSF extraction failed.")
+                return
+            finally:
+                cleanup_staging()
+
+            if not result.success or result.session_path is None:
+                self._jobs.fail_job(job_id, result.error or "TSF extraction failed.")
+                return
+
+            self._jobs.set_stage(job_id, 0.95, "Building file directory index…")
+
+            try:
+                if progress is not None:
+                    progress("tsf_indexing", 0.95)
+                index = build_file_index(result.session_id, result.session_path, archive_storage=result.archive_storage)
+                if not parallel_search:
+                    index.parallel_search = False
+                start_content_indexing(result.session_id)
+            except Exception as exc:
+                drop_index(result.session_id)
+                if result.archive_storage is not None:
+                    result.archive_storage.close()
+                cleanup_session(result.session_id, sessions_root=sessions_root)
+                self._jobs.fail_job(job_id, str(exc) or "Failed to index TSF archive.")
+                return
+
+            self._sessions.mark_active(result.session_id, result.total_bytes)
+            self._jobs.complete_job(
+                job_id,
+                session_id=result.session_id,
+                total_files=result.total_files,
+                skipped_count=len(result.skipped),
+                catalogued=result.archive_storage is not None,
+            )
+        finally:
+            release_slot()
+
     def start_upload(
         self,
         *,
@@ -65,6 +137,8 @@ class TsfIngestionService:
         desktop_source: tuple[Path, tuple[int, int, int, int]] | None = None,
         progress=None,
         extract_budget: int | None = None,
+        catalog_only: bool | None = None,
+        parallel_search: bool | None = None,
     ) -> dict[str, Any]:
         from fwmigrate.tsf.extractor import cleanup_old_sessions
 
@@ -159,68 +233,29 @@ class TsfIngestionService:
 
         extraction_limits = dict(self._extraction_limits)
         if extract_budget is not None:
-            extraction_limits['max_extract_bytes'] = extract_budget
-        if mounted_path is not None:
-            extraction_limits['catalog_only'] = suffix == '.zip'
+            extraction_limits["max_extract_bytes"] = extract_budget
+        if catalog_only is not None:
+            extraction_limits["catalog_only"] = bool(catalog_only) and suffix == ".zip"
+        elif mounted_path is not None:
+            extraction_limits["catalog_only"] = suffix == ".zip"
         self._jobs.create_job(job_id, raw_name)
 
-        def _progress(fraction, message):
-            self._jobs.update_progress(job_id, fraction, message)
-            if progress is not None:
-                progress('tsf_extracting', fraction)
+        source = desktop_source if desktop_source is not None else tmp_zip
+        use_parallel_search = self._threaded if parallel_search is None else bool(parallel_search)
 
         def _worker() -> None:
-            from fwmigrate.tsf.extractor import cleanup_session, extract_desktop_archive, validate_and_extract
-            from fwmigrate.tsf.indexer import build_file_index, drop_index, start_content_indexing
-
-            try:
-                try:
-                    extract = extract_desktop_archive if desktop_source is not None else validate_and_extract
-                    result = extract(
-                        desktop_source if desktop_source is not None else tmp_zip,
-                        progress_cb=_progress,
-                        max_zip_mb=max_zip_mb,
-                        sessions_root=sessions_root,
-                        **extraction_limits,
-                    )
-                except Exception as exc:
-                    error = "Could not read the selected TSF archive." if desktop_source else str(exc)
-                    self._jobs.fail_job(job_id, error or "TSF extraction failed.")
-                    return
-                finally:
-                    _cleanup_staging()
-
-                if not result.success or result.session_path is None:
-                    self._jobs.fail_job(job_id, result.error or "TSF extraction failed.")
-                    return
-
-                self._jobs.set_stage(job_id, 0.95, "Building file directory index…")
-
-                try:
-                    if progress is not None:
-                        progress('tsf_indexing', 0.95)
-                    index = build_file_index(result.session_id, result.session_path, archive_storage=result.archive_storage)
-                    if not self._threaded:
-                        index.parallel_search = False
-                    start_content_indexing(result.session_id)
-                except Exception as exc:
-                    drop_index(result.session_id)
-                    if result.archive_storage is not None:
-                        result.archive_storage.close()
-                    cleanup_session(result.session_id, sessions_root=sessions_root)
-                    self._jobs.fail_job(job_id, str(exc) or "Failed to index TSF archive.")
-                    return
-
-                self._sessions.mark_active(result.session_id, result.total_bytes)
-                self._jobs.complete_job(
-                    job_id,
-                    session_id=result.session_id,
-                    total_files=result.total_files,
-                    skipped_count=len(result.skipped),
-                    catalogued=result.archive_storage is not None,
-                )
-            finally:
-                _release_slot()
+            self._process_archive(
+                job_id=job_id,
+                source=source,
+                desktop_mode=desktop_source is not None,
+                max_zip_mb=max_zip_mb,
+                sessions_root=sessions_root,
+                extraction_limits=extraction_limits,
+                cleanup_staging=_cleanup_staging,
+                release_slot=_release_slot,
+                progress=progress,
+                parallel_search=use_parallel_search,
+            )
 
         if not self._threaded:
             _worker()

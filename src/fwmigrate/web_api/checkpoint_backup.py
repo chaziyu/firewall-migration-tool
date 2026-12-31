@@ -72,11 +72,11 @@ def register_checkpoint_backup_routes(app):
         consume = request.environ.get("fwmigrate.consume_local_file")
         if not request.environ.get("fwmigrate.authenticated_desktop") or not callable(consume):
             return jsonify(success=False, error="Native Check Point file selection is unavailable."), 403
-        from fwmigrate.collection.checkpoint.backup_archive import MAX_ARCHIVE_BYTES
+        from fwmigrate.collection.source_limits import checkpoint_intake_bytes
 
         data = request.get_json(silent=True)
         token = data.get("file_token") if isinstance(data, dict) else None
-        limit = min(MAX_ARCHIVE_BYTES, int(app.config["MAX_SOURCE_BYTES"]))
+        limit = checkpoint_intake_bytes(app.config["MAX_SOURCE_BYTES"])
         try:
             with open_local_file_token(
                 token,
@@ -100,13 +100,13 @@ def register_checkpoint_backup_routes(app):
     def upload_checkpoint_backup():
         if not offline_backup_access_allowed(app):
             return jsonify(success=False, error="Check Point backup reading is available only in an offline processing runtime."), 403
-        from fwmigrate.collection.checkpoint.backup_archive import MAX_ARCHIVE_BYTES
+        from fwmigrate.collection.source_limits import checkpoint_intake_bytes
 
         mounted = request.environ.get("fwmigrate.browser_mount") if app.config.get("BROWSER_RUNTIME") else None
         if not mounted and request.mimetype != "application/octet-stream":
             return jsonify(success=False, error="A binary Check Point ZIP or TGZ upload is required."), 415
         size = Path(mounted).stat().st_size if mounted else request.content_length
-        limit = min(MAX_ARCHIVE_BYTES, int(app.config["MAX_SOURCE_BYTES"]))
+        limit = checkpoint_intake_bytes(app.config["MAX_SOURCE_BYTES"])
         if size is None or not 0 < size <= limit:
             return jsonify(success=False, error="Check Point backup exceeds the upload limit or has no length."), 413
         encoded_name = request.headers.get("X-Source-Filename")

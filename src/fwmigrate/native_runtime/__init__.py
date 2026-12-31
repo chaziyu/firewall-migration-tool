@@ -15,18 +15,31 @@ _FAILED = set()
 
 def configure_wasm_extensions(modules):
     for name in modules:
+        _FAILED.discard(name)
         _PENDING.add(name)
-        _STATUS[name] = {"enabled": True, "available": False, "target": "wasm",
-                         "fallback_reason": "pending_package"}
+        _STATUS[name] = {
+            "enabled": True,
+            "available": False,
+            "state": "pending",
+            "target": "wasm",
+            "fallback_reason": "pending_package",
+        }
 
 
 def complete_wasm_package(modules, *, loaded):
     for name in modules:
         _PENDING.discard(name)
-        if not loaded:
+        if loaded:
+            _FAILED.discard(name)
+        else:
             _FAILED.add(name)
-            _STATUS[name] = {"enabled": True, "available": False, "target": "wasm",
-                             "fallback_reason": "package_unavailable"}
+            _STATUS[name] = {
+                "enabled": True,
+                "available": False,
+                "state": "failed",
+                "target": "wasm",
+                "fallback_reason": "package_unavailable",
+            }
 
 
 class _DeferredExtension:
@@ -82,12 +95,14 @@ def load_extension(module_name: str) -> ModuleType:
         _STATUS[module_name] = {
             "enabled": True,
             "available": False,
+            "state": "failed",
             "fallback_reason": type(exc).__name__,
         }
         raise ImportError(f"Required native extension is unavailable: {module_name}") from exc
     _STATUS[module_name] = {
         "enabled": True,
         "available": True,
+        "state": "loaded",
         "api_version": getattr(module, "API_VERSION", None),
         "target": "wasm" if sys.platform == "emscripten" else "native",
         "build_info": getattr(module, "BUILD_INFO", None),

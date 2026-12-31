@@ -10,7 +10,15 @@ _origin = None
 
 # Browser-only conservative retention budgets, not a process memory limit.
 MIB = 1024 * 1024
-from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB, DEFAULT_TSF_MIB
+from fwmigrate.collection.source_limits import (
+    BROWSER_TSF_EXTRACT_BYTES,
+    BROWSER_TSF_FILE_BYTES,
+    BROWSER_TSF_MAX_MEMBERS,
+    BROWSER_TSF_METADATA_BYTES,
+    BROWSER_TSF_SCAN_BYTES,
+    DEFAULT_CONFIG_MIB,
+    DEFAULT_TSF_MIB,
+)
 
 MAX_SOURCE_BYTES = DEFAULT_CONFIG_MIB * MIB
 MAX_REQUEST_BYTES = 64 * MIB
@@ -32,6 +40,7 @@ def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='
     app = create_app({
         "WEB_MODE": "public",
         "BROWSER_RUNTIME": True,
+        "STORAGE_MODE": "memfs",
         "TSF_EXPORT_FORMATS": json.loads(export_formats),
         "ALLOWED_HOSTS": [urlsplit(origin).hostname],
         "API_RATE_LIMIT_PER_MINUTE": 300,
@@ -40,6 +49,15 @@ def initialize(origin, *, wasm_enabled=True, wasm_modules='[]', export_formats='
         "TSF_MAX_ZIP_MB": DEFAULT_TSF_MIB,
         "TSF_SESSIONS_DIR": "/tmp/fwmigrate-browser-tsf",
         "MAX_CONCURRENT_TSF_JOBS": 1,
+        "TSF_THREADED_EXECUTION": False,
+        "TSF_MAX_EXTRACT_BYTES": BROWSER_TSF_EXTRACT_BYTES,
+        "TSF_MAX_SINGLE_FILE_BYTES": BROWSER_TSF_FILE_BYTES,
+        "TSF_MAX_SCAN_BYTES": BROWSER_TSF_SCAN_BYTES,
+        "TSF_MAX_MEMBERS": BROWSER_TSF_MAX_MEMBERS,
+        "TSF_MAX_METADATA_BYTES": BROWSER_TSF_METADATA_BYTES,
+        "TSF_STRICT_TOTAL_LIMIT": True,
+        "TSF_RETAINED_BYTES_BUDGET": BROWSER_TSF_EXTRACT_BYTES,
+        "TSF_MAX_ACTIVE_SESSIONS": 2,
         "MAX_UPLOAD_MB": MAX_SOURCE_BYTES // MIB,
         "MAX_SOURCE_BYTES": MAX_SOURCE_BYTES,
         "MAX_CONTENT_LENGTH": MAX_REQUEST_BYTES,
@@ -93,24 +111,9 @@ def reply(status, payload):
 
 def _reset_workspace_caches():
     """Clear tab-local analysis, source, and conversion caches without touching server auth."""
-    app = _client.application
-    coordinator = app.extensions.get("source_session_coordinator")
-    if coordinator is not None:
-        coordinator.clear_all()
-    else:
-        for key in ("analysis_cache", "sealed_source_store", "source_session_store"):
-            store = app.extensions.get(key)
-            if store is not None:
-                store.clear()
-    engine = app.extensions.get("conversion_engine")
-    if engine is not None:
-        engine.clear_all()
-    backup = app.extensions.get("fmc_backup_workspace")
-    if backup is not None:
-        backup.clear()
-    tsf_cleanup = app.extensions.get("tsf_cleanup_all")
-    if callable(tsf_cleanup):
-        tsf_cleanup()
+    from fwmigrate.web import clear_app_temporary_state
+
+    clear_app_temporary_state(_client.application)
     gc.collect()
 
 

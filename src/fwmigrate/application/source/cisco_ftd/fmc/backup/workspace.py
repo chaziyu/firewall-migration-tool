@@ -125,12 +125,36 @@ class BackupWorkspace:
         if not owner or not isinstance(token, str) or owner != self._owner or token != self._token:
             raise CollectionError("FMC backup workspace expired or unavailable. Upload the backup again.")
 
+    def _index_and_register(self, path, *, progress=None, expected_identity=None, operation=None):
+        """Index a validated archive file and publish its revision catalog."""
+        from .profile import discover_backup
+
+        if operation is not None:
+            progress = operation.update
+            progress("indexing", None)
+        self._catalog, revisions = discover_backup(
+            path,
+            progress=progress,
+            checkpoint=operation.check if operation else None,
+        )
+        if expected_identity is not None and self._catalog.file_identity != expected_identity:
+            raise CollectionError("Selected FMC backup changed during indexing.")
+        if operation is not None:
+            operation.check()
+        self._refresh()
+        return {
+            "backup_id": self._token,
+            "revisions": revisions,
+            "archive_groups": self._catalog.archive_group_count,
+        }
+
     def stage(self, owner, stream, size, *, total=None, offset=0, token=None, operation=None):
         total = size if total is None else total
         if (not owner or not isinstance(size, int) or not 0 < size <= total <= MAX_ARCHIVE_BYTES
                 or offset < 0 or offset + size > total):
             raise CollectionError("FMC backup size is invalid or exceeds the archive limit.")
         with self._lock:
+            self.expire_if_needed()
             if self._owner is not None and self._owner != owner:
                 raise CollectionError("Another local FMC backup workspace is active.")
             if offset:
@@ -175,19 +199,7 @@ class BackupWorkspace:
                 self._upload = None
                 self._digest = digest.hexdigest()
                 self._path = path
-                from .profile import discover_backup
-                if operation is not None:
-                    operation.update("indexing", None)
-                self._catalog, revisions = discover_backup(
-                    path,
-                    progress=operation.update if operation else None,
-                    checkpoint=operation.check if operation else None,
-                )
-                if operation is not None:
-                    operation.check()
-                self._refresh()
-                return {"backup_id": self._token, "revisions": revisions,
-                        "archive_groups": self._catalog.archive_group_count}
+                return self._index_and_register(path, operation=operation)
             except BaseException:
                 self._clear()
                 raise
@@ -201,6 +213,7 @@ class BackupWorkspace:
         if expected_identity is not None and file_identity(path) != expected_identity:
             raise CollectionError("Selected FMC backup changed since registration.")
         with self._lock:
+            self.expire_if_needed()
             if self._owner is not None and self._owner != owner:
                 raise CollectionError("Another local FMC backup workspace is active.")
             self._clear()
@@ -209,20 +222,12 @@ class BackupWorkspace:
             # A unique mount identity binds evidence to this workspace lifetime.
             self._digest = hashlib.sha256(self._token.encode()).hexdigest()
             try:
-                from .profile import discover_backup
-                if operation is not None:
-                    progress = operation.update
-                    progress("indexing", None)
-                self._catalog, revisions = discover_backup(
-                    path, progress=progress, checkpoint=operation.check if operation else None,
+                return self._index_and_register(
+                    path,
+                    progress=progress,
+                    expected_identity=expected_identity,
+                    operation=operation,
                 )
-                if expected_identity is not None and self._catalog.file_identity != expected_identity:
-                    raise CollectionError("Selected FMC backup changed during indexing.")
-                if operation is not None:
-                    operation.check()
-                self._refresh()
-                return {"backup_id": self._token, "revisions": revisions,
-                        "archive_groups": self._catalog.archive_group_count}
             except BaseException:
                 self._clear()
                 raise

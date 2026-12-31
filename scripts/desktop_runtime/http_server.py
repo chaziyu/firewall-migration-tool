@@ -63,7 +63,9 @@ class _WaitressServerAdapter:
 
 def _waitress_max_request_body_size() -> int:
     """Match create_app's local MAX_CONTENT_LENGTH without importing Flask at boot."""
-    raw_upload_mb = os.environ.get("FWMIGRATE_MAX_UPLOAD_MB", "500")
+    from fwmigrate.collection.source_limits import DEFAULT_CONFIG_MIB, MIB, local_request_body_limit
+
+    raw_upload_mb = os.environ.get("FWMIGRATE_MAX_UPLOAD_MB", str(DEFAULT_CONFIG_MIB))
     try:
         upload_mb = int(raw_upload_mb)
     except (TypeError, ValueError) as exc:
@@ -71,10 +73,7 @@ def _waitress_max_request_body_size() -> int:
     if upload_mb < 0:
         raise ValueError("FWMIGRATE_MAX_UPLOAD_MB must not be negative")
 
-    from fwmigrate.collection.source_limits import SNAPSHOT_MAX_BYTES
-
-    max_source_bytes = upload_mb * 1024 * 1024
-    return max(max_source_bytes, 2 * SNAPSHOT_MAX_BYTES) + 5_000_000
+    return local_request_body_limit(upload_mb * MIB)
 
 
 def _bind_local_server(wsgi_app: Any, port: int) -> Any:
@@ -98,7 +97,13 @@ def _bind_local_server(wsgi_app: Any, port: int) -> Any:
     if not 1 <= threads <= 32:
         raise ValueError("FWMIGRATE_DESKTOP_HTTP_THREADS must be an integer from 1 to 32")
 
-    from fwmigrate.collection.source_limits import FMC_ARCHIVE_BYTES
+    from fwmigrate.collection.source_limits import DEFAULT_TSF_MIB, FMC_ARCHIVE_BYTES, MIB, REQUEST_OVERHEAD_BYTES
+
+    raw_tsf_mb = os.environ.get("FWMIGRATE_TSF_MAX_ZIP_MB", str(DEFAULT_TSF_MIB))
+    try:
+        tsf_body_limit = max(0, int(raw_tsf_mb)) * MIB + REQUEST_OVERHEAD_BYTES
+    except (TypeError, ValueError) as exc:
+        raise ValueError("FWMIGRATE_TSF_MAX_ZIP_MB must be an integer") from exc
 
     server = create_server(
         wsgi_app,
@@ -107,7 +112,7 @@ def _bind_local_server(wsgi_app: Any, port: int) -> Any:
         threads=threads,
         connection_limit=64,
         channel_timeout=60,
-        max_request_body_size=max(_waitress_max_request_body_size(), FMC_ARCHIVE_BYTES),
+        max_request_body_size=max(_waitress_max_request_body_size(), FMC_ARCHIVE_BYTES, tsf_body_limit),
         trusted_proxy=None,
         expose_tracebacks=False,
         channel_request_lookahead=0,
