@@ -175,3 +175,44 @@ async def evaluate_lifecycle(
         )
     except ValueError:
         return error_json(400, "Unsupported lifecycle vendor")
+
+
+async def _run_where_used(request: Request, data: SourcePayload, forced_vendor: str | None = None):
+    payload = data.model_dump()
+    vendor = (forced_vendor or payload.get("source_vendor") or "").strip().lower()
+    if vendor not in {"fortigate", "palo_alto", "juniper_srx", "cisco_asa", "cisco_ftd"}:
+        return error_json(400, "Unsupported where-used vendor")
+    query = payload.get("query")
+    if not isinstance(query, str) or not query.strip():
+        return error_json(400, "Search query is required")
+    evidence = payload.get("source")
+    if vendor == "cisco_ftd" and isinstance(evidence, dict) and evidence.get("format") == "fmc-backup-session-v1":
+        from fwmigrate.collection.contracts import CollectionError
+
+        workspace = request.app.state.host_app.extensions.get("fmc_backup_workspace")
+        if workspace is None:
+            return error_json(400, "FMC workspace expired.")
+        try:
+            result = workspace.search(session_id_from(request), evidence.get("backup_id"), evidence.get("backup_revision_token"), query)
+        except CollectionError as exc:
+            return error_json(400, str(exc))
+        return {"success": True, **result}
+    from fwmigrate.application.source.analysis import SourceAnalysisService
+
+    entry, deps = _analyze(request, payload, vendor, use_cache=True)
+    return {"success": True, **SourceAnalysisService(deps).search_where_used(entry, query)}
+
+
+@router.post("/api/source/where-used")
+async def source_where_used(request: Request, data: SourcePayload):
+    return await _run_where_used(request, data)
+
+
+@router.post("/api/fg/where-used")
+async def fg_where_used(request: Request, data: SourcePayload):
+    return await _run_where_used(request, data, "fortigate")
+
+
+@router.post("/api/pa/where-used")
+async def pa_where_used(request: Request, data: SourcePayload):
+    return await _run_where_used(request, data, "palo_alto")

@@ -273,6 +273,43 @@ class AsgiPocAdapterTests(unittest.TestCase):
         }).encode("utf-8")
         self.assertEqual(self._asgi("/api/source/config-diff", "POST", diff_body, hdrs)[0], 200)
 
+    def test_domain5_and_6_conversion_where_used_and_backups(self):
+        hdrs = [("Content-Type", "application/json")]
+        pairs_st, pairs_rh, pairs_body = self._asgi("/api/conversion/pairs", "GET")
+        self.assertEqual(pairs_st, 200)
+        self.assertEqual({k.lower(): v for k, v in json.loads(pairs_rh)}.get("x-fmt-dispatch"), "asgi")
+        self.assertGreater(len(json.loads(pairs_body)["pairs"]), 0)
+
+        # Full conversion lifecycle via ASGI: start -> result -> cli -> export -> delete
+        start_body = json.dumps({
+            "pair": "fortigate_to_palo_alto",
+            "source": {"vendor": "fortigate", "source_text": SAMPLE_FGT.decode("utf-8"), "source_name": "fg.conf"},
+        }).encode("utf-8")
+        st, _, body = self._asgi("/api/conversion", "POST", start_body, hdrs)
+        self.assertEqual(st, 201)
+        conv = json.loads(body)
+        cid, rev = conv["conversion_id"], conv["revision"]
+        self.assertEqual(self._asgi(f"/api/conversion/{cid}/result", "GET")[0], 200)
+        self.assertEqual(self._asgi(f"/api/conversion/{cid}/cli?revision={rev}", "GET")[0], 200)
+        self.assertEqual(self._asgi(f"/api/conversion/{cid}/export?format=commands&revision={rev}", "GET")[0], 200)
+        self.assertEqual(self._asgi(f"/api/conversion/{cid}", "DELETE")[0], 200)
+
+        # Where-used aliases
+        wu_body = json.dumps({
+            "source_vendor": "fortigate",
+            "source": {"vendor": "fortigate", "source_text": SAMPLE_FGT.decode("utf-8"), "source_name": "fg.conf"},
+            "query": "admin",
+        }).encode("utf-8")
+        for route in ("/api/source/where-used", "/api/fg/where-used"):
+            self.assertEqual(self._asgi(route, "POST", wu_body, hdrs)[0], 200)
+
+        # Invalid Check Point / FMC mounted uploads reject cleanly with 400
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "invalid.tar"
+            bad.write_bytes(b"not an archive")
+            self.assertEqual(self._asgi("/api/checkpoint-backup/upload", "POST", mounted=str(bad), form={"filename": "invalid.tar"})[0], 400)
+            self.assertEqual(self._asgi("/api/fmc-backup/upload", "POST", mounted=str(bad), form={"filename": "invalid.tar"})[0], 400)
+
     def test_asgi_transport_and_validation_safety(self):
         self.assertEqual(self._asgi("/api/not-migrated", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "GET")[0], 405)

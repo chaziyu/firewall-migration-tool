@@ -18,6 +18,9 @@ _ALLOWED_ROUTES = frozenset({
     ("POST", "/api/preview"),
     ("POST", "/api/preview/section"),
     ("POST", "/api/source-objects/analysis"),
+    ("POST", "/api/source/where-used"),
+    ("POST", "/api/fg/where-used"),
+    ("POST", "/api/pa/where-used"),
     ("POST", "/api/source/sanitize"),
     ("POST", "/api/fortigate/portable-cli"),
     ("POST", "/api/source/overview"),
@@ -30,6 +33,15 @@ _ALLOWED_ROUTES = frozenset({
     ("POST", "/api/source/route-lookup"),
     ("POST", "/api/source/packet-trace"),
     ("POST", "/api/source/config-diff"),
+    ("GET", "/api/conversion/pairs"),
+    ("POST", "/api/conversion"),
+    ("POST", "/api/checkpoint-backup/upload"),
+    ("POST", "/api/fmc-backup/upload"),
+    ("POST", "/api/fmc-backup/select"),
+    ("POST", "/api/fmc-backup/section"),
+    ("POST", "/api/fmc-backup/overview"),
+    ("POST", "/api/fmc-backup/audit"),
+    ("POST", "/api/fmc-backup/excel"),
     ("POST", "/api/extract/excel"),
     ("POST", "/api/tsf/upload"),
     ("GET", "/api/tsf/download"),
@@ -40,8 +52,24 @@ _MOUNT_ROUTES = frozenset({
     ("POST", "/api/source/sanitize"),
     ("POST", "/api/fortigate/portable-cli"),
     ("POST", "/api/source/config-diff"),
+    ("POST", "/api/checkpoint-backup/upload"),
+    ("POST", "/api/fmc-backup/upload"),
     ("POST", "/api/tsf/upload"),
 })
+
+
+def _is_allowed_route(method: str, route: str) -> bool:
+    if (method, route) in _ALLOWED_ROUTES:
+        return True
+    if route.startswith("/api/conversion/"):
+        parts = route.split("/")
+        if len(parts) == 4 and method in {"PATCH", "DELETE"}:
+            return True
+        if len(parts) == 5 and method == "GET" and parts[4] in {"result", "cli", "export"}:
+            return True
+    if route.startswith("/api/fmc-backup/") and method == "DELETE" and len(route.split("/")) == 4:
+        return True
+    return False
 _STRIP_REQ = frozenset({"host", "cookie", "content-length", "authorization"})
 _STRIP_RESP = frozenset({"set-cookie", "content-length", "content-encoding", "transfer-encoding", "connection"})
 _MIB = 1024 * 1024
@@ -87,7 +115,7 @@ async def dispatch(metadata: str, body: bytes, mounted=None, progress=None):
     method = request["method"]
     if parsed.scheme or parsed.netloc or not route.startswith("/api/"):
         return _reply(404, {"success": False, "error": "Unknown local API"})
-    if (method, route) not in _ALLOWED_ROUTES:
+    if not _is_allowed_route(method, route):
         if any(p == route for _, p in _ALLOWED_ROUTES):
             return _reply(405, {"success": False, "error": "Method not allowed"})
         return _reply(404, {"success": False, "error": "Unknown local API"})

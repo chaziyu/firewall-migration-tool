@@ -311,6 +311,9 @@ self.onmessage = ({data}) => {
         'POST /api/preview',
         'POST /api/preview/section',
         'POST /api/source-objects/analysis',
+        'POST /api/source/where-used',
+        'POST /api/fg/where-used',
+        'POST /api/pa/where-used',
         'POST /api/source/sanitize',
         'POST /api/fortigate/portable-cli',
         'POST /api/source/overview',
@@ -323,12 +326,24 @@ self.onmessage = ({data}) => {
         'POST /api/source/route-lookup',
         'POST /api/source/packet-trace',
         'POST /api/source/config-diff',
+        'GET /api/conversion/pairs',
+        'POST /api/conversion',
+        'POST /api/checkpoint-backup/upload',
+        'POST /api/fmc-backup/upload',
+        'POST /api/fmc-backup/select',
+        'POST /api/fmc-backup/section',
+        'POST /api/fmc-backup/overview',
+        'POST /api/fmc-backup/audit',
+        'POST /api/fmc-backup/excel',
         'POST /api/extract/excel',
         'POST /api/tsf/upload',
         'GET /api/tsf/download',
         'POST /api/session/reset',
       ]);
-      const isAsgi = asgiRoutes.has(request.method + ' ' + target.route);
+      const isAsgiDynamic = (target.route.startsWith('/api/conversion/') &&
+        /^\/api\/conversion\/[^/]+(?:\/(?:result|cli|export))?$/.test(target.route)) ||
+        (request.method === 'DELETE' && /^\/api\/fmc-backup\/[^/]+$/.test(target.route));
+      const isAsgi = asgiRoutes.has(request.method + ' ' + target.route) || isAsgiDynamic;
       let asgiInitMs = null;
       setGlobal('browser_request', JSON.stringify(request));
       setGlobal('browser_body', new Uint8Array(body));
