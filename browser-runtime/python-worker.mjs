@@ -304,6 +304,9 @@ self.onmessage = ({data}) => {
       }
       stage = 'dispatch';
       const asgiRoutes = new Set([
+        'GET /api/capabilities',
+        'GET /api/vendors',
+        'GET /api/reference/cves',
         'POST /api/source/sanitize',
         'POST /api/extract/excel',
         'POST /api/tsf/upload',

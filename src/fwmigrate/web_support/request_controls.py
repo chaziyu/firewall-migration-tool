@@ -21,20 +21,37 @@ from fwmigrate.infrastructure.artifact_storage import (
 )
 
 
+def is_trusted_local_peer(remote_addr: str | None, host_url: str) -> bool:
+    """Return True only for exact loopback peer and loopback Host values."""
+    return (
+        remote_addr in {'127.0.0.1', '::1'}
+        and urlsplit(host_url).hostname in {'localhost', '127.0.0.1', '::1'}
+    )
+
+
+def is_live_access_allowed(config, *, remote_addr: str | None, host_url: str) -> bool:
+    """Transport-neutral live-device access check."""
+    return (
+        bool(config.get('LIVE_DEVICE_ACCESS_ENABLED', config['WEB_MODE'] == 'local'))
+        and not config.get('BROWSER_RUNTIME', False)
+        and is_trusted_local_peer(remote_addr, host_url)
+    )
+
+
+def is_offline_backup_allowed(config, *, remote_addr: str | None, host_url: str) -> bool:
+    """Transport-neutral offline archive access check."""
+    return bool(config.get('BROWSER_RUNTIME')) or is_live_access_allowed(
+        config, remote_addr=remote_addr, host_url=host_url
+    )
+
+
 def trusted_local_request() -> bool:
     """Return True only for exact loopback peer and loopback Host requests."""
-    return (
-        request.remote_addr in {'127.0.0.1', '::1'}
-        and urlsplit(request.host_url).hostname in {'localhost', '127.0.0.1', '::1'}
-    )
+    return is_trusted_local_peer(request.remote_addr, request.host_url)
 
 
 def live_device_access_allowed(app):
-    return (
-        bool(app.config.get('LIVE_DEVICE_ACCESS_ENABLED', app.config['WEB_MODE'] == 'local'))
-        and not app.config.get('BROWSER_RUNTIME', False)
-        and trusted_local_request()
-    )
+    return is_live_access_allowed(app.config, remote_addr=request.remote_addr, host_url=request.host_url)
 
 
 def exposure_probe_access_allowed(app):
@@ -48,7 +65,7 @@ def exposure_probe_access_allowed(app):
 
 def offline_backup_access_allowed(app):
     """Offline archive parsing is independent of device/network access."""
-    return bool(app.config.get('BROWSER_RUNTIME')) or live_device_access_allowed(app)
+    return is_offline_backup_allowed(app.config, remote_addr=request.remote_addr, host_url=request.host_url)
 
 
 class IPRateLimiter:

@@ -11,6 +11,9 @@ _origin = None
 _max_request_bytes = 64 * 1024 * 1024
 _max_response_bytes = 48 * 1024 * 1024
 _ALLOWED_ROUTES = frozenset({
+    ("GET", "/api/capabilities"),
+    ("GET", "/api/vendors"),
+    ("GET", "/api/reference/cves"),
     ("POST", "/api/source/sanitize"),
     ("POST", "/api/extract/excel"),
     ("POST", "/api/tsf/upload"),

@@ -187,8 +187,23 @@ class AsgiPocAdapterTests(unittest.TestCase):
                 (400, 404),
             )
 
+    def test_domain1_capabilities_vendors_and_reference_parity(self):
+        for route in ("/api/capabilities", "/api/vendors"):
+            asgi_status, asgi_hdrs_json, asgi_body = self._asgi(route, "GET")
+            wsgi_status, _, wsgi_body = wsgi_adapter.dispatch(
+                json.dumps({"path": route, "method": "GET", "headers": []}), b"",
+            )
+            self.assertEqual(asgi_status, 200)
+            self.assertEqual(wsgi_status, 200)
+            self.assertEqual({k.lower(): v for k, v in json.loads(asgi_hdrs_json)}.get("x-fmt-dispatch"), "asgi")
+            self.assertEqual(json.loads(asgi_body), json.loads(wsgi_body))
+
+        asgi_status, _, asgi_body = self._asgi("/api/reference/cves", "GET")
+        self.assertEqual(asgi_status, 200)
+        self.assertIsInstance(json.loads(asgi_body), dict)
+
     def test_asgi_transport_and_validation_safety(self):
-        self.assertEqual(self._asgi("/api/capabilities", "GET")[0], 404)
+        self.assertEqual(self._asgi("/api/not-migrated", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "GET")[0], 405)
         self.assertEqual(self._asgi("/openapi.json", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "POST", mounted=object())[0], 400)
