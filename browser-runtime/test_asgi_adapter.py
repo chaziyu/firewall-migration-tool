@@ -235,6 +235,44 @@ class AsgiPocAdapterTests(unittest.TestCase):
         self.assertEqual(lc_st, 200)
         self.assertIn("lifecycle", json.loads(lc_body))
 
+    def test_domain3_and_4_portable_cli_diagnostics_and_simulators(self):
+        src_payload = {
+            "source_vendor": "fortigate",
+            "source": {"vendor": "fortigate", "source_text": SAMPLE_FGT.decode("utf-8"), "source_name": "fg.conf"},
+        }
+        body = json.dumps(src_payload).encode("utf-8")
+        hdrs = [("Content-Type", "application/json")]
+
+        for route in (
+            "/api/fortigate/portable-cli",
+            "/api/source/overview",
+            "/api/source/audit",
+            "/api/source/pm-lookup",
+            "/api/source/ssl-to-ipsec",
+            "/api/source/policy-lookup",
+            "/api/source/route-lookup",
+            "/api/source/packet-trace",
+        ):
+            with self.subTest(route=route):
+                st, rh, _ = self._asgi(route, "POST", body, hdrs)
+                self.assertEqual(st, 200)
+                self.assertEqual({k.lower(): v for k, v in json.loads(rh)}.get("x-fmt-dispatch"), "asgi")
+
+        # Exposure probe stays disabled in browser runtime.
+        self.assertEqual(self._asgi("/api/source/exposure-probe", "POST", body, hdrs)[0], 403)
+
+        # PM Lookup Excel export streams PK zip.
+        xl_st, _, xl_body = self._asgi("/api/source/pm-lookup/export", "POST", body, hdrs)
+        self.assertEqual(xl_st, 200)
+        self.assertTrue(xl_body.startswith(b"PK\x03\x04"))
+
+        # Config diff with JSON compare_source.
+        diff_body = json.dumps({
+            **src_payload,
+            "compare_source": {"vendor": "fortigate", "source_text": SAMPLE_FGT.decode("utf-8"), "source_name": "fg2.conf"},
+        }).encode("utf-8")
+        self.assertEqual(self._asgi("/api/source/config-diff", "POST", diff_body, hdrs)[0], 200)
+
     def test_asgi_transport_and_validation_safety(self):
         self.assertEqual(self._asgi("/api/not-migrated", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "GET")[0], 405)

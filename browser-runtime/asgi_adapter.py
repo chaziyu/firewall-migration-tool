@@ -19,6 +19,17 @@ _ALLOWED_ROUTES = frozenset({
     ("POST", "/api/preview/section"),
     ("POST", "/api/source-objects/analysis"),
     ("POST", "/api/source/sanitize"),
+    ("POST", "/api/fortigate/portable-cli"),
+    ("POST", "/api/source/overview"),
+    ("POST", "/api/source/audit"),
+    ("POST", "/api/source/exposure-probe"),
+    ("POST", "/api/source/pm-lookup"),
+    ("POST", "/api/source/pm-lookup/export"),
+    ("POST", "/api/source/ssl-to-ipsec"),
+    ("POST", "/api/source/policy-lookup"),
+    ("POST", "/api/source/route-lookup"),
+    ("POST", "/api/source/packet-trace"),
+    ("POST", "/api/source/config-diff"),
     ("POST", "/api/extract/excel"),
     ("POST", "/api/tsf/upload"),
     ("GET", "/api/tsf/download"),
@@ -27,6 +38,8 @@ _ALLOWED_ROUTES = frozenset({
 _MOUNT_ROUTES = frozenset({
     ("POST", "/api/preview"),
     ("POST", "/api/source/sanitize"),
+    ("POST", "/api/fortigate/portable-cli"),
+    ("POST", "/api/source/config-diff"),
     ("POST", "/api/tsf/upload"),
 })
 _STRIP_REQ = frozenset({"host", "cookie", "content-length", "authorization"})

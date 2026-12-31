@@ -190,12 +190,23 @@ def create_asgi_app(
     _register_exception_handlers(app)
 
     if routers is None:
+        from fwmigrate.web_api.diagnostics_asgi import router as diagnostics_router
         from fwmigrate.web_api.export_tsf_asgi import router as export_tsf_router
+        from fwmigrate.web_api.portable_cli_asgi import router as portable_cli_router
         from fwmigrate.web_api.reference_asgi import router as reference_router
         from fwmigrate.web_api.sanitizer_asgi import router as sanitizer_router
+        from fwmigrate.web_api.simulators_asgi import router as simulators_router
         from fwmigrate.web_api.source_asgi import router as source_router
 
-        routers = (reference_router, source_router, sanitizer_router, export_tsf_router)
+        routers = (
+            reference_router,
+            source_router,
+            sanitizer_router,
+            portable_cli_router,
+            diagnostics_router,
+            simulators_router,
+            export_tsf_router,
+        )
     for router in routers:
         app.include_router(router)
 

@@ -232,8 +232,8 @@
     if (mountable && ['/api/fmc-backup/upload', '/api/checkpoint-backup/upload', '/api/tsf/upload'].includes(target.pathname) && init?.body instanceof File) {
       mountedFile = init.body;
       form = {filename: mountedFile.name};
-    } else if (mountable && ['/api/preview', '/api/source/sanitize'].includes(target.pathname) && init?.body instanceof FormData) {
-      const file = init.body.get('file');
+    } else if (mountable && ['/api/preview', '/api/source/sanitize', '/api/fortigate/portable-cli', '/api/source/config-diff'].includes(target.pathname) && init?.body instanceof FormData) {
+      const file = init.body.get(target.pathname === '/api/source/config-diff' ? 'compare_file' : 'file');
       if (file instanceof File) {
         mountedFile = file;
         form = {filename: file.name};
