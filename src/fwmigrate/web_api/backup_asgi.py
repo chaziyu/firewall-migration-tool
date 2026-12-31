@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict
 
 from fwmigrate.collection.contracts import CollectionError
 from fwmigrate.infrastructure.artifact_storage import artifact_file_for_app
-from fwmigrate.web_api.checkpoint_backup import _CHECKPOINT_BACKUP_SUFFIXES, _backup_basename
 from fwmigrate.web_asgi import dependencies_from, session_id_from
 from fwmigrate.web_support.asgi_transport import (
     acquire_export_permit,
@@ -23,6 +22,15 @@ from fwmigrate.web_support.asgi_transport import (
 from fwmigrate.web_support.request_controls import is_offline_backup_allowed
 
 router = APIRouter()
+_CHECKPOINT_BACKUP_SUFFIXES = (".zip", ".tgz", ".tar.gz")
+
+
+def _backup_basename(value: object) -> str | None:
+    if not isinstance(value, str) or not value or len(value) > 255:
+        return None
+    if any(ord(char) < 32 or ord(char) == 127 for char in value) or "/" in value or "\\" in value or ":" in value:
+        return None
+    return value if value.lower().endswith(_CHECKPOINT_BACKUP_SUFFIXES) else None
 
 
 class FmcWorkspaceRequest(BaseModel):

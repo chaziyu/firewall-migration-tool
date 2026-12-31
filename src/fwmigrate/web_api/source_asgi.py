@@ -216,3 +216,27 @@ async def fg_where_used(request: Request, data: SourcePayload):
 @router.post("/api/pa/where-used")
 async def pa_where_used(request: Request, data: SourcePayload):
     return await _run_where_used(request, data, "palo_alto")
+
+
+@router.post("/api/collection/snapshot/import")
+async def import_collection_snapshot(request: Request):
+    from fwmigrate.application.collection.snapshot import SnapshotImportService
+    from fwmigrate.collection.snapshot import MAX_BYTES
+
+    mount = mounted_file_from(request)
+    if mount is not None:
+        path, _ = mount
+        raw = read_mounted_file(path, max_bytes=MAX_BYTES)
+    else:
+        buf = bytearray()
+        async for chunk in request.stream():
+            if len(buf) + len(chunk) > MAX_BYTES + 1:
+                raise SourceSizeError("Snapshot exceeds the size limit.")
+            buf.extend(chunk)
+        raw = bytes(buf)
+    try:
+        return SnapshotImportService(dependencies_from(request)).import_snapshot(raw, session_id=session_id_from(request))
+    except SourceLimitError as exc:
+        raise SourceSizeError(str(exc)) from exc
+    except ValueError:
+        return error_json(400, "Invalid or unsupported collection snapshot.")

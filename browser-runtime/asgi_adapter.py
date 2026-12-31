@@ -33,6 +33,7 @@ _ALLOWED_ROUTES = frozenset({
     ("POST", "/api/source/route-lookup"),
     ("POST", "/api/source/packet-trace"),
     ("POST", "/api/source/config-diff"),
+    ("POST", "/api/collection/snapshot/import"),
     ("GET", "/api/conversion/pairs"),
     ("POST", "/api/conversion"),
     ("POST", "/api/checkpoint-backup/upload"),
@@ -45,7 +46,9 @@ _ALLOWED_ROUTES = frozenset({
     ("POST", "/api/extract/excel"),
     ("POST", "/api/tsf/upload"),
     ("GET", "/api/tsf/download"),
+    ("POST", "/api/session/touch"),
     ("POST", "/api/session/reset"),
+    ("POST", "/api/session/close"),
 })
 _MOUNT_ROUTES = frozenset({
     ("POST", "/api/preview"),
@@ -68,6 +71,8 @@ def _is_allowed_route(method: str, route: str) -> bool:
         if len(parts) == 5 and method == "GET" and parts[4] in {"result", "cli", "export"}:
             return True
     if route.startswith("/api/fmc-backup/") and method == "DELETE" and len(route.split("/")) == 4:
+        return True
+    if route.startswith("/api/tsf/"):
         return True
     return False
 _STRIP_REQ = frozenset({"host", "cookie", "content-length", "authorization"})

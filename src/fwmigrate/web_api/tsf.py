@@ -181,10 +181,24 @@ def register_tsf_routes(app) -> None:
             readers.close()
             raise
 
+    def _asgi_context():
+        initialize_services()
+        return {
+            "lock": shared_lock,
+            "job_tracker": job_tracker,
+            "sessions": sessions,
+            "log_service": log_service,
+            "job_owners": job_owners,
+            "session_owners": session_owners,
+            "session_info": session_info,
+            "scan_owners": scan_owners,
+        }
+
     app.extensions["tsf_asgi_bridge"] = {
         "ensure_initialized": initialize_services,
         "start_upload": _asgi_start_upload,
         "resolve_download": _asgi_resolve_download,
+        "context": _asgi_context,
     }
 
     if not browser:

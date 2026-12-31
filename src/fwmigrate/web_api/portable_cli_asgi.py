@@ -2,18 +2,53 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
 
 from fwmigrate.application.portable_cli import PortableCliService
-from fwmigrate.web_api.portable_cli import _parse_interface_map, _parse_str_list
 from fwmigrate.web_asgi import dependencies_from
 from fwmigrate.web_support.asgi_transport import mounted_file_from, read_mounted_file
 from fwmigrate.web_support.reporting import _parse_bool
 
 router = APIRouter()
+
+
+def _parse_str_list(raw: object) -> list[str] | None:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return None
+        try:
+            parsed = json.loads(stripped)
+            if isinstance(parsed, list):
+                return [str(x).strip() for x in parsed if str(x).strip()]
+        except json.JSONDecodeError:
+            pass
+        return [part.strip() for part in stripped.split(",") if part.strip()]
+    if isinstance(raw, (list, tuple)):
+        return [str(x).strip() for x in raw if str(x).strip()]
+    raise ValueError("Expected a list of names")
+
+
+def _parse_interface_map(raw: object) -> dict[str, str]:
+    if raw is None:
+        return {}
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return {}
+        try:
+            raw = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise ValueError("interface_map must be valid JSON object") from exc
+    if not isinstance(raw, dict):
+        raise ValueError("interface_map must be an object mapping source to target interface")
+    return {str(k).strip(): str(v).strip() for k, v in raw.items() if str(k).strip() and str(v).strip()}
 
 
 class PortableCliRequest(BaseModel):

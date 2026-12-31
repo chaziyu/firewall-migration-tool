@@ -303,47 +303,13 @@ self.onmessage = ({data}) => {
         self.postMessage({type: 'archive-progress', id, stage: 'indexing', fraction: null});
       }
       stage = 'dispatch';
-      const asgiRoutes = new Set([
-        'GET /api/capabilities',
-        'GET /api/vendors',
-        'GET /api/reference/cves',
-        'GET /api/lifecycle',
-        'POST /api/preview',
-        'POST /api/preview/section',
-        'POST /api/source-objects/analysis',
-        'POST /api/source/where-used',
-        'POST /api/fg/where-used',
-        'POST /api/pa/where-used',
-        'POST /api/source/sanitize',
-        'POST /api/fortigate/portable-cli',
-        'POST /api/source/overview',
-        'POST /api/source/audit',
-        'POST /api/source/exposure-probe',
-        'POST /api/source/pm-lookup',
-        'POST /api/source/pm-lookup/export',
-        'POST /api/source/ssl-to-ipsec',
-        'POST /api/source/policy-lookup',
-        'POST /api/source/route-lookup',
-        'POST /api/source/packet-trace',
-        'POST /api/source/config-diff',
-        'GET /api/conversion/pairs',
-        'POST /api/conversion',
-        'POST /api/checkpoint-backup/upload',
-        'POST /api/fmc-backup/upload',
-        'POST /api/fmc-backup/select',
-        'POST /api/fmc-backup/section',
-        'POST /api/fmc-backup/overview',
-        'POST /api/fmc-backup/audit',
-        'POST /api/fmc-backup/excel',
-        'POST /api/extract/excel',
-        'POST /api/tsf/upload',
-        'GET /api/tsf/download',
-        'POST /api/session/reset',
-      ]);
-      const isAsgiDynamic = (target.route.startsWith('/api/conversion/') &&
-        /^\/api\/conversion\/[^/]+(?:\/(?:result|cli|export))?$/.test(target.route)) ||
-        (request.method === 'DELETE' && /^\/api\/fmc-backup\/[^/]+$/.test(target.route));
-      const isAsgi = asgiRoutes.has(request.method + ' ' + target.route) || isAsgiDynamic;
+      // All Static Web API routes now dispatch directly through FastAPI/ASGI.
+      // Blocked Desktop/live-device routes still return 403 via wsgi_adapter guard.
+      const isBlockedRoute = target.route.startsWith('/api/update') ||
+        target.route === '/api/collection/test' ||
+        target.route === '/api/collection/discover' ||
+        target.route === '/api/collection/collect';
+      const isAsgi = !isBlockedRoute;
       let asgiInitMs = null;
       setGlobal('browser_request', JSON.stringify(request));
       setGlobal('browser_body', new Uint8Array(body));

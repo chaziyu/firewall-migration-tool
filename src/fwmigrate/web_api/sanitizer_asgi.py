@@ -8,12 +8,19 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
 
 from fwmigrate.application.sanitizer import SanitizerService
-from fwmigrate.web_api.sanitizer import _parse_keywords
 from fwmigrate.web_asgi import dependencies_from, session_id_from
 from fwmigrate.web_support.asgi_transport import mounted_file_from, read_mounted_file
 from fwmigrate.web_support.reporting import _parse_bool
 
 router = APIRouter()
+
+
+def _parse_keywords(raw: object) -> tuple[str, ...]:
+    if isinstance(raw, (list, tuple)):
+        return tuple(str(item).strip() for item in raw if str(item).strip())
+    if isinstance(raw, str):
+        return tuple(part.strip() for part in raw.split(",") if part.strip())
+    return ()
 
 
 class SanitizeRequest(BaseModel):

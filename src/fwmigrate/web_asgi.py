@@ -199,6 +199,7 @@ def create_asgi_app(
         from fwmigrate.web_api.sanitizer_asgi import router as sanitizer_router
         from fwmigrate.web_api.simulators_asgi import router as simulators_router
         from fwmigrate.web_api.source_asgi import router as source_router
+        from fwmigrate.web_api.tsf_asgi import router as tsf_router
 
         routers = (
             reference_router,
@@ -210,14 +211,35 @@ def create_asgi_app(
             conversion_router,
             backup_router,
             export_tsf_router,
+            tsf_router,
         )
     for router in routers:
         app.include_router(router)
+
+    @app.post("/api/session/touch")
+    async def session_touch(request: Request):
+        from fwmigrate.storage.lifecycle import SESSION_IDLE_TTL_SECONDS
+        from fwmigrate.web import touch_workspace
+
+        owner_id = session_id_from(request)
+        if not owner_id or not touch_workspace(request.app.state.host_app, owner_id):
+            return error_json(410, "Cached source expired; please re-send configuration.", error_code="source_expired")
+        return {"success": True, "idle_ttl_seconds": int(SESSION_IDLE_TTL_SECONDS)}
 
     @app.post("/api/session/reset")
     async def session_reset(request: Request):
         if not request.app.state.config.get("BROWSER_RUNTIME", False):
             return error_json(403, "Session reset is only allowed in local/desktop mode.")
+        from fwmigrate.web import clear_app_temporary_state
+
+        clear_app_temporary_state(request.app.state.host_app)
+        gc.collect()
+        return {"success": True}
+
+    @app.post("/api/session/close")
+    async def session_close(request: Request):
+        if not request.app.state.config.get("BROWSER_RUNTIME", False):
+            return error_json(403, "Session close is only allowed in local/desktop mode.")
         from fwmigrate.web import clear_app_temporary_state
 
         clear_app_temporary_state(request.app.state.host_app)

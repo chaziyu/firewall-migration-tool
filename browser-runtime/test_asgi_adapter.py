@@ -310,6 +310,41 @@ class AsgiPocAdapterTests(unittest.TestCase):
             self.assertEqual(self._asgi("/api/checkpoint-backup/upload", "POST", mounted=str(bad), form={"filename": "invalid.tar"})[0], 400)
             self.assertEqual(self._asgi("/api/fmc-backup/upload", "POST", mounted=str(bad), form={"filename": "invalid.tar"})[0], 400)
 
+    def test_domain7_tsf_full_lifecycle_via_asgi(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsf_path = Path(tmp) / "synthetic-tsf.zip"
+            tsf_path.write_bytes(_synthetic_tsf_zip())
+            up_st, _, up_body = self._asgi(
+                "/api/tsf/upload", "POST", mounted=str(tsf_path), form={"filename": "synthetic-tsf.zip"},
+            )
+            self.assertEqual(up_st, 202)
+            job_id = json.loads(up_body)["job_id"]
+            prog_st, _, prog_body = self._asgi(f"/api/tsf/progress/{job_id}", "GET")
+            self.assertEqual(prog_st, 200)
+            sid = json.loads(prog_body)["session_id"]
+
+            for route in (
+                f"/api/tsf/status?session_id={sid}",
+                f"/api/tsf/files?session_id={sid}",
+                f"/api/tsf/tree?session_id={sid}",
+                f"/api/tsf/file?session_id={sid}&path=show_system_info.txt",
+                f"/api/tsf/search?session_id={sid}&mode=filename&q=show",
+                f"/api/tsf/overview?session_id={sid}",
+                f"/api/tsf/health?session_id={sid}",
+                f"/api/tsf/configuration?session_id={sid}",
+            ):
+                with self.subTest(route=route):
+                    self.assertEqual(self._asgi(route, "GET")[0], 200)
+
+            xl_st, _, xl_body = self._asgi(
+                "/api/tsf/health/export", "POST",
+                json.dumps({"session_id": sid, "format": "excel"}).encode("utf-8"),
+                [("Content-Type", "application/json")],
+            )
+            self.assertEqual(xl_st, 200)
+            self.assertTrue(xl_body.startswith(b"PK\x03\x04"))
+            self.assertEqual(self._asgi(f"/api/tsf/session/{sid}", "DELETE")[0], 200)
+
     def test_asgi_transport_and_validation_safety(self):
         self.assertEqual(self._asgi("/api/not-migrated", "GET")[0], 404)
         self.assertEqual(self._asgi("/api/source/sanitize", "GET")[0], 405)
