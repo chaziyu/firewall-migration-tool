@@ -43,9 +43,8 @@ SOURCE = """<config version="10.1.0"><devices><entry name="panorama">
 </entry></devices></config>"""
 
 
-@pytest.mark.parametrize("streaming", [True, False])
-def test_refined_fields_and_scope_preserve_source_evidence(streaming):
-    config = build_panos_config(SOURCE, streaming=streaming)
+def test_refined_fields_and_scope_preserve_source_evidence():
+    config = build_panos_config(SOURCE)
     scopes = {(item.kind, item.name): item for item in config.panorama.scopes}
     group = scopes["device_group", "child"]
     assert group.parent_device_group == "parent"

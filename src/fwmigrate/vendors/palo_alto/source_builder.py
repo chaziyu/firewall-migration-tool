@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import io
 from time import perf_counter
-from typing import Any
 import xml.etree.ElementTree as ET
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
@@ -14,15 +13,33 @@ from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_s
 from fwmigrate.vendors.palo_alto.model.common.source_identity import PANExtractionIssue, PANSourceRecord
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig, compose_panos_domains
 
-from .extraction.context import PANWalkContext, transition_context, walk_pan_source
+from .extraction.context import PANWalkContext, transition_context
 from .extraction.extractor import extract_typed, registered_typed_collections, registered_typed_domains
 from .extraction.panorama import extract_panorama_scopes
 from .extraction.registry import PANSectionSpec, match_section_spec
 from .sanitization import sanitize_panos_element, sanitize_panos_value
-from .xml_loader import load_pan_source, reject_unsafe_xml_declarations
+from .xml_loader import reject_unsafe_xml_declarations
 
 
 _EXCLUDED_UNSUPPORTED_ROOTS = frozenset({"config", "devices", "device", "shared", "vsys"})
+
+
+@dataclass(slots=True)
+class XMLFrame:
+    """Traversal state owned by one open element in the XML stream."""
+
+    element: ET.Element
+    path: tuple[str, ...]
+    context: PANWalkContext
+    spec: PANSectionSpec | None = None
+    child_count: int = 0
+    has_descendant_entry: bool = False
+    record_index: int | None = None
+    source_order: int = 0
+    has_record: bool = False
+    skip_subtree: bool = False
+    pushed_record_depth: bool = False
+    reserved_unsupported: bool = False
 
 
 def _record_value(element: ET.Element) -> dict[str, object]:
@@ -206,7 +223,7 @@ def _compact_records_and_remap(
     return final_records
 
 
-def _build_panos_config_streaming(
+def _build_panos_config_stream(
     content: str,
     *,
     metrics: SourceReportMetrics | None = None,
@@ -229,12 +246,8 @@ def _build_panos_config_streaming(
     source_version: str | None = None
     detail_version: str | None = None
     in_config = False
-    path_stack: list[str] = []
-    ctx_stack: list[PANWalkContext] = []
-    child_counts: list[int] = []
-    has_entry_stack: list[bool] = []
-    # Stack of pending nodes: (element, path, context, spec, has_record, record_idx, source_order, skip_subtree, pushed_record_depth, reserved_unsupported)
-    node_stack: list[tuple[ET.Element, tuple[str, ...], PANWalkContext, Any, bool, int | None, int, bool, bool, bool]] = []
+    response_path: list[str] = []
+    frame_stack: list[XMLFrame] = []
     active_record_depth = 0
     unsupported_candidate_depth = 0
 
@@ -257,34 +270,31 @@ def _build_panos_config_streaming(
                             f"Unsupported XML format: expected root element '<config>', found '<{root_tag}>'."
                         )
                 elif not in_config and root_tag == "response":
-                    if elem.tag == "config" and len(path_stack) == 1 and path_stack[0] == "result":
+                    if elem.tag == "config" and len(response_path) == 1 and response_path[0] == "result":
                         in_config = True
                         config_root = elem
                         source_version = elem.get("version")
                         detail_version = (elem.get("detail-version") or "").strip() or None
-                        path_stack.clear()
+                        response_path.clear()
                     else:
-                        path_stack.append(elem.tag)
+                        response_path.append(elem.tag)
                         continue
 
                 if not in_config:
                     continue
 
-                parent_path = tuple(path_stack)
+                parent_frame = frame_stack[-1] if frame_stack else None
+                parent_path = parent_frame.path if parent_frame else ()
                 current_path = parent_path + (elem.tag,)
-                parent_ctx = ctx_stack[-1] if ctx_stack else PANWalkContext()
-                cidx = child_counts[-1] if child_counts else 0
-                if child_counts:
-                    child_counts[-1] = cidx + 1
+                parent_ctx = parent_frame.context if parent_frame else PANWalkContext()
+                cidx = parent_frame.child_count if parent_frame else 0
+                if parent_frame:
+                    parent_frame.child_count += 1
 
                 current_ctx = transition_context(elem, parent_path, parent_ctx, cidx)
-                path_stack.append(elem.tag)
-                ctx_stack.append(current_ctx)
-                child_counts.append(0)
-                has_entry_stack.append(False)
                 if elem.tag == "entry":
-                    for i in range(len(has_entry_stack) - 1):
-                        has_entry_stack[i] = True
+                    for ancestor in frame_stack:
+                        ancestor.has_descendant_entry = True
 
                 if current_path == ("config", "devices", "entry"):
                     device_entry_count += 1
@@ -296,7 +306,10 @@ def _build_panos_config_streaming(
                     and any(current_path[:i] in preserved_branch_paths for i in range(1, len(current_path)))
                 )
                 if skip_subtree:
-                    node_stack.append((elem, current_path, current_ctx, None, False, None, 0, True, False, False))
+                    frame_stack.append(XMLFrame(
+                        element=elem, path=current_path, context=current_ctx,
+                        skip_subtree=True,
+                    ))
                     continue
 
                 spec = match_section_spec(current_path)
@@ -321,42 +334,44 @@ def _build_panos_config_streaming(
                 else:
                     source_order = len(records) + 1
 
-                node_stack.append(
-                    (elem, current_path, current_ctx, spec, has_record, rec_idx, source_order, False, pushed_depth, reserved_unsupported)
-                )
+                frame_stack.append(XMLFrame(
+                    element=elem,
+                    path=current_path,
+                    context=current_ctx,
+                    spec=spec,
+                    has_record=has_record,
+                    record_index=rec_idx,
+                    source_order=source_order,
+                    pushed_record_depth=pushed_depth,
+                    reserved_unsupported=reserved_unsupported,
+                ))
             else:
                 if not in_config:
-                    if root_tag == "response" and path_stack:
-                        path_stack.pop()
+                    if root_tag == "response" and response_path:
+                        response_path.pop()
                     continue
 
-                (
-                    elem_node,
-                    current_path,
-                    current_ctx,
-                    spec,
-                    has_record,
-                    rec_idx,
-                    source_order,
-                    skip_subtree,
-                    pushed_depth,
-                    reserved_unsupported,
-                ) = node_stack.pop()
-                has_descendant_entry = has_entry_stack.pop()
-                child_counts.pop()
-                ctx_stack.pop()
-                path_stack.pop()
+                frame = frame_stack.pop()
+                elem_node = frame.element
+                current_path = frame.path
+                current_ctx = frame.context
+                spec = frame.spec
+                has_record = frame.has_record
+                rec_idx = frame.record_index
+                source_order = frame.source_order
+                skip_subtree = frame.skip_subtree
+                pushed_depth = frame.pushed_record_depth
+                reserved_unsupported = frame.reserved_unsupported
+                has_descendant_entry = frame.has_descendant_entry
+                parent_frame = frame_stack[-1] if frame_stack else None
 
                 # Update device-group parent_device_group once <parent-dg> completes
                 if current_path[-2:] == ("entry", "parent-dg") and len(current_path) >= 3 and current_path[-3] == "device-group":
                     dg_text = (elem_node.text or "").strip() or None
-                    if ctx_stack and ctx_stack[-1].scope is not None:
-                        parent_ctx = ctx_stack[-1]
+                    if parent_frame and parent_frame.context.scope is not None:
+                        parent_ctx = parent_frame.context
                         new_scope = parent_ctx.scope.model_copy(update={"parent_device_group": dg_text})
-                        ctx_stack[-1] = replace(parent_ctx, parent_device_group=dg_text, scope=new_scope)
-                        if node_stack:
-                            n = node_stack[-1]
-                            node_stack[-1] = (n[0], n[1], ctx_stack[-1], n[3], n[4], n[5], n[6], n[7], n[8], n[9])
+                        parent_frame.context = replace(parent_ctx, parent_device_group=dg_text, scope=new_scope)
 
                 if current_path == ("config", "devices", "entry", "deviceconfig", "system", "hostname") and device_entry_count == 1:
                     if elem_node.text and elem_node.text.strip():
@@ -368,7 +383,7 @@ def _build_panos_config_streaming(
                 if skip_subtree:
                     if active_record_depth == 0:
                         elem_node.clear()
-                    if not path_stack:
+                    if not frame_stack:
                         in_config = False
                     continue
 
@@ -397,7 +412,7 @@ def _build_panos_config_streaming(
                         active_record_depth -= 1
                     if not retained and active_record_depth == 0:
                         elem_node.clear()
-                    if not path_stack:
+                    if not frame_stack:
                         in_config = False
                     continue
 
@@ -407,7 +422,7 @@ def _build_panos_config_streaming(
                     active_record_depth -= 1
                 if not retained and active_record_depth == 0:
                     elem_node.clear()
-                if not path_stack:
+                if not frame_stack:
                     in_config = False
     except ET.ParseError as error:
         if cleaned.startswith("set "):
@@ -440,69 +455,10 @@ def _build_panos_config_streaming(
     )
 
 
-def _build_panos_config_dom(
-    content: str,
-    *,
-    metrics: SourceReportMetrics | None = None,
-) -> PANOSConfig:
-    started = perf_counter() if metrics is not None else None
-    source = load_pan_source(content)
-    if metrics is not None and started is not None:
-        metrics.add("source.parse", (perf_counter() - started) * 1000)
-        started = perf_counter()
-    sanitize_panos_element(source.root)
-    if metrics is not None and started is not None:
-        metrics.add("source.sanitize", (perf_counter() - started) * 1000)
-
-    state = _ExtractionState()
-    records: list[PANSourceRecord] = []
-    preserved_branch_paths: set[tuple[str, ...]] = set()
-    started = perf_counter() if metrics is not None else None
-
-    for element, path, context in walk_pan_source(source.root):
-        state.record_scope(context.scope)
-        if preserved_branch_paths and any(path[:i] in preserved_branch_paths for i in range(1, len(path))):
-            continue
-        spec = match_section_spec(path)
-        has_record = element.tag == "entry" or (spec is not None and spec.section_id in state.typed_domains)
-        record: PANSourceRecord | None = None
-        if has_record:
-            record_builder = _inventory_record if element.tag == "entry" else _inventory_unsupported_branch
-            record = record_builder(element, path, context, len(records) + 1)
-            records.append(record)
-            source_order = len(records)
-        elif spec is None:
-            if (
-                path[-1] not in _EXCLUDED_UNSUPPORTED_ROOTS
-                and "entry" not in path[:-1]
-                and not any(child.tag == "entry" for child in element.iter() if child is not element)
-            ):
-                records.append(_inventory_unsupported_branch(element, path, context, len(records) + 1))
-                preserved_branch_paths.add(path)
-            continue
-        else:
-            source_order = len(records) + 1
-
-        state.dispatch_typed(element, path, context, source_order, spec, record)
-
-    config = state.finalize(
-        hostname=source.hostname,
-        source_version=source.source_version,
-        detail_version=source.detail_version,
-        records=records,
-    )
-    if metrics is not None and started is not None:
-        metrics.add("source.extract_inventory", (perf_counter() - started) * 1000)
-    return config
-
-
 def build_panos_config(
     content: str,
     *,
     metrics: SourceReportMetrics | None = None,
-    streaming: bool = True,
 ) -> PANOSConfig:
     """Parse, sanitize, inventory, and extract a PAN-OS XML configuration."""
-    if streaming:
-        return _build_panos_config_streaming(content, metrics=metrics)
-    return _build_panos_config_dom(content, metrics=metrics)
+    return _build_panos_config_stream(content, metrics=metrics)

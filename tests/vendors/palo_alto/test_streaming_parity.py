@@ -17,12 +17,11 @@ FIXTURES = (
 
 
 @pytest.mark.parametrize("filename", FIXTURES)
-def test_palo_alto_streaming_matches_full_tree(filename: str) -> None:
+def test_palo_alto_source_pipeline_extracts_fixtures(filename: str) -> None:
     content = (FIXTURE_DIR / filename).read_text(encoding="utf-8")
-    stream_cfg = build_panos_config(content, streaming=True)
-    full_cfg = build_panos_config(content, streaming=False)
-
-    assert stream_cfg.model_dump(mode="json") == full_cfg.model_dump(mode="json")
+    config = build_panos_config(content)
+    assert config.source_format == "xml"
+    assert config.source_inventory
 
 
 @pytest.mark.parametrize(
@@ -37,8 +36,6 @@ def test_palo_alto_streaming_matches_full_tree(filename: str) -> None:
         ("<config><unclosed></config>", "Malformed XML"),
     ],
 )
-def test_palo_alto_streaming_security_and_error_parity(bad_xml: str, expected_substr: str) -> None:
+def test_palo_alto_streaming_security_and_error_contract(bad_xml: str, expected_substr: str) -> None:
     with pytest.raises(ValueError, match=expected_substr):
-        build_panos_config(bad_xml, streaming=True)
-    with pytest.raises(ValueError, match=expected_substr):
-        build_panos_config(bad_xml, streaming=False)
+        build_panos_config(bad_xml)
