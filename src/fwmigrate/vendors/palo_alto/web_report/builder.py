@@ -381,8 +381,8 @@ def build_panos_preview(
         },
         "scopes": [scope.model_dump() for scope in config.scopes],
         "scope_hierarchy": {
-            "parents": list(analysis.derived.scope_hierarchy.parents) if analysis.derived.scope_hierarchy else [],
-            "ancestors": list(analysis.derived.scope_hierarchy.ancestors) if analysis.derived.scope_hierarchy else [],
+            "parents": list(analysis.derived.scope_hierarchy.parents.items()) if analysis.derived.scope_hierarchy else [],
+            "ancestors": list(analysis.derived.scope_hierarchy.ancestors.items()) if analysis.derived.scope_hierarchy else [],
         },
         "extraction_coverage": coverage,
         "records_total": len(records),

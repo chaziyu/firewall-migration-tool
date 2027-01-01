@@ -42,7 +42,7 @@ def validate_firewall(context: PANValidationContext, collector: PANValidationCol
         else:
             seen_security_rules[identity] = rule
 
-    device_group_ancestors = dict(context.derived.scope_hierarchy.ancestors)
+    device_group_ancestors = context.relationships.scope_hierarchy.ancestors
     for name, rules in group_by_name(fw.security_rules).items():
         device_group_rules = [
             rule for rule in rules if rule.scope is not None and rule.scope.kind == "device-group"

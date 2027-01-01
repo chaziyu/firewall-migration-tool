@@ -39,6 +39,8 @@ class PANIndexedObject:
     name: str
     scope: PANSourceScope | None
     source_path: str
+    source_record_id: int | None = None
+    typed: bool = True
 
 
 @dataclass(frozen=True, slots=True)

@@ -32,6 +32,23 @@ def ordered_rules(items):
 def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaults) -> tuple[PANPolicyOrderEntry, ...]:
     """Order Panorama pre/local/post/default rulebases using explicit scope context."""
     rules = [*primary, *defaults]
+    primary_by_scope: dict[str, list[tuple[str, object]]] = defaultdict(list)
+    primary_by_scope_position: dict[tuple[str, str | None], list[tuple[str, object]]] = defaultdict(list)
+    defaults_by_scope: dict[str, list[tuple[str, object]]] = defaultdict(list)
+    for item in primary:
+        rule = item[1]
+        if rule.scope is None:
+            continue
+        identity = pan_scope_identity(rule.scope)
+        primary_by_scope[identity].append(item)
+        primary_by_scope_position[(identity, rule.rulebase_position)].append(item)
+    for item in defaults:
+        rule = item[1]
+        if rule.scope is not None:
+            defaults_by_scope[pan_scope_identity(rule.scope)].append(item)
+    primary_by_scope = {key: ordered_rules(value) for key, value in primary_by_scope.items()}
+    primary_by_scope_position = {key: ordered_rules(value) for key, value in primary_by_scope_position.items()}
+    defaults_by_scope = {key: ordered_rules(value) for key, value in defaults_by_scope.items()}
 
     targets = {
         pan_scope_identity(scope): scope
@@ -62,18 +79,7 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
     def dg_rules(position: str, identities) -> list[tuple[str, object]]:
         ordered: list[tuple[str, object]] = []
         for identity in identities:
-            ordered.extend(
-                ordered_rules(
-                    [
-                        (kind, rule)
-                        for kind, rule in primary
-                        if rule.scope
-                        and rule.scope.kind == "device-group"
-                        and pan_scope_identity(rule.scope) == identity
-                        and rule.rulebase_position == position
-                    ]
-                )
-            )
+            ordered.extend(primary_by_scope_position.get((identity, position), ()))
         return ordered
 
     result: list[PANPolicyOrderEntry] = []
@@ -84,106 +90,46 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
         if target.kind == "device-group":
             chain = device_group_chain(target_id, hierarchy)
             selected.extend(
-                ordered_rules(
-                    [
-                        item
-                        for item in primary
-                        if item[1].scope and item[1].scope.kind == "shared" and item[1].rulebase_position == "pre"
-                    ]
-                )
+                primary_by_scope_position.get(("shared:shared", "pre"), ())
             )
             selected.extend(dg_rules("pre", chain))
             selected.extend(
-                ordered_rules(
-                    [
-                        item
-                        for item in primary
-                        if item[1].scope
-                        and pan_scope_identity(item[1].scope) == target_id
-                        and item[1].rulebase_position in {None, "local"}
-                    ]
-                )
+                [item for item in primary_by_scope.get(target_id, ()) if item[1].rulebase_position in {None, "local"}]
             )
             selected.extend(dg_rules("post", reversed(chain)))
             selected.extend(
-                ordered_rules(
-                    [
-                        item
-                        for item in primary
-                        if item[1].scope and item[1].scope.kind == "shared" and item[1].rulebase_position == "post"
-                    ]
-                )
+                primary_by_scope_position.get(("shared:shared", "post"), ())
             )
             selected.extend(
-                ordered_rules(
-                    [item for item in defaults if item[1].scope and pan_scope_identity(item[1].scope) == target_id]
-                )
+                defaults_by_scope.get(target_id, ())
             )
         elif target.kind == "vsys":
             if assigned is None:
                 selected.extend(
-                    ordered_rules(
-                        [item for item in primary if item[1].scope and pan_scope_identity(item[1].scope) == target_id]
-                    )
+                    primary_by_scope.get(target_id, ())
                 )
                 selected.extend(
-                    ordered_rules(
-                        [item for item in defaults if item[1].scope and pan_scope_identity(item[1].scope) == target_id]
-                    )
+                    defaults_by_scope.get(target_id, ())
                 )
             else:
                 chain = device_group_chain(assigned, hierarchy)
                 selected.extend(
-                    ordered_rules(
-                        [
-                            item
-                            for item in primary
-                            if item[1].scope and item[1].scope.kind == "shared" and item[1].rulebase_position == "pre"
-                        ]
-                    )
+                    primary_by_scope_position.get(("shared:shared", "pre"), ())
                 )
                 selected.extend(dg_rules("pre", chain))
                 selected.extend(
-                    ordered_rules(
-                        [
-                            item
-                            for item in primary
-                            if item[1].scope
-                            and pan_scope_identity(item[1].scope) == target_id
-                            and item[1].rulebase_position in {None, "local"}
-                        ]
-                    )
+                    [item for item in primary_by_scope.get(target_id, ()) if item[1].rulebase_position in {None, "local"}]
                 )
                 selected.extend(dg_rules("post", reversed(chain)))
                 selected.extend(
-                    ordered_rules(
-                        [
-                            item
-                            for item in primary
-                            if item[1].scope and item[1].scope.kind == "shared" and item[1].rulebase_position == "post"
-                        ]
-                    )
+                    primary_by_scope_position.get(("shared:shared", "post"), ())
                 )
                 selected.extend(
-                    ordered_rules(
-                        [
-                            item
-                            for item in defaults
-                            if item[1].scope and pan_scope_identity(item[1].scope) in {target_id, assigned}
-                        ]
-                    )
+                    ordered_rules([*defaults_by_scope.get(target_id, ()), *defaults_by_scope.get(assigned, ())])
                 )
         else:
-            selected.extend(
-                ordered_rules(
-                    [item for item in primary if item[1].scope and pan_scope_identity(item[1].scope) == target_id]
-                )
-            )
-            selected.extend(
-                ordered_rules(
-                    [item for item in defaults if item[1].scope and pan_scope_identity(item[1].scope) == target_id]
-                )
-            )
+            selected.extend(primary_by_scope.get(target_id, ()))
+            selected.extend(defaults_by_scope.get(target_id, ()))
 
         is_complete = target.kind != "vsys" or assigned is not None
         result.extend(

@@ -21,7 +21,15 @@ def validate_routing(context: PANValidationContext, collector: PANValidationColl
         check_duplicate_names(collector, family, items)
 
     route_names: dict[tuple[str, str | None, str | None, str | None, str], Any] = {}
-    for route in context.derived.static_routes:
+    static_routes = tuple(
+        route for router in context.config.routing.virtual_routers
+        for route in router.static_routes or ()
+    ) + tuple(
+        route for router in context.config.routing.logical_routers
+        for vrf in router.vrfs or ()
+        for route in vrf.static_routes or ()
+    )
+    for route in static_routes:
         route_id = source_identity(route)
         if route.name:
             key = (scope_key(route), route.router_type, route.router_name, route.vrf_name, route.name)

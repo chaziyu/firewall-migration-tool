@@ -11,10 +11,12 @@ from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from .model.common.scope import pan_scope_identity
 from .model.config import PANOSConfig
 from .relationships import build_relationship_result
+from .relationships.models import PANRelationshipResult
 from .source_accounting import PANSourceAccounting, build_source_accounting
 from .source_builder import build_panos_config
 from .source_model import PANOSDerivedViews
 from .transform import build_transformation_result
+from .transform.models import PANTransformationResult
 from .validation import validate_panos_config
 from .validation.models import PANOSValidationResult
 from .xml_loader import load_pan_source
@@ -27,6 +29,8 @@ class PaloAltoSourceResult:
     config: PANOSConfig
     derived: PANOSDerivedViews
     validation: PANOSValidationResult
+    relationships: PANRelationshipResult | None = None
+    transformations: PANTransformationResult | None = None
 
     def __post_init__(self) -> None:
         if self.config.source_accounting is None:
@@ -39,7 +43,12 @@ class PaloAltoSourceResult:
         return self.config.source_accounting
 
 
-def build_derived_views(config: PANOSConfig) -> PANOSDerivedViews:
+def build_derived_views(
+    config: PANOSConfig,
+    *,
+    relationships: PANRelationshipResult | None = None,
+    transformations: PANTransformationResult | None = None,
+) -> PANOSDerivedViews:
     """Build read-only relationships, transformations, and derived views over immutable PANOSConfig."""
     static_routes = tuple(
         route
@@ -112,8 +121,8 @@ def build_derived_views(config: PANOSConfig) -> PANOSDerivedViews:
         "certificate": len(config.certificates.certificates),
         "ssl-tls-service-profile": len(config.certificates.ssl_tls_service_profiles),
     }
-    relationships = build_relationship_result(config)
-    transformations = build_transformation_result(config, relationships=relationships)
+    relationships = relationships or build_relationship_result(config)
+    transformations = transformations or build_transformation_result(config)
     return PANOSDerivedViews(
         counts=counts,
         scope_identities=tuple(pan_scope_identity(scope) for scope in config.scopes),
@@ -158,12 +167,22 @@ def run_panos_pipeline(source: str, *, metrics: Any = None) -> PaloAltoSourceRes
     if metrics is not None:
         metrics.set_metadata("input_bytes", len(source.encode("utf-8")))
     config = build_panos_config(source, metrics=metrics)
-    derived = timed("source.derive", lambda: build_derived_views(config))
-    validation = timed("source.validate", lambda: validate_panos_config(config, derived))
+    relationships = timed("source.relationships", lambda: build_relationship_result(config))
+    transformations = timed("source.transform", lambda: build_transformation_result(config))
+    derived = timed(
+        "source.derive",
+        lambda: build_derived_views(config, relationships=relationships, transformations=transformations),
+    )
+    validation = timed(
+        "source.validate",
+        lambda: validate_panos_config(config, relationships, transformations),
+    )
     result = PaloAltoSourceResult(
         config=config,
         derived=derived,
         validation=validation,
+        relationships=relationships,
+        transformations=transformations,
     )
     if metrics is not None:
         from .model.config import COLLECTION_FIELD_OWNERS, get_panos_collection

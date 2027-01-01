@@ -19,6 +19,7 @@ from fwmigrate.vendors.palo_alto.model.nat.translation import (
 from fwmigrate.vendors.palo_alto.model.network.sdwan import PANSDWANInterfaceProfile, PANSDWANRule
 from fwmigrate.vendors.palo_alto.model.objects.service import PANService
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
 from fwmigrate.vendors.palo_alto.model.objects.tag import PANTag
 from fwmigrate.vendors.palo_alto.model.network.zone import PANZone
 from fwmigrate.vendors.palo_alto.relationships.references import resolve_references
@@ -83,6 +84,33 @@ def test_source_only_target_is_reviewed_but_missing_target_is_error():
     issues = validate_panos_config(config, derived).issues
     assert any(item.severity == "warning" and "visible" in item.message for item in issues)
     assert any(item.severity == "error" and "missing" in item.message for item in issues)
+
+
+def test_source_only_child_and_typed_parent_are_selected_together():
+    from fwmigrate.vendors.palo_alto.model.common.source_identity import PANSourceRecord
+    from fwmigrate.vendors.palo_alto.relationships.references.index import build_reference_index
+    from fwmigrate.vendors.palo_alto.relationships.references.resolver import resolve_reference
+
+    parent = PANSourceScope(kind="device-group", name="parent")
+    child = PANSourceScope(kind="device-group", name="child", parent_device_group="parent")
+    owner = PANAddressGroup(name="group", source_path="address-group", scope=child)
+    config = PANOSConfig(
+        scopes=[parent, child],
+        objects=PANObjectConfig(addresses=[
+            PANAddress(name="server", source_path="config/devices/entry/device-group/entry/address/entry", scope=parent)
+        ]),
+        source_inventory=[PANSourceRecord(
+            kind="address", source_path="config/devices/entry/device-group/entry/address/entry",
+            name="server", scope=child, record_id=71,
+        )],
+    )
+
+    result = resolve_reference(
+        build_reference_index(config), owner, "members", "server", ("address",),
+        owner_family="address-group",
+    )
+    assert result.status == "AMBIGUOUS"
+    assert "typed and source-only" in result.resolution_reason
 
 
 def test_sdwan_local_user_and_globalprotect_reference_semantics():

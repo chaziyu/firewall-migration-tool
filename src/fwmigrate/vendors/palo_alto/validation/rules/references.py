@@ -7,7 +7,7 @@ from ..context import PANValidationContext
 
 
 def validate_references(context: PANValidationContext, collector: PANValidationCollector) -> None:
-    for item in context.derived.reference_resolutions:
+    for item in context.relationships.reference_resolutions:
         if item.resolution_reason.startswith("NETWORK_ADDRESS_OBJECT_REVIEW:"):
             detail = item.resolution_reason.split(": ", 1)[1]
             collector.add(
@@ -63,7 +63,7 @@ def validate_references(context: PANValidationContext, collector: PANValidationC
                 evidence=item.reference_name,
             )
 
-    for item in context.derived.relationship_issues:
+    for item in context.relationships.relationship_issues:
         # Avoid duplicating scope_hierarchy.issues already reported as errors by validate_scopes.
         if item.category == "scope":
             continue

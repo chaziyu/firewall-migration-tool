@@ -66,11 +66,20 @@ def resolve_reference(
         )
 
     # Explicit visible source state takes precedence over predefined PAN-OS tokens.
-    candidates = tuple(
-        candidate for family in families for candidate in index.candidates(family, name, owner.scope)
-    )
+    candidates = index.visible_candidates(families, name, owner.scope)
     if len(candidates) == 1:
         target = candidates[0]
+        if not target.typed:
+            reason = (
+                "source-only PAN-OS region object"
+                if target.family == "region"
+                else "EXTRACTION_INCOMPLETE: visible source object lacks typed extraction"
+            )
+            return resolution(
+                "SOURCE_ONLY", owner.name, field, name, target.family, owner.scope,
+                target.scope, target.source_path, reason, owner_family, owner_path,
+                classification="source-only-object",
+            )
         return resolution(
             "RESOLVED",
             owner.name,
@@ -93,39 +102,13 @@ def resolve_reference(
             name,
             families[0],
             owner.scope,
-            resolution_reason="multiple visible candidates; precedence is not explicitly extracted",
+            resolution_reason="multiple visible candidates across typed and source-only evidence; precedence is not explicitly extracted",
             owner_family=owner_family,
             owner_source_path=owner_path,
             classification="ambiguous",
         )
 
-    source_candidates = tuple(
-        candidate
-        for family in families
-        for candidate in index.source_candidates(family, name, owner.scope)
-    )
-    if len(source_candidates) == 1:
-        target = source_candidates[0]
-        reason = (
-            "source-only PAN-OS region object"
-            if target.family == "region"
-            else "EXTRACTION_INCOMPLETE: visible source object lacks typed extraction"
-        )
-        return resolution(
-            "SOURCE_ONLY",
-            owner.name,
-            field,
-            name,
-            target.family,
-            owner.scope,
-            target.scope,
-            target.source_path,
-            reason,
-            owner_family,
-            owner_path,
-            classification="source-only-object",
-        )
-    if len(source_candidates) > 1:
+    if len(candidates) > 1:
         return resolution(
             "AMBIGUOUS",
             owner.name,
@@ -133,7 +116,7 @@ def resolve_reference(
             name,
             families[0],
             owner.scope,
-            resolution_reason="multiple visible source-only candidates",
+            resolution_reason="multiple visible candidates across typed and source-only evidence; precedence is not explicitly extracted",
             owner_family=owner_family,
             owner_source_path=owner_path,
             classification="ambiguous",

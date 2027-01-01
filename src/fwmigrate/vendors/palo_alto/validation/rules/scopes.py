@@ -15,7 +15,7 @@ def validate_scopes(context: PANValidationContext, collector: PANValidationColle
             code="PAN_MISSING_SCOPE",
             category="relationship",
         )
-    for message in getattr(context.derived.scope_hierarchy, "issues", ()):
+    for message in context.relationships.scope_hierarchy.issues:
         collector.add(
             "error",
             "scope",

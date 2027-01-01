@@ -75,6 +75,22 @@ class ReferenceIndex:
         bucket = self._source_objects_by_key.get((family, name))
         return self._filter_visible(bucket, scope) if bucket else ()
 
+    def visible_candidates(
+        self, families: tuple[str, ...], name: str, scope: PANSourceScope | None
+    ) -> tuple[PANIndexedObject, ...]:
+        """Merge typed and evidence-only candidates before choosing a result."""
+        typed = tuple(
+            item for family in families for item in self.candidates(family, name, scope)
+        )
+        typed_record_ids = {item.source_record_id for item in typed if item.source_record_id is not None}
+        source_only = tuple(
+            item
+            for family in families
+            for item in self.source_candidates(family, name, scope)
+            if item.source_record_id not in typed_record_ids
+        )
+        return (*typed, *source_only)
+
     def device_candidates(
         self, family: str, name: str, device: str | None
     ) -> tuple[PANIndexedObject, ...]:
@@ -195,7 +211,12 @@ def _iter_indexed_objects(config: PANOSConfig) -> Iterable[PANIndexedObject]:
             name = getattr(item, "name", None)
             if name:
                 yield PANIndexedObject(
-                    family, name, getattr(item, "scope", None), getattr(item, "source_path", "")
+                    family,
+                    name,
+                    getattr(item, "scope", None),
+                    getattr(item, "source_path", ""),
+                    getattr(item, "source_record_id", None),
+                    True,
                 )
 
 
@@ -211,6 +232,8 @@ def build_reference_index(
             record.name,
             record.scope,
             record.source_path,
+            record.record_id,
+            False,
         )
         for record in config.source_inventory
         if record.name

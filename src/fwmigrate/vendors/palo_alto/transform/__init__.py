@@ -11,7 +11,6 @@ from .common import (
     normalize_bool_flag,
     normalize_port_tokens,
 )
-from .context import PANTransformationContext
 from .effective_values import (
     DEFAULT_SPECS,
     PANDefaultSpec,
@@ -77,7 +76,6 @@ __all__ = [
     "PANServiceTransformResult",
     "PANSourceTranslationSemantics",
     "PANTransformEvidence",
-    "PANTransformationContext",
     "PANTransformationResult",
     "PANVPNTransformResult",
     "PAN_ADDRESS_TYPE_MAP",

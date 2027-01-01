@@ -32,7 +32,7 @@ def assigned_device_group_identity(
     if not scope.device_group:
         return None
 
-    parents = dict(hierarchy.parents)
+    parents = hierarchy.parents
 
     if scope.device_name:
         candidate = pan_scope_identity(

@@ -3,25 +3,36 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
+from collections.abc import Mapping
 
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 
 
 @dataclass(frozen=True, slots=True)
 class PANDeviceGroupHierarchy:
-    parents: tuple[tuple[str, str | None], ...] = ()
-    ancestors: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    descendants: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    parents: Mapping[str, str | None]
+    ancestors: Mapping[str, tuple[str, ...]]
+    descendants: Mapping[str, tuple[str, ...]]
     issues: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        # Accept mapping inputs as the canonical shape while preserving older
+        # tuple construction at internal call sites during migration.
+        for name in ("parents", "ancestors", "descendants"):
+            value = getattr(self, name)
+            if not hasattr(value, "get"):
+                value = dict(value)
+            object.__setattr__(self, name, MappingProxyType(dict(value)))
+
     def parent_of(self, scope_identity: str) -> str | None:
-        return dict(self.parents).get(scope_identity)
+        return self.parents.get(scope_identity)
 
     def ancestors_of(self, scope_identity: str) -> tuple[str, ...]:
-        return dict(self.ancestors).get(scope_identity, ())
+        return self.ancestors.get(scope_identity, ())
 
     def descendants_of(self, scope_identity: str) -> tuple[str, ...]:
-        return dict(self.descendants).get(scope_identity, ())
+        return self.descendants.get(scope_identity, ())
 
 
 def _device_owner(scope: PANSourceScope) -> str | None:
@@ -74,9 +85,9 @@ def build_scope_hierarchy(scopes: list[PANSourceScope]) -> PANDeviceGroupHierarc
                 descendants[parent].append(child)
 
     return PANDeviceGroupHierarchy(
-        tuple(parents.items()),
-        tuple(ancestors.items()),
-        tuple((key, tuple(value)) for key, value in descendants.items()),
+        parents,
+        ancestors,
+        {key: tuple(value) for key, value in descendants.items()},
         tuple(dict.fromkeys(issues)),
     )
 
