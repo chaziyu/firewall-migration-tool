@@ -2,7 +2,6 @@
 
 from collections import Counter, defaultdict
 
-from ..identity import source_identity
 from ..extraction.registry import (
     match_section_spec as match_path_spec,
     registered_section_specs,
@@ -31,11 +30,9 @@ def build_source_accounting(config) -> PANSourceAccounting:
         for route in vrf.static_routes or ()
     )
     typed.extend(static_routes)
-    by_identity = defaultdict(list)
     singleton_by_identity = defaultdict(list)
     typed_counts = Counter()
     for item in typed:
-        by_identity[source_identity(item).record_key].append(item)
         if item.source_path and item.scope is not None and item.source_order is not None:
             singleton_by_identity[(item.source_path, pan_scope_identity(item.scope), item.source_order)].append(item)
         spec = match_path_spec(tuple(item.source_path.split("/")))
@@ -49,7 +46,6 @@ def build_source_accounting(config) -> PANSourceAccounting:
         if spec.classification == "typed":
             typed_counts.setdefault(spec.section_id, 0)
     typed_counts["static_route"] = len(static_routes)
-    failures = {source_identity(issue).record_key for issue in config.extraction_issues}
     owner_lookup = _nested_owner_lookup(config)
     record_statuses, domain_statuses = {}, defaultdict(list)
     source_domains, extracted_domains = Counter(), Counter()
@@ -61,19 +57,28 @@ def build_source_accounting(config) -> PANSourceAccounting:
                 if child.source_order is not None:
                     panorama_children[child.source_order] = child
     for record in config.source_inventory:
-        key = source_identity(record).record_key
-        items = by_identity.get(key, ())
+        key = (
+            pan_scope_identity(record.scope) if record.scope else None,
+            record.source_path,
+            record.name,
+            record.source_order,
+        )
+        items = config._record_associations.get(record.source_order, ())
         parts = tuple(record.source_path.split("/"))
         domain = _accounting_domain(record, match_path_spec(parts), parts)
         if not items and record.name is None and domain in {"system_settings", "device_setup_setting", "ha_config", "ssl_decrypt", "password_complexity", "user_id_collector", "log_system_setting", "log_config_setting", "log_threat_setting", "log_traffic_setting", "log_wildfire_setting", "log_userid_setting"}:
             matches = singleton_by_identity.get((record.source_path, key[0], record.source_order), ())
             if len(matches) == 1:
                 items = matches
-        nested_status = _nested_child_status(record, owner_lookup, domain, parts, key[0])
+        nested_status = (
+            None
+            if items
+            else _nested_child_status(record, owner_lookup, domain, parts, key[0])
+        )
         child = panorama_children.get(record.source_order)
         if child is not None and child.name == record.name and domain in {"devices", "vsys"}:
             nested_status = "PARTIAL" if _has_raw_extra(child) else "EXTRACTED"
-        status = ("UNSUPPORTED" if record.unsupported or key in failures else
+        status = ("UNSUPPORTED" if record.unsupported else
                   nested_status if nested_status else
                   "PARTIAL" if items and any(_has_raw_extra(item, ignore_rule_uuid=True) for item in items) else
                   "EXTRACTED" if items else "SOURCE_ONLY")

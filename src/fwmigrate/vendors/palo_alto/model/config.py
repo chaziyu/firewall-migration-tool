@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from .certificates.config import PANCertificateConfig
 from .common.scope import PANSourceScope
@@ -95,3 +95,4 @@ class PANOSConfig(BaseModel):
     source_inventory: list[PANSourceRecord] = Field(default_factory=list)
     unknown_paths: list[str] = Field(default_factory=list)
     extraction_issues: list[PANExtractionIssue] = Field(default_factory=list)
+    _record_associations: dict[int, tuple[Any, ...]] = PrivateAttr(default_factory=dict)

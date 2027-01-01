@@ -37,7 +37,6 @@ class XMLFrame:
     record_index: int | None = None
     source_order: int = 0
     has_record: bool = False
-    skip_subtree: bool = False
     pushed_record_depth: bool = False
     reserved_unsupported: bool = False
 
@@ -98,8 +97,24 @@ def _inventory_unsupported_branch(
     return record
 
 
+def _release_completed_element(
+    frame: XMLFrame,
+    parent: XMLFrame | None,
+    *,
+    active_record_depth: int,
+    retained_as_evidence: bool,
+) -> None:
+    """Unlink finished XML once no open ancestor extractor needs its subtree."""
+    if active_record_depth:
+        return
+    if parent is not None:
+        parent.element.remove(frame.element)
+    if not retained_as_evidence:
+        frame.element.clear()
+
+
 class _ExtractionState:
-    """Shared state and dispatcher used by both streaming and DOM extraction."""
+    """Streaming source state and typed extraction dispatcher."""
 
     def __init__(self) -> None:
         self.scopes: list[PANSourceScope] = []
@@ -107,6 +122,7 @@ class _ExtractionState:
         self.previous_scope: PANSourceScope | None = None
         self.unknown_paths: list[str] = []
         self.extraction_issues: list[PANExtractionIssue] = []
+        self.record_associations: dict[int, list[object]] = {}
         self.typed: dict[str, list[object]] = {
             collection: [] for collection in registered_typed_collections()
         }
@@ -157,6 +173,8 @@ class _ExtractionState:
             collection, model = result
             self.typed[collection].append(model)
             self.typed_slots[collection].append(source_order)
+            if record is not None:
+                self.record_associations.setdefault(record.source_order or source_order, []).append(model)
 
     def finalize(
         self,
@@ -171,7 +189,7 @@ class _ExtractionState:
                 paired = sorted(zip(orders, self.typed[collection]), key=lambda item: item[0])
                 self.typed[collection] = [item[1] for item in paired]
         self.typed["panorama_scopes"] = extract_panorama_scopes(records)
-        return PANOSConfig(
+        config = PANOSConfig(
             hostname=hostname,
             source_version=source_version,
             detail_version=detail_version,
@@ -181,46 +199,16 @@ class _ExtractionState:
             unknown_paths=self.unknown_paths,
             extraction_issues=self.extraction_issues,
         )
+        config._record_associations = {
+            source_order: tuple(models)
+            for source_order, models in self.record_associations.items()
+        }
+        return config
 
 
-def _compact_records_and_remap(
-    records: list[PANSourceRecord | None],
-    state: _ExtractionState,
-) -> list[PANSourceRecord]:
-    if not any(r is None for r in records):
-        return [r for r in records if r is not None]
-
-    final_records: list[PANSourceRecord] = []
-    order_remap: dict[int, int] = {}
-    for old_idx, rec in enumerate(records, start=1):
-        if rec is not None:
-            new_order = len(final_records) + 1
-            order_remap[old_idx] = new_order
-            if rec.source_order != new_order:
-                rec.source_order = new_order
-            final_records.append(rec)
-
-    def _remap_nested(obj: object) -> None:
-        if isinstance(obj, list):
-            for item in obj:
-                _remap_nested(item)
-            return
-        fields = getattr(type(obj), "model_fields", None)
-        if not fields:
-            return
-        if "source_order" in fields:
-            old_so = getattr(obj, "source_order", None)
-            if old_so is not None and old_so in order_remap:
-                object.__setattr__(obj, "source_order", order_remap[old_so])
-        for fname in fields:
-            val = getattr(obj, fname)
-            if isinstance(val, list) or getattr(type(val), "model_fields", None):
-                _remap_nested(val)
-
-    for models in state.typed.values():
-        _remap_nested(models)
-    _remap_nested(state.extraction_issues)
-    return final_records
+def _finalize_records(records: list[PANSourceRecord | None]) -> list[PANSourceRecord]:
+    """Drop unused reservations while retaining source order at every model."""
+    return [record for record in records if record is not None]
 
 
 def _build_panos_config_stream(
@@ -239,7 +227,6 @@ def _build_panos_config_stream(
 
     state = _ExtractionState()
     records: list[PANSourceRecord | None] = []
-    preserved_branch_paths: set[tuple[str, ...]] = set()
 
     root_tag: str | None = None
     config_root: ET.Element | None = None
@@ -301,17 +288,6 @@ def _build_panos_config_stream(
 
                 state.record_scope(current_ctx.scope)
 
-                skip_subtree = bool(
-                    preserved_branch_paths
-                    and any(current_path[:i] in preserved_branch_paths for i in range(1, len(current_path)))
-                )
-                if skip_subtree:
-                    frame_stack.append(XMLFrame(
-                        element=elem, path=current_path, context=current_ctx,
-                        skip_subtree=True,
-                    ))
-                    continue
-
                 spec = match_section_spec(current_path)
                 has_record = elem.tag == "entry" or (spec is not None and spec.section_id in state.typed_domains)
                 reserved_unsupported = (
@@ -359,7 +335,6 @@ def _build_panos_config_stream(
                 has_record = frame.has_record
                 rec_idx = frame.record_index
                 source_order = frame.source_order
-                skip_subtree = frame.skip_subtree
                 pushed_depth = frame.pushed_record_depth
                 reserved_unsupported = frame.reserved_unsupported
                 has_descendant_entry = frame.has_descendant_entry
@@ -379,13 +354,6 @@ def _build_panos_config_stream(
                 elif current_path in {("config", "deviceconfig", "system", "hostname"), ("config", "system", "hostname")}:
                     if elem_node.text and elem_node.text.strip():
                         hostname_candidates.append(elem_node.text.strip())
-
-                if skip_subtree:
-                    if active_record_depth == 0:
-                        elem_node.clear()
-                    if not frame_stack:
-                        in_config = False
-                    continue
 
                 retained = False
                 record: PANSourceRecord | None = None
@@ -410,8 +378,12 @@ def _build_panos_config_stream(
                             retained = True
                     if pushed_depth:
                         active_record_depth -= 1
-                    if not retained and active_record_depth == 0:
-                        elem_node.clear()
+                    _release_completed_element(
+                        frame,
+                        parent_frame,
+                        active_record_depth=active_record_depth,
+                        retained_as_evidence=retained,
+                    )
                     if not frame_stack:
                         in_config = False
                     continue
@@ -420,8 +392,12 @@ def _build_panos_config_stream(
 
                 if pushed_depth:
                     active_record_depth -= 1
-                if not retained and active_record_depth == 0:
-                    elem_node.clear()
+                _release_completed_element(
+                    frame,
+                    parent_frame,
+                    active_record_depth=active_record_depth,
+                    retained_as_evidence=retained,
+                )
                 if not frame_stack:
                     in_config = False
     except ET.ParseError as error:
@@ -439,7 +415,7 @@ def _build_panos_config_stream(
     hostname = device_hostname if device_entry_count == 1 else (
         hostname_candidates[0] if device_entry_count == 0 and len(hostname_candidates) == 1 else None
     )
-    final_records = _compact_records_and_remap(records, state)
+    final_records = _finalize_records(records)
     if metrics is not None and started_parse is not None:
         total_ms = (perf_counter() - started_parse) * 1000
         sanitize_ms = sanitize_elapsed * 1000
