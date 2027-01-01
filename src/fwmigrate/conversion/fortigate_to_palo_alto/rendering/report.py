@@ -1,13 +1,48 @@
 """Project an approved migration result into the existing report contract."""
 
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from . import cli_paths
 from .serialization import _serialize
 from ..plan_dependencies import target_identity as _key, item_key
 from ..models import PANMigrationStatus
 from ..target.plan_validation import PANRenderDisposition
+
+
+def consolidate_diagnostics(items, diagnostics):
+    """Compact identical provider findings while preserving affected item keys."""
+    by_source = {}
+    for item in items:
+        by_source.setdefault((item.family, item.source_scope, item.source_name), []).append(item.key)
+    groups = {}
+    result = []
+    vpn_groups = {}
+    vpn_items = {item.key: item for item in items if item.family == "vpn"}
+    for finding in diagnostics:
+        if (finding.family == "vpn" and finding.code.startswith("VPN_")
+                and len(finding.dependencies) == 1 and finding.dependencies[0] in vpn_items
+                and not finding.target_kind and not finding.target_name):
+            key = (finding.dependencies[0], finding.source_scope, finding.severity, finding.code, finding.message)
+            vpn_groups.setdefault(key, []).append(finding)
+            continue
+        keys = by_source.get((finding.family, finding.source_scope, finding.source_name), ())
+        if (len(keys) != 1 or finding.dependencies or finding.target_kind or finding.target_name
+                or not finding.source_name):
+            result.append(finding)
+            continue
+        group = (finding.family, finding.source_scope, finding.severity, finding.code, finding.message)
+        groups.setdefault(group, []).append((finding, keys[0]))
+    for members in groups.values():
+        keys = tuple(dict.fromkeys(key for _, key in members))
+        if len(keys) < 2:
+            result.extend(finding for finding, _ in members)
+        else:
+            result.append(replace(members[0][0], source_name="", dependencies=keys))
+    for key, members in vpn_groups.items():
+        parent = vpn_items[key[0]]
+        result.append(replace(members[0], source_name=parent.source_name))
+    return tuple(result)
 
 
 def _exclusion_category(item, disposition, blockers, validation):

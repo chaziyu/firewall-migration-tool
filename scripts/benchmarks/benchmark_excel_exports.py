@@ -10,6 +10,7 @@ Fixtures and generated source are synthetic. Output contains metrics, never sour
 values. Each vendor/profile case runs in a fresh child process. Tracemalloc measures
 an additional complete pipeline pass, excluding imports and the existing input
 string. RSS includes the process, input, warmups, timed passes and memory pass.
+Conversion planning is measured separately by benchmark_conversion_phases.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
-from copy import deepcopy
 from dataclasses import asdict, is_dataclass
 import gc
 import hashlib
@@ -284,51 +284,6 @@ def _instrument_cache(client_app):
     return stats, lock
 
 
-def _benchmark_conversion_plans(vendor, analysis, *, fingerprint_values=False):
-    from fwmigrate.conversion.builtin import register_builtin_migration_planners, register_builtin_migration_workflows
-    from fwmigrate.conversion.registry import migration_planners
-    from fwmigrate.conversion.workflow_registry import migration_workflows
-
-    register_builtin_migration_planners()
-    register_builtin_migration_workflows()
-    config = _analysis_config(analysis)
-    derived = getattr(analysis, 'derived', None)
-    plans = []
-    started_all = perf_counter()
-    if config is None or derived is None:
-        return {'wall_seconds': 0.0, 'plans': plans}
-    for workflow in migration_workflows.list():
-        if workflow.source_vendor != vendor:
-            continue
-        started = perf_counter()
-        try:
-            source_copy, derived_copy = deepcopy((config, derived))
-            copied = perf_counter()
-            planner = migration_planners.get(workflow.source_vendor, workflow.target_vendor)
-            planner_options = {}
-            plan = planner.plan(source_copy, derived_copy, **planner_options)
-            planned = perf_counter()
-        except Exception as exc:
-            plans.append({
-                'pair_id': workflow.pair_id,
-                'status': 'error',
-                'error_type': type(exc).__name__,
-                'duration_seconds': perf_counter() - started,
-            })
-        else:
-            plans.append({
-                'pair_id': workflow.pair_id,
-                'status': 'planned',
-                'plan_type': type(plan).__name__,
-                'copy_seconds': copied - started,
-                'planning_seconds': planned - copied,
-                'shape_sha256': _shape_digest(plan),
-                'normalized_plan_sha256': _content_digest(plan) if fingerprint_values else None,
-                'duration_seconds': perf_counter() - started,
-            })
-    return {'wall_seconds': perf_counter() - started_all, 'plans': plans}
-
-
 def worker(args):
     import openpyxl
     from openpyxl.xml import LXML
@@ -410,12 +365,7 @@ def worker(args):
                 for worksheet in workbook.worksheets
             ]
             workbook.close()
-        conversion_started = perf_counter()
         synthetic_input = args.workload == 'synthetic' and args.input is None
-        conversion = _benchmark_conversion_plans(
-            args.vendor, analysis, fingerprint_values=synthetic_input,
-        )
-        conversion_finished = perf_counter()
         return {
             'total_seconds': exported - started,
             'sanitization_seconds': sanitized - sanitize_started,
@@ -423,9 +373,6 @@ def worker(args):
             'preview_seconds': previewed - preview_started,
             'preview_serialization_seconds': serialized - previewed,
             'export_seconds': exported - export_started,
-            'conversion_seconds': conversion_finished - conversion_started,
-            'conversion_wall_seconds': conversion['wall_seconds'],
-            'conversion_plans': conversion['plans'],
             'source_bytes': len(source.encode('utf-8')),
             'preview_bytes': len(preview_json),
             'preview_shape_sha256': _shape_digest(preview),
@@ -500,8 +447,8 @@ def worker(args):
                                                             for status in sorted({sample['status'] for sample in samples})}}
     for key in (
         'total_seconds', 'sanitization_seconds', 'analysis_seconds', 'preview_seconds',
-        'preview_serialization_seconds', 'export_seconds', 'conversion_seconds',
-        'conversion_wall_seconds', 'response_generation_seconds', 'transfer_seconds',
+        'preview_serialization_seconds', 'export_seconds',
+        'response_generation_seconds', 'transfer_seconds',
         'preview_bytes', 'bytes',
     ):
         values = sorted(sample[key] for sample in successes if key in sample)

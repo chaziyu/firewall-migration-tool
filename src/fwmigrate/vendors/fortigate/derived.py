@@ -65,10 +65,7 @@ class DerivedViews:
     native_backup_vdoms: tuple[str, ...] = ()
     vpn_snapshot_records: tuple[tuple[str, str, str], ...] = ()
     native_backup_rejections: tuple[tuple[str, str, str], ...] = ()
-    typed_source_inventory: TypedSourceInventory | None = dataclass_field(
-        default=None, repr=False, compare=False, metadata={"snapshot": False},
-    )
-    typed_source_identity_index: TypedSourceIdentityIndex | None = dataclass_field(
+    extraction: ExtractionResult | None = dataclass_field(
         default=None, repr=False, compare=False, metadata={"snapshot": False},
     )
     relationship_context: RelationshipContext | None = dataclass_field(
@@ -95,6 +92,14 @@ class DerivedViews:
     address_binding_index: tuple | None = dataclass_field(default=None, repr=False, compare=False, metadata={"snapshot": False})
     policy_lookup_cache: PolicyLookupCache | None = dataclass_field(default=None, repr=False, compare=False, metadata={"snapshot": False})
     policy_views: PolicyViewIndex | None = dataclass_field(default=None, repr=False, compare=False, metadata={"snapshot": False})
+
+    @property
+    def typed_source_inventory(self) -> TypedSourceInventory | None:
+        return self.extraction.typed_inventory if self.extraction is not None else None
+
+    @property
+    def typed_source_identity_index(self) -> TypedSourceIdentityIndex | None:
+        return self.extraction.identity_index if self.extraction is not None else None
 
     def policy_view(self, policy) -> PolicySemanticView:
         if self.policy_views is None:
@@ -123,8 +128,6 @@ def build_derived_views(extracted: ExtractionResult) -> DerivedViews:
     """Build downstream views from the authoritative extraction snapshot."""
     config = extracted.config
     source_metadata = extracted.source_metadata
-    typed_inventory = extracted.typed_inventory
-    typed_identity_index = extracted.identity_index
     source_identities = extracted.model_identity_index
     references = build_reference_index(
         config, source_identities=source_identities,
@@ -192,6 +195,5 @@ def build_derived_views(extracted: ExtractionResult) -> DerivedViews:
         relationship_context=relationship_context,
         topology_context=topology_context,
         transformation_context=transformed.context,
-        typed_source_inventory=typed_inventory,
-        typed_source_identity_index=typed_identity_index,
+        extraction=extracted,
     )
