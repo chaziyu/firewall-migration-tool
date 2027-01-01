@@ -126,7 +126,6 @@ class _ExtractionState:
         self.previous_scope: PANSourceScope | None = None
         self.unknown_paths: list[str] = []
         self.extraction_issues: list[PANExtractionIssue] = []
-        self.record_associations: dict[int, list[object]] = {}
         self.typed: dict[str, list[object]] = {
             collection: [] for collection in registered_typed_collections()
         }
@@ -175,11 +174,10 @@ class _ExtractionState:
             return
         if result is not None:
             collection, model = result
+            if record is not None and record.record_id is not None and hasattr(model, "source_record_id"):
+                model.source_record_id = record.record_id
             self.typed[collection].append(model)
             self.typed_slots[collection].append(source_order)
-            if record is not None:
-                if record.record_id is not None:
-                    self.record_associations.setdefault(record.record_id, []).append(model)
 
     def finalize(
         self,
@@ -205,10 +203,6 @@ class _ExtractionState:
             unknown_paths=self.unknown_paths,
             extraction_issues=self.extraction_issues,
         )
-        config._record_associations = {
-            source_order: tuple(models)
-            for source_order, models in self.record_associations.items()
-        }
         accounting_started = perf_counter() if metrics is not None else None
         from .source_accounting.builder import build_source_accounting
 

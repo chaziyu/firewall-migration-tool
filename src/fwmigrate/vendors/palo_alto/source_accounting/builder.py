@@ -30,6 +30,11 @@ def build_source_accounting(config) -> PANSourceAccounting:
         for route in vrf.static_routes or ()
     )
     typed.extend(static_routes)
+    associations = defaultdict(list)
+    for item in typed:
+        record_id = getattr(item, "source_record_id", None)
+        if record_id is not None:
+            associations[record_id].append(item)
     singleton_by_identity = defaultdict(list)
     typed_counts = Counter()
     for item in typed:
@@ -63,7 +68,7 @@ def build_source_accounting(config) -> PANSourceAccounting:
             record.name,
             record.source_order,
         )
-        items = config._record_associations.get(record.record_id, ())
+        items = associations.get(record.record_id, ())
         parts = tuple(record.source_path.split("/"))
         domain = _accounting_domain(record, match_path_spec(parts), parts)
         if not items and record.name is None and domain in {"system_settings", "device_setup_setting", "ha_config", "ssl_decrypt", "password_complexity", "user_id_collector", "log_system_setting", "log_config_setting", "log_threat_setting", "log_traffic_setting", "log_wildfire_setting", "log_userid_setting"}:

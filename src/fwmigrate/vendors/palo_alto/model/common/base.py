@@ -12,6 +12,7 @@ class PANNestedSourceModel(BaseModel):
 
     raw_extra: dict[str, Any] = Field(default_factory=dict)
     explicit_fields: set[str] = Field(default_factory=set)
+    source_record_id: int | None = Field(default=None, exclude=True)
 
 
 class PANNamedSourceModel(PANNestedSourceModel):

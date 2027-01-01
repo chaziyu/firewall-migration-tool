@@ -188,7 +188,19 @@ def test_registry_contains_only_source_shape_metadata():
         "classification",
         "collection_key",
         "mapped_fields",
+        "field_readers",
     }
+
+
+def test_registry_prepares_generic_field_readers_once():
+    from fwmigrate.vendors.palo_alto.extraction.registry import get_section_spec
+
+    spec = get_section_spec("tag")
+    assert spec is not None
+    readers = {reader.target: reader.xml_tags for reader in spec.field_readers}
+    assert readers["color"] == ("color",)
+    assert readers["comments"] == ("comments",)
+    assert spec.field_readers is spec.field_readers
 
 
 def test_registry_matches_structural_suffixes_and_preserves_model_field_names():

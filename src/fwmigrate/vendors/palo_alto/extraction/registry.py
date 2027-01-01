@@ -17,6 +17,32 @@ PANSectionExtractor = Callable[
 ]
 PANSectionClassification = Literal["typed", "inventory_only", "unsupported"]
 
+_FIELD_ALIASES = {
+    "password_configured": ("phash", "password"),
+    "group_object_attributes": ("group-object-attributes",),
+    "group_member_attributes": ("group-member-attributes",),
+    "group_name_attributes": ("group-name-attributes",),
+    "user_object_attributes": ("user-object-attributes",),
+    "user_name_attributes": ("user-name-attributes",),
+    "user_email_attributes": ("user-email-attributes",),
+    "group_email_attributes": ("group-email-attributes",),
+    "container_object_attributes": ("container-object-attributes",),
+    "ldap_serial_number_check": ("ldap-serial-number-check",),
+    "alternate_username_1": ("alternate-username-1",),
+    "alternate_username_2": ("alternate-username-2",),
+    "alternate_username_3": ("alternate-username-3",),
+    "last_modify_attribute": ("last-modify-attribute",),
+    "pre_shared_key_configured": ("pre-shared-key",),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PANFieldReaderSpec:
+    """Prepared XML leaf names for one typed model field."""
+
+    target: str
+    xml_tags: tuple[str, ...]
+
 
 @dataclass(frozen=True, slots=True)
 class PANSectionSpec:
@@ -35,6 +61,7 @@ class PANSectionSpec:
     classification: PANSectionClassification = "typed"
     collection_key: str | None = None
     mapped_fields: Mapping[str, str] = field(init=False, repr=False, compare=False)
+    field_readers: tuple[PANFieldReaderSpec, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.section_id:
@@ -71,6 +98,19 @@ class PANSectionSpec:
             "mapped_fields",
             MappingProxyType({target: source for source, target in self.field_map.items()}),
         )
+        readers = []
+        if self.model_type is not None:
+            mapped = {target: source for source, target in self.field_map.items()}
+            for field_name in self.model_type.model_fields:
+                if field_name in {"raw_extra", "explicit_fields", "name", "source_path", "scope", "source_order"}:
+                    continue
+                tags = tuple(dict.fromkeys(tag for tag in (
+                    mapped.get(field_name),
+                    *_FIELD_ALIASES.get(field_name, ()),
+                    field_name.replace("_", "-"),
+                ) if tag))
+                readers.append(PANFieldReaderSpec(field_name, tags))
+        object.__setattr__(self, "field_readers", tuple(readers))
 
     @property
     def name(self) -> str:

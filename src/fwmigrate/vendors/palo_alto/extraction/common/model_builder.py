@@ -6,28 +6,10 @@ from typing import Any
 import xml.etree.ElementTree as ET
 
 from ..context import PANWalkContext
-from ..registry import PANSectionSpec
+from ..registry import PANSectionSpec, _FIELD_ALIASES
 from .field_reader import capture_dict, entry_list_capture, read_generic_value
 from .source_metadata import common_source_kwargs, source_fields
 from .xml_reader import secret_leaf_exists
-
-
-_FIELD_ALIASES = {
-    "password_configured": ("phash", "password"),
-    "group_object_attributes": ("group-object-attributes",),
-    "group_member_attributes": ("group-member-attributes",),
-    "group_name_attributes": ("group-name-attributes",),
-    "user_object_attributes": ("user-object-attributes",),
-    "user_name_attributes": ("user-name-attributes",),
-    "user_email_attributes": ("user-email-attributes",),
-    "group_email_attributes": ("group-email-attributes",),
-    "container_object_attributes": ("container-object-attributes",),
-    "ldap_serial_number_check": ("ldap-serial-number-check",),
-    "alternate_username_1": ("alternate-username-1",),
-    "alternate_username_2": ("alternate-username-2",),
-    "alternate_username_3": ("alternate-username-3",),
-    "last_modify_attribute": ("last-modify-attribute",),
-}
 
 
 def build_named_model(
@@ -60,21 +42,19 @@ def build_named_model(
         "explicit_fields": explicit,
     }
     reserved = {"raw_extra", "explicit_fields", "name", "source_path", "scope", "source_order"}
+    prepared = (
+        {reader.target: reader.xml_tags for reader in spec.field_readers}
+        if cls is spec.model_type
+        else {}
+    )
     for field_name in cls.model_fields:
         if field_name in fields or field_name in reserved:
             continue
-        tags = tuple(
-            tag
-            for tag in dict.fromkeys(
-                (
-                    mapped_fields.get(field_name),
-                    *_FIELD_ALIASES.get(field_name, ()),
-                    {"pre_shared_key_configured": "pre-shared-key"}.get(field_name),
-                    field_name.replace("_", "-"),
-                )
-            )
-            if tag
-        )
+        tags = prepared.get(field_name) or tuple(dict.fromkeys((
+            mapped_fields.get(field_name),
+            *_FIELD_ALIASES.get(field_name, ()),
+            field_name.replace("_", "-"),
+        )))
         if field_name in secret_fields:
             paths = (secret_paths or {}).get(field_name, tags)
             present = secret_leaf_exists(element, *paths)
