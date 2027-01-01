@@ -43,7 +43,7 @@ def build_named_model(
 ) -> Any:
     """Construct a typed PAN-OS model from spec metadata and element leaves."""
     extra, explicit = source_fields(element, spec)
-    mapped_fields = {target: source for source, target in spec.field_map.items()}
+    mapped_fields = spec.mapped_fields
     explicit.update(
         field
         for field, aliases in _FIELD_ALIASES.items()

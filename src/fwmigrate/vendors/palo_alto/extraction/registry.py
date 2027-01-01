@@ -34,6 +34,7 @@ class PANSectionSpec:
     extractor: PANSectionExtractor | None = None
     classification: PANSectionClassification = "typed"
     collection_key: str | None = None
+    mapped_fields: Mapping[str, str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.section_id:
@@ -65,6 +66,11 @@ class PANSectionSpec:
             if self.extractor is None and self.model_type is None:
                 raise ValueError(f"{self.section_id!r}: typed sections require either extractor or model_type.")
         object.__setattr__(self, "field_map", MappingProxyType(dict(self.field_map)))
+        object.__setattr__(
+            self,
+            "mapped_fields",
+            MappingProxyType({target: source for source, target in self.field_map.items()}),
+        )
 
     @property
     def name(self) -> str:

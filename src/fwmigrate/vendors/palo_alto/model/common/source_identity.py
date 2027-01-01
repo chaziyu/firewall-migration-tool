@@ -56,8 +56,8 @@ class PANSourceRecord(BaseModel):
         if self._legacy_raw_xml is not None:
             return self._legacy_raw_xml
         if self._source_element is not None:
-            self._legacy_raw_xml = ET.tostring(self._source_element, encoding="unicode")
-        return self._legacy_raw_xml
+            return ET.tostring(self._source_element, encoding="unicode")
+        return None
 
 
 class PANExtractionIssue(BaseModel):
