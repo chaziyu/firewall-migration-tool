@@ -31,7 +31,7 @@ class PaloAltoSourceResult:
 
     def __post_init__(self) -> None:
         if self.accounting is None:
-            object.__setattr__(self, "accounting", build_source_accounting(self.config, self.derived))
+            object.__setattr__(self, "accounting", build_source_accounting(self.config))
 
 
 def build_derived_views(config: PANOSConfig) -> PANOSDerivedViews:
@@ -155,7 +155,7 @@ def run_panos_pipeline(source: str, *, metrics: Any = None) -> PaloAltoSourceRes
     config = build_panos_config(source, metrics=metrics)
     derived = timed("source.derive", lambda: build_derived_views(config))
     validation = timed("source.validate", lambda: validate_panos_config(config, derived))
-    accounting = timed("source.accounting", lambda: build_source_accounting(config, derived))
+    accounting = timed("source.accounting", lambda: build_source_accounting(config))
     result = PaloAltoSourceResult(
         config=config,
         derived=derived,

@@ -55,7 +55,7 @@ def build_address_rows(config, analysis, defer_details, source_row):
             row["name"] = item.name
             row["incoming_references"] = address_references.get(obj_id, [])
             row["associated_interface"] = (
-                ", ".join(address_interfaces.get(identity[:4], ())) or None
+                ", ".join(address_interfaces.get(identity.record_key, ())) or None
             )
             addresses.append(row)
     return addresses, address_kind_counts, address_scope_counts

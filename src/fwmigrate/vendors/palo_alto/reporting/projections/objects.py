@@ -28,7 +28,7 @@ def project_addresses(context) -> Iterable[dict[str, Any]]:
             "normalized_value": semantics.normalized_value,
             "source_value": semantics.source_value,
             "address_family": semantics.literal_ip_family,
-            "interfaces": addr_interfaces.get(identity[:4], ()),
+            "interfaces": addr_interfaces.get(identity.record_key, ()),
             "review": format_review_reasons(context, item),
             "source_identity": list(identity),
         }

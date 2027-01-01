@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any, Callable, Iterable
 import xml.etree.ElementTree as ET  # noqa: F401
 
-from ...source_accounting import _TYPED_COUNT_FIELDS as _TYPED_COUNT_FIELDS
 from fwmigrate.source_reporting.engineer_excel import ENGINEER_HEADERS, address_analysis_rows, audit_rows
 from .shared import (
     _review_summary_rows,

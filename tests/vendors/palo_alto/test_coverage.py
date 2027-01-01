@@ -100,14 +100,14 @@ def test_nested_bgp_prefix_and_globalprotect_domains_match_by_owner_and_occurren
     prefix_records = [row for row in config.source_inventory if row.source_path.endswith("/match/address-prefix/entry")]
     domain_records = [row for row in config.source_inventory if row.source_path.endswith("/split-tunneling/include-domains/list/entry")]
     assert [row.name for row in prefix_records] == ["10.0.0.0/8"] * 3
-    accounting = build_source_accounting(config, derived)
+    accounting = build_source_accounting(config)
     assert [accounting.inventory_status(row) for row in prefix_records] == ["EXTRACTED"] * 3
     assert [accounting.inventory_status(row) for row in domain_records] == ["EXTRACTED", "PARTIAL", "EXTRACTED"]
     assert next(item for item in accounting.coverage if item.domain == "bgp_prefix_match").typed_objects == 3
     assert next(item for item in accounting.coverage if item.domain == "globalprotect_split_tunnel_include_domain").typed_objects == 3
 
     config.routing.virtual_routers[0].bgp.import_rules[0].prefix_matches.pop()
-    accounting = build_source_accounting(config, derived)
+    accounting = build_source_accounting(config)
     assert [accounting.inventory_status(row) for row in prefix_records[:2]] == ["EXTRACTED", "SOURCE_ONLY"]
 
 
@@ -155,7 +155,7 @@ def test_nested_children_match_source_ancestry_by_scope_occurrence_and_keep_unma
     derived = build_derived_views(config)
     children = [row for row in config.source_inventory if row.source_path.endswith((
         "deviceconfig/system/permitted-ip/entry", "layer3/ip/entry", "log-settings/profiles/entry/match-list/entry"))]
-    accounting = build_source_accounting(config, derived)
+    accounting = build_source_accounting(config)
     assert len(children) == 6
     assert all(accounting.inventory_status(row) == "EXTRACTED" for row in children)
     assert [item.ipv4_addresses for item in config.network.interfaces] == [["198.51.100.1/24"], ["198.51.100.1/24"]]
@@ -165,7 +165,7 @@ def test_nested_children_match_source_ancestry_by_scope_occurrence_and_keep_unma
     config.network.interfaces[0].ipv4_addresses = []
     config.logging.log_forwarding_profiles[0].match_list = []
     config.system.system_settings[0].permitted_ip = []
-    accounting = build_source_accounting(config, derived)
+    accounting = build_source_accounting(config)
     assert accounting.inventory_status(next(row for row in children if row.source_path.endswith("layer3/ip/entry") and row.source_ancestry[-2][2] == 0)) == "SOURCE_ONLY"
     assert accounting.inventory_status(next(row for row in children if row.source_path.endswith("match-list/entry") and row.source_ancestry[-2][2] == 0)) == "SOURCE_ONLY"
     assert accounting.inventory_status(next(row for row in children if row.source_path.endswith("permitted-ip/entry") and row.source_ancestry[-1][2] == 0)) == "SOURCE_ONLY"
@@ -199,7 +199,7 @@ def test_nested_security_profile_rules_and_ipsec_gateway_refs_match_owner_scope_
     </devices></config>"""
     config = build_panos_config(source)
     derived = build_derived_views(config)
-    accounting = build_source_accounting(config, derived)
+    accounting = build_source_accounting(config)
     vuln_rows = [row for row in config.source_inventory if row.source_path.endswith("/profiles/vulnerability/entry/rules/entry")]
     spyware_rows = [row for row in config.source_inventory if row.source_path.endswith("/profiles/spyware/entry/rules/entry")]
     gateway_rows = [row for row in config.source_inventory if row.source_path.endswith("/network/tunnel/ipsec/entry/auto-key/ike-gateway/entry")]
@@ -214,7 +214,7 @@ def test_nested_security_profile_rules_and_ipsec_gateway_refs_match_owner_scope_
     config.security.vulnerability_profiles[0].rules.pop()
     config.security.anti_spyware_profiles[0].rules.pop()
     config.vpn.ipsec_tunnels[0].ike_gateways.pop()
-    accounting = build_source_accounting(config, derived)
+    accounting = build_source_accounting(config)
     assert accounting.inventory_status(vuln_rows[1]) == "SOURCE_ONLY"
     assert accounting.inventory_status(spyware_rows[1]) == "SOURCE_ONLY"
     assert accounting.inventory_status(gateway_rows[1]) == "SOURCE_ONLY"
@@ -254,7 +254,7 @@ def test_routing_ipsec_and_interface_nested_accounting_preserves_unknown_and_unm
 
     unmatched = next(row for row in child_records if row.source_path.endswith("proxy-id/entry") and row.source_ancestry[-2][2] == 0)
     analysis.config.vpn.ipsec_tunnels[0].proxy_ids.clear()
-    refreshed = build_source_accounting(analysis.config, analysis.derived)
+    refreshed = build_source_accounting(analysis.config)
     assert refreshed.inventory_status(unmatched) == "SOURCE_ONLY"
 
     preview = build_panos_preview(analysis)
@@ -449,6 +449,6 @@ def test_nested_sources_and_management_settings_reach_reports():
     for domain in domains:
         assert excel[domain]["Typed Objects"] == coverage[domain].typed_objects
     analysis.config.network.zone_protection_profiles[0].scan.pop()
-    fresh = build_source_accounting(analysis.config, analysis.derived)
+    fresh = build_source_accounting(analysis.config)
     scans = [row for row in analysis.config.source_inventory if row.source_path.endswith("zone-protection-profile/entry/scan/entry")]
     assert [fresh.inventory_status(row) for row in scans] == ["EXTRACTED", "SOURCE_ONLY"]

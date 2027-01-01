@@ -28,7 +28,7 @@ def _address_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
                     "Effective Type": metadata["effective_vendor_type"], "Type Origin": metadata["type_origin"],
                     "Definition Status": metadata["definition_status"], "Resolution Status": metadata["resolution_status"],
                     "Object ID": metadata["object_id"], "Evidence IDs": _text(metadata["evidence_ids"]),
-                    "Interface": _text(interfaces.get(source_identity(item)[:4], ())), "Tags": _text(item.tags), "Description": item.description})
+                    "Interface": _text(interfaces.get(source_identity(item).record_key, ())), "Tags": _text(item.tags), "Description": item.description})
         yield row
 
 def _address_group_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:

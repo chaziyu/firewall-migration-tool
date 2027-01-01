@@ -3,21 +3,39 @@
 from collections import Counter, defaultdict
 
 from ..identity import source_identity
-from ..extraction.registry import match_section_spec as match_path_spec, registered_section_ids as registered_paths
+from ..extraction.registry import (
+    match_section_spec as match_path_spec,
+    registered_section_specs,
+    registered_typed_collections,
+)
 from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from .coverage import _accounting_domain, _has_raw_extra, _nested_child_status, _nested_owner_lookup
-from .models import PANDomainCoverage, PANSourceAccounting, _TYPED_COUNT_FIELDS
+from .models import PANDomainCoverage, PANSourceAccounting
 
 
-def build_source_accounting(config, derived) -> PANSourceAccounting:
-    typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in get_panos_collection(config, name)]
-    typed.extend(derived.static_routes)
+def build_source_accounting(config) -> PANSourceAccounting:
+    typed = [
+        item
+        for name in (*registered_typed_collections(), "panorama_scopes")
+        for item in get_panos_collection(config, name)
+    ]
+    static_routes = tuple(
+        route
+        for router in config.routing.virtual_routers
+        for route in router.static_routes or ()
+    ) + tuple(
+        route
+        for router in config.routing.logical_routers
+        for vrf in router.vrfs or ()
+        for route in vrf.static_routes or ()
+    )
+    typed.extend(static_routes)
     by_identity = defaultdict(list)
     singleton_by_identity = defaultdict(list)
     typed_counts = Counter()
     for item in typed:
-        by_identity[source_identity(item)[:4]].append(item)
+        by_identity[source_identity(item).record_key].append(item)
         if item.source_path and item.scope is not None and item.source_order is not None:
             singleton_by_identity[(item.source_path, pan_scope_identity(item.scope), item.source_order)].append(item)
         spec = match_path_spec(tuple(item.source_path.split("/")))
@@ -26,10 +44,12 @@ def build_source_accounting(config, derived) -> PANSourceAccounting:
         elif hasattr(item, "kind") and item.kind in {"device_group", "template", "template_stack"}:
             typed_counts[item.kind] += 1
     # Keep all registered typed domains visible, including explicit zero counts.
-    for domain in _TYPED_COUNT_FIELDS:
-        typed_counts.setdefault(domain, 0)
-    typed_counts["static_route"] = len(derived.static_routes)
-    failures = {source_identity(issue)[:4] for issue in config.extraction_issues}
+    specs = registered_section_specs()
+    for spec in specs:
+        if spec.classification == "typed":
+            typed_counts.setdefault(spec.section_id, 0)
+    typed_counts["static_route"] = len(static_routes)
+    failures = {source_identity(issue).record_key for issue in config.extraction_issues}
     owner_lookup = _nested_owner_lookup(config)
     record_statuses, domain_statuses = {}, defaultdict(list)
     source_domains, extracted_domains = Counter(), Counter()
@@ -41,7 +61,7 @@ def build_source_accounting(config, derived) -> PANSourceAccounting:
                 if child.source_order is not None:
                     panorama_children[child.source_order] = child
     for record in config.source_inventory:
-        key = source_identity(record)[:4]
+        key = source_identity(record).record_key
         items = by_identity.get(key, ())
         parts = tuple(record.source_path.split("/"))
         domain = _accounting_domain(record, match_path_spec(parts), parts)
@@ -66,7 +86,7 @@ def build_source_accounting(config, derived) -> PANSourceAccounting:
             extracted_domains[domain] += 1
     typed_counts.update(nested_counts)
     coverage = []
-    for domain in sorted(set(registered_paths()) | set(source_domains) | set(typed_counts)):
+    for domain in sorted({spec.section_id for spec in specs} | set(source_domains) | set(typed_counts)):
         statuses = domain_statuses.get(domain, ())
         status = (statuses[0] if statuses and len(set(statuses)) == 1 else
                   "PARTIAL" if statuses else "NOT_PRESENT")

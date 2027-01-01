@@ -74,12 +74,12 @@ def address_interface_associations(config) -> dict[tuple, tuple[str, ...]]:
             if len(candidates) != 1:
                 continue
             records = [record for record in source_by_name.get(name, ()) if in_scope(record)]
-            if len(records) != 1 or source_identity(records[0])[:4] != source_identity(candidates[0])[:4]:
+            if len(records) != 1 or source_identity(records[0]).record_key != source_identity(candidates[0]).record_key:
                 continue
             address = candidates[0]
             if address.scope.kind == "vsys" and (not vsystems or address.scope.vsys not in vsystems):
                 continue
-            key = source_identity(address)[:4]
+            key = source_identity(address).record_key
             if interface.name not in result[key]:
                 result[key].append(interface.name)
     return {key: tuple(names) for key, names in result.items()}

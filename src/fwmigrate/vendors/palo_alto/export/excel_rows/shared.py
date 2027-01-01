@@ -11,7 +11,7 @@ from ...sanitization import sanitize_panos_attributes
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from ...source_report import PaloAltoSourceResult
-from ...source_accounting import _TYPED_COUNT_FIELDS
+from ...extraction.registry import registered_typed_collections
 from ...identity import source_identity, source_identity_text
 from ...relationships.associations import InterfaceManagementAccess
 from fwmigrate.source_reporting.identity import identity_projection
@@ -87,7 +87,11 @@ class _PANExcelContext:
         self.legacy_owner_counts = Counter()
         self.legacy_name_counts = Counter()
         if legacy:
-            typed = [item for name in set(_TYPED_COUNT_FIELDS.values()) for item in get_panos_collection(self.config, name)]
+            typed = [
+                item
+                for name in (*registered_typed_collections(), "panorama_scopes")
+                for item in get_panos_collection(self.config, name)
+            ]
             typed.extend(self.derived.static_routes)
             for item in typed:
                 owner = (_scope_key(item.scope), getattr(item, "name", None))

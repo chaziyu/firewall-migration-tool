@@ -177,6 +177,6 @@ def test_nested_accounting_and_reports_preserve_occurrence_and_secrets():
     assert any(len(row) > header.index("NetFlow Profile") and row[header.index("NetFlow Profile")] == "flow" for row in rows)
     assert "do-not-leak" not in str(list(book["SNMP Trap Profiles"].values))
     analysis.config.system.ha_configs[0].group["monitoring"]["link-monitoring"]["link-group"]["entry"].pop()
-    accounting = build_source_accounting(analysis.config, analysis.derived)
+    accounting = build_source_accounting(analysis.config)
     records = [row for row in analysis.config.source_inventory if row.source_path.endswith("link-group/entry")]
     assert [accounting.inventory_status(row) for row in records] == ["EXTRACTED", "SOURCE_ONLY"]

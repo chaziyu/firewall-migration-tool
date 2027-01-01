@@ -269,7 +269,7 @@ def test_inline_cloud_and_signature_exceptions_report_and_account_by_scope():
     row = next(row for row in rows if "spyware_exception_exempt_ip" in row)
     assert row[header.index("Source Records")] == row[header.index("Typed Objects")] == 3
     second.signature_exceptions.clear()
-    assert build_source_accounting(analysis.config, analysis.derived).inventory_status(records[-1]) == "SOURCE_ONLY"
+    assert build_source_accounting(analysis.config).inventory_status(records[-1]) == "SOURCE_ONLY"
 
 
 def test_dns_categories_extract_and_report_with_scoped_accounting():
@@ -315,7 +315,7 @@ def test_dns_categories_extract_and_report_with_scoped_accounting():
     assert row[headers.index("Source Records")] == 3
     assert row[headers.index("Typed Objects")] == 3
     first.advanced_dns_security_categories.clear()
-    accounting = build_source_accounting(analysis.config, analysis.derived)
+    accounting = build_source_accounting(analysis.config)
     assert accounting.inventory_status(records[2]) == "SOURCE_ONLY"
 
 
@@ -369,4 +369,4 @@ def test_dns_lists_exceptions_and_sinkhole_are_scoped_and_reported():
     row = next(row for row in rows if "dns_signature_lists" in row)
     assert row[header.index("Source Records")] == row[header.index("Typed Objects")] == 3
     first.dns_threat_exceptions.clear()
-    assert build_source_accounting(analysis.config, analysis.derived).inventory_status(records[4]) == "SOURCE_ONLY"
+    assert build_source_accounting(analysis.config).inventory_status(records[4]) == "SOURCE_ONLY"

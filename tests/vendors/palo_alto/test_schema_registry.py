@@ -7,7 +7,7 @@ import pytest
 from pydantic import BaseModel
 
 from fwmigrate.vendors.palo_alto.export.excel import export_panos_excel
-from fwmigrate.vendors.palo_alto.export.excel_rows import ROW_BUILDERS, _PANExcelContext, _TYPED_COUNT_FIELDS, _typed_counts
+from fwmigrate.vendors.palo_alto.export.excel_rows import ROW_BUILDERS, _PANExcelContext, _typed_counts
 from fwmigrate.vendors.palo_alto.export.excel_schema import SHEET_HEADERS, SHEET_ORDER
 from fwmigrate.vendors.palo_alto.extraction.common import source_fields
 from fwmigrate.vendors.palo_alto.extraction.context import PANWalkContext
@@ -187,6 +187,7 @@ def test_registry_contains_only_source_shape_metadata():
         "extractor",
         "classification",
         "collection_key",
+        "mapped_fields",
     }
 
 
@@ -412,8 +413,13 @@ def test_registered_typed_collections_are_unique_and_deterministic():
 
 
 def test_registered_paths_are_represented_in_coverage_counts():
-    assert set(registered_paths()) <= set(_TYPED_COUNT_FIELDS)
-    assert set(registered_typed_collections()) <= set(_TYPED_COUNT_FIELDS.values())
+    analysis = PaloAltoSourceReporter().analyze_source("<config><shared /></config>")
+    typed_sections = {
+        spec.section_id
+        for spec in registered_section_specs()
+        if spec.classification == "typed"
+    }
+    assert typed_sections <= {item.domain for item in analysis.accounting.coverage}
 
 
 def test_coverage_counts_include_new_typed_domains():

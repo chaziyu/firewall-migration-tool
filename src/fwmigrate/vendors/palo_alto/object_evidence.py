@@ -69,7 +69,7 @@ def address_rows(analysis):
             address_kind=semantics.address_kind.value,
             normalized_value=semantics.normalized_value,
             value=semantics.source_value,
-            associated_interface=", ".join(interfaces.get(identity[:4], ())) or None,
+            associated_interface=", ".join(interfaces.get(identity.record_key, ())) or None,
         )
 
 
