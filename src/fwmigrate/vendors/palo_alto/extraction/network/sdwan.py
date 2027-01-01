@@ -40,7 +40,7 @@ def extract_traffic_distribution(
         item.links.append(
             PANSDWANTrafficDistributionLink(
                 link_tag=optional_value(entry, "link-tag") or entry.get("name"),
-                weight=optional_value(entry, "weight"),
+                weight=read_generic_value(entry, "weight"),
                 raw_extra=raw_extra(entry, known),
                 explicit_fields={child.tag.replace("-", "_") for child in entry if child.tag in known}
                 | ({"link_tag"} if entry.get("name") else set()),

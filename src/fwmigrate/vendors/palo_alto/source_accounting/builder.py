@@ -63,7 +63,7 @@ def build_source_accounting(config) -> PANSourceAccounting:
             record.name,
             record.source_order,
         )
-        items = config._record_associations.get(record.source_order, ())
+        items = config._record_associations.get(record.record_id, ())
         parts = tuple(record.source_path.split("/"))
         domain = _accounting_domain(record, match_path_spec(parts), parts)
         if not items and record.name is None and domain in {"system_settings", "device_setup_setting", "ha_config", "ssl_decrypt", "password_complexity", "user_id_collector", "log_system_setting", "log_config_setting", "log_threat_setting", "log_traffic_setting", "log_wildfire_setting", "log_userid_setting"}:

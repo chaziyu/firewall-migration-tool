@@ -84,6 +84,20 @@ def test_scope_identity_prefers_serial_without_encoding_parent_hierarchy():
     assert pan_scope_identity(scope) == "vsys:vsys1:device:serial-child"
 
 
+def test_device_group_parent_metadata_is_independent_of_child_order():
+    padding = "x" * 20_000
+    config = build_panos_config(f"""<config><devices><entry name="panorama">
+      <device-group><entry name="child">
+        <devices><entry name="serial-child"><vsys><entry name="vsys1"/></vsys></entry></devices>
+        <description>{padding}</description><parent-dg>parent</parent-dg>
+      </entry></device-group>
+    </entry></devices></config>""")
+    records = {record.name: record for record in config.source_inventory}
+
+    assert records["serial-child"].scope.parent_device_group == "parent"
+    assert records["vsys1"].scope.parent_device_group == "parent"
+
+
 def test_failed_typed_extraction_preserves_inventory_and_later_objects():
     config = build_panos_config("""<config><shared><network><sdwan>
       <traffic-distribution-profile>

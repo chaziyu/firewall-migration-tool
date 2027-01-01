@@ -32,6 +32,7 @@ class PANSourceRecord(BaseModel):
     scope: Optional[PANSourceScope] = None
     rulebase_position: Literal["pre", "local", "post"] | None = None
     values: Dict[str, Any] = Field(default_factory=dict)
+    record_id: Optional[int] = None
     source_order: Optional[int] = None
     unsupported: bool = False
     source_ancestry: tuple[tuple[str, str | None, int], ...] = Field(default=(), exclude=True)

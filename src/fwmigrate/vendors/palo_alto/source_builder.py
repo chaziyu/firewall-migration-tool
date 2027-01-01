@@ -61,6 +61,7 @@ def _inventory_record(
     element: ET.Element,
     path: tuple[str, ...],
     context: PANWalkContext,
+    record_id: int,
     source_order: int,
 ) -> PANSourceRecord:
     record = PANSourceRecord(
@@ -70,6 +71,7 @@ def _inventory_record(
         scope=context.scope,
         rulebase_position=context.rulebase_position,
         values=_record_value(element),
+        record_id=record_id,
         source_order=source_order,
         source_ancestry=context.source_ancestry,
     )
@@ -81,6 +83,7 @@ def _inventory_unsupported_branch(
     element: ET.Element,
     path: tuple[str, ...],
     context: PANWalkContext,
+    record_id: int,
     source_order: int,
 ) -> PANSourceRecord:
     record = PANSourceRecord(
@@ -90,6 +93,7 @@ def _inventory_unsupported_branch(
         scope=context.scope,
         rulebase_position=context.rulebase_position,
         values=_record_value(element),
+        record_id=record_id,
         source_order=source_order,
         source_ancestry=context.source_ancestry,
     )
@@ -174,7 +178,8 @@ class _ExtractionState:
             self.typed[collection].append(model)
             self.typed_slots[collection].append(source_order)
             if record is not None:
-                self.record_associations.setdefault(record.source_order or source_order, []).append(model)
+                if record.record_id is not None:
+                    self.record_associations.setdefault(record.record_id, []).append(model)
 
     def finalize(
         self,
@@ -206,9 +211,45 @@ class _ExtractionState:
         return config
 
 
-def _finalize_records(records: list[PANSourceRecord | None]) -> list[PANSourceRecord]:
-    """Drop unused reservations while retaining source order at every model."""
-    return [record for record in records if record is not None]
+def _compact_records_and_remap(
+    records: list[PANSourceRecord | None],
+    state: _ExtractionState,
+) -> list[PANSourceRecord]:
+    """Filter unused record reservations and preserve compact report order."""
+    if not any(record is None for record in records):
+        return [record for record in records if record is not None]
+
+    final_records: list[PANSourceRecord] = []
+    order_remap: dict[int, int] = {}
+    for old_order, record in enumerate(records, start=1):
+        if record is None:
+            continue
+        new_order = len(final_records) + 1
+        order_remap[old_order] = new_order
+        record.source_order = new_order
+        final_records.append(record)
+
+    def remap_source_order(value: object) -> None:
+        if isinstance(value, list):
+            for item in value:
+                remap_source_order(item)
+            return
+        fields = getattr(type(value), "model_fields", None)
+        if not fields:
+            return
+        if "source_order" in fields:
+            old_order = getattr(value, "source_order", None)
+            if old_order in order_remap:
+                object.__setattr__(value, "source_order", order_remap[old_order])
+        for field_name in fields:
+            child = getattr(value, field_name)
+            if isinstance(child, list) or getattr(type(child), "model_fields", None):
+                remap_source_order(child)
+
+    for models in state.typed.values():
+        remap_source_order(models)
+    remap_source_order(state.extraction_issues)
+    return final_records
 
 
 def _build_panos_config_stream(
@@ -345,8 +386,14 @@ def _build_panos_config_stream(
                     dg_text = (elem_node.text or "").strip() or None
                     if parent_frame and parent_frame.context.scope is not None:
                         parent_ctx = parent_frame.context
-                        new_scope = parent_ctx.scope.model_copy(update={"parent_device_group": dg_text})
-                        parent_frame.context = replace(parent_ctx, parent_device_group=dg_text, scope=new_scope)
+                        parent_ctx.scope.parent_device_group = dg_text
+                        for known_scope in state.scopes:
+                            if (
+                                known_scope.device_group == parent_ctx.device_group
+                                and known_scope.device_name == parent_ctx.device_name
+                            ):
+                                known_scope.parent_device_group = dg_text
+                        parent_frame.context = replace(parent_ctx, parent_device_group=dg_text)
 
                 if current_path == ("config", "devices", "entry", "deviceconfig", "system", "hostname") and device_entry_count == 1:
                     if elem_node.text and elem_node.text.strip():
@@ -363,7 +410,7 @@ def _build_panos_config_stream(
                     if metrics is not None:
                         sanitize_elapsed += perf_counter() - t_san
                     builder = _inventory_record if elem_node.tag == "entry" else _inventory_unsupported_branch
-                    record = builder(elem_node, current_path, current_ctx, source_order)
+                    record = builder(elem_node, current_path, current_ctx, rec_idx + 1, source_order)
                     records[rec_idx] = record
                     retained = True
                 elif spec is None:
@@ -374,7 +421,9 @@ def _build_panos_config_stream(
                             sanitize_panos_element(elem_node, ancestors=current_path[:-1])
                             if metrics is not None:
                                 sanitize_elapsed += perf_counter() - t_san
-                            records[rec_idx] = _inventory_unsupported_branch(elem_node, current_path, current_ctx, source_order)
+                            records[rec_idx] = _inventory_unsupported_branch(
+                                elem_node, current_path, current_ctx, rec_idx + 1, source_order,
+                            )
                             retained = True
                     if pushed_depth:
                         active_record_depth -= 1
@@ -415,7 +464,7 @@ def _build_panos_config_stream(
     hostname = device_hostname if device_entry_count == 1 else (
         hostname_candidates[0] if device_entry_count == 0 and len(hostname_candidates) == 1 else None
     )
-    final_records = _finalize_records(records)
+    final_records = _compact_records_and_remap(records, state)
     if metrics is not None and started_parse is not None:
         total_ms = (perf_counter() - started_parse) * 1000
         sanitize_ms = sanitize_elapsed * 1000
