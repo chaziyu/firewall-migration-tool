@@ -188,6 +188,7 @@ class _ExtractionState:
         source_version: str | None,
         detail_version: str | None,
         records: list[PANSourceRecord],
+        metrics: SourceReportMetrics | None = None,
     ) -> PANOSConfig:
         for collection, orders in self.typed_slots.items():
             if len(orders) > 1 and any(orders[i] > orders[i + 1] for i in range(len(orders) - 1)):
@@ -208,6 +209,12 @@ class _ExtractionState:
             source_order: tuple(models)
             for source_order, models in self.record_associations.items()
         }
+        accounting_started = perf_counter() if metrics is not None else None
+        from .source_accounting.builder import build_source_accounting
+
+        config.source_accounting = build_source_accounting(config)
+        if metrics is not None and accounting_started is not None:
+            metrics.add("source.accounting", (perf_counter() - accounting_started) * 1000)
         return config
 
 
@@ -477,6 +484,7 @@ def _build_panos_config_stream(
         source_version=source_version,
         detail_version=detail_version,
         records=final_records,
+        metrics=metrics,
     )
 
 

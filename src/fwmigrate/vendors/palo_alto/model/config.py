@@ -95,4 +95,5 @@ class PANOSConfig(BaseModel):
     source_inventory: list[PANSourceRecord] = Field(default_factory=list)
     unknown_paths: list[str] = Field(default_factory=list)
     extraction_issues: list[PANExtractionIssue] = Field(default_factory=list)
+    source_accounting: Any | None = None
     _record_associations: dict[int, tuple[Any, ...]] = PrivateAttr(default_factory=dict)

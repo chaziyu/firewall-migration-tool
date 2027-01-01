@@ -29,6 +29,7 @@ def test_rich_fixtures_keep_unsupported_source_evidence():
     for filename, markers in cases.items():
         config = build_panos_config((FIXTURES / filename).read_text())
         assert config.source_inventory
+        assert config.source_accounting is not None
         for marker in markers:
             assert _evidence(config, marker), f"missing source evidence {marker} in {filename}"
 
@@ -53,6 +54,7 @@ def test_accounting_excludes_containers_and_references_and_matches_preview_and_f
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(source)
     accounting = analysis.accounting
+    assert analysis.config.source_accounting is accounting
     coverage = {item.domain: item for item in accounting.coverage}
 
     assert (coverage["service"].source_records, coverage["service"].typed_objects) == (1, 1)

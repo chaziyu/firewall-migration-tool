@@ -27,11 +27,16 @@ class PaloAltoSourceResult:
     config: PANOSConfig
     derived: PANOSDerivedViews
     validation: PANOSValidationResult
-    accounting: PANSourceAccounting | None = None
 
     def __post_init__(self) -> None:
-        if self.accounting is None:
-            object.__setattr__(self, "accounting", build_source_accounting(self.config))
+        if self.config.source_accounting is None:
+            self.config.source_accounting = build_source_accounting(self.config)
+
+    @property
+    def accounting(self) -> PANSourceAccounting:
+        if self.config.source_accounting is None:
+            raise ValueError("PAN-OS source accounting was not built")
+        return self.config.source_accounting
 
 
 def build_derived_views(config: PANOSConfig) -> PANOSDerivedViews:
@@ -155,12 +160,10 @@ def run_panos_pipeline(source: str, *, metrics: Any = None) -> PaloAltoSourceRes
     config = build_panos_config(source, metrics=metrics)
     derived = timed("source.derive", lambda: build_derived_views(config))
     validation = timed("source.validate", lambda: validate_panos_config(config, derived))
-    accounting = timed("source.accounting", lambda: build_source_accounting(config))
     result = PaloAltoSourceResult(
         config=config,
         derived=derived,
         validation=validation,
-        accounting=accounting,
     )
     if metrics is not None:
         from .model.config import COLLECTION_FIELD_OWNERS, get_panos_collection
