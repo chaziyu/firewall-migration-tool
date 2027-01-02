@@ -6,7 +6,7 @@ from openpyxl import load_workbook
 
 from fwmigrate.source_reporting import source_reporters
 from fwmigrate.source_reporting.builtin import register_builtin_source_reporters
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
@@ -169,7 +169,7 @@ def test_ssl_decrypt_cert_profile_gp_app_crypto_and_ha_active_active():
 
 def test_phase1_extracts_typed_references_and_secret_presence_only():
     config = build_panos_config(_SECRET_PRESENCE_SOURCE)
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
     assert not config.unknown_paths
     assert config.system.administrators[0].password_configured is True
     assert config.vpn.ike_gateways[0].pre_shared_key_configured is True
@@ -257,7 +257,7 @@ def test_qos_action_class_and_dos_nested_from_to_and_interface_mgmt_fallback():
       </entry></vsys>
     </entry></devices></config>"""
     config = build_panos_config(xml)
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
 
     assert config.firewall.qos_rules[0].qos_class == "5"
     assert "qos_class" in config.firewall.qos_rules[0].explicit_fields
