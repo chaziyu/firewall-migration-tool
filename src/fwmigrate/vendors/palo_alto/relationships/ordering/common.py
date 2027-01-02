@@ -20,7 +20,7 @@ class PANPolicyOrderEntry:
     rulebase_position: str | None
     source_order: int | None
     target_scope: str
-    effective_order: int
+    effective_order: int | None
     rule_kind: str
     complete: bool = True
     reason: str | None = None
@@ -28,6 +28,24 @@ class PANPolicyOrderEntry:
 
 def ordered_rules(items):
     return sorted(items, key=lambda item: item[1].source_order or 0)
+
+
+def _effective_default_rules(scopes: tuple[str, ...], defaults_by_scope):
+    """Select the highest-precedence explicit default override per rule name."""
+    selected = {}
+    duplicates = []
+    for scope in scopes:
+        by_name = defaultdict(list)
+        for item in defaults_by_scope.get(scope, ()):
+            by_name[item[1].name].append(item)
+        for name, candidates in by_name.items():
+            if name in selected:
+                continue
+            if len(candidates) > 1:
+                duplicates.extend(candidates)
+            else:
+                selected[name] = candidates[0]
+    return [*selected.values(), *duplicates]
 
 
 def _rule_target_applies(rule, target: PANSourceScope) -> bool | None:
@@ -131,9 +149,8 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
             selected.extend(
                 primary_by_scope_position.get(("shared:shared", "post"), ())
             )
-            selected.extend(ordered_rules([
-                item for identity in chain for item in defaults_by_scope.get(identity, ())
-            ]))
+            default_scopes = (*reversed(chain), "shared:shared")
+            selected.extend(_effective_default_rules(default_scopes, defaults_by_scope))
         elif target.kind == "vsys":
             if assigned is None:
                 selected.extend(
@@ -155,15 +172,11 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
                 selected.extend(
                     primary_by_scope_position.get(("shared:shared", "post"), ())
                 )
-                selected.extend(
-                    ordered_rules([
-                        *defaults_by_scope.get(target_id, ()),
-                        *(item for identity in chain for item in defaults_by_scope.get(identity, ())),
-                    ])
-                )
+                default_scopes = (target_id, *reversed(chain), "shared:shared")
+                selected.extend(_effective_default_rules(default_scopes, defaults_by_scope))
         else:
             selected.extend(primary_by_scope.get(target_id, ()))
-            selected.extend(defaults_by_scope.get(target_id, ()))
+            selected.extend(_effective_default_rules((target_id, "shared:shared"), defaults_by_scope))
 
         assignment_known = (
             target.kind != "vsys"
@@ -178,7 +191,12 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
             target_reasons.append("device-group assignment is unresolved")
         applicable: list[tuple[str, object, bool]] = []
         for kind, rule in selected:
-            target_match = _rule_target_applies(rule, target) if kind == "security" else True
+            if kind == "security":
+                target_match = _rule_target_applies(rule, target)
+            elif any("target" in str(key).lower() for key in getattr(rule, "raw_extra", {})):
+                target_match = None
+            else:
+                target_match = True
             if target_match is False:
                 continue
             applicable.append((kind, rule, target_match is not None))
@@ -186,16 +204,20 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
         for kind, rule, _known in applicable:
             if kind == "default":
                 default_name_counts[rule.name] += 1
-        result.extend(
-            PANPolicyOrderEntry(
+        position_known = is_complete
+        for offset, (kind, rule, target_known) in enumerate(applicable, 1):
+            if not target_known:
+                position_known = False
+            default_unique = kind != "default" or default_name_counts[rule.name] == 1
+            result.append(PANPolicyOrderEntry(
                 rule.name,
                 rule.scope,
                 rule.rulebase_position,
                 rule.source_order,
                 target_id if is_complete else f"{target_id} (source-only)",
-                offset if is_complete and target_known and (kind != "default" or default_name_counts[rule.name] == 1) else rule.source_order or offset,
+                offset if position_known and default_unique else None,
                 kind,
-                is_complete and target_known and (kind != "default" or default_name_counts[rule.name] == 1),
+                position_known and target_known and default_unique,
                 "; ".join(
                     dict.fromkeys(
                         [
@@ -203,15 +225,13 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
                             *(["rule target applicability is unknown"] if not target_known else []),
                             *(
                                 ["default-rule override precedence is unknown"]
-                                if kind == "default" and default_name_counts[rule.name] != 1
+                                if kind == "default" and not default_unique
                                 else []
                             ),
                         ]
                     )
                 ) or None,
-            )
-            for offset, (kind, rule, target_known) in enumerate(applicable, 1)
-        )
+            ))
 
     return tuple(result)
 
