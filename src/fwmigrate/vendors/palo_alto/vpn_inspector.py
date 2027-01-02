@@ -199,17 +199,24 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformat
         topo = topology_by_id.get(tunnel_interface_edge.target_id) if tunnel_interface_edge and tunnel_interface_edge.status == "RESOLVED" else None
         iface_obj = interfaces_by_id.get(tunnel_interface_edge.target_id) if tunnel_interface_edge and tunnel_interface_edge.status == "RESOLVED" else None
         manual_endpoint = topology_by_id.get(manual_endpoint_edge.target_id) if manual_endpoint_edge and manual_endpoint_edge.status == "RESOLVED" else None
-        bound_zones = sorted(set(topo.zones if topo else ()))
-        bound_vrs = sorted(set(topo.virtual_routers if topo else ()))
-        bound_zone_keys = set()
-        if topo and iface_obj:
-            device = (iface_obj.scope.device_serial or iface_obj.scope.device_name) if iface_obj.scope else None
-            for zone in config.network.zones:
-                zone_device = (zone.scope.device_serial or zone.scope.device_name) if zone.scope else None
-                imported_zone = bool(zone.scope and zone.scope.vsys and zone.scope.vsys in topo.imported_vsys)
-                same_scope = _scope_str(zone.scope) == topo.scope
-                if zone.name in bound_zones and zone_device == device and (imported_zone or same_scope):
-                    bound_zone_keys.add((_scope_str(zone.scope), zone.name))
+        bound_zone_keys = {
+            (edge.source_scope, edge.source_name)
+            for edge in relationships.topology_relationships
+            if edge.relation_type == "zone-interface-membership"
+            and edge.status == "RESOLVED"
+            and edge.target_id == (tunnel_interface_edge.target_id if tunnel_interface_edge else None)
+        }
+        bound_zones = sorted({name for _scope, name in bound_zone_keys})
+        bound_vrs = sorted(
+            {
+                edge.source_name
+                for edge in relationships.topology_relationships
+                if edge.relation_type in {"virtual-router-interface-membership", "logical-router-interface-membership"}
+                and edge.status == "RESOLVED"
+                and edge.target_id == (tunnel_interface_edge.target_id if tunnel_interface_edge else None)
+                and edge.source_name
+            }
+        )
         binding = {
             "tunnel_interface": t_intf,
             "tunnel_interface_found": iface_obj is not None and topo is not None,

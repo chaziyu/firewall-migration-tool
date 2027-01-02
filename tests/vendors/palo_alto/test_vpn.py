@@ -129,6 +129,20 @@ def test_unsupported_proxy_shape_is_retained_as_source_only_evidence():
     assert config.source_accounting.domain_statuses["ipsec_proxy_id"] == ("SOURCE_ONLY",)
 
 
+def test_vpn_inspector_reads_zone_membership_from_canonical_topology_edges():
+    analysis = PaloAltoSourceReporter().analyze_source("""<config><devices><entry name='fw'><vsys><entry name='vsys1'><network>
+      <interface><tunnel><units><entry name='tunnel.1'/></units></tunnel></interface>
+      <zone><entry name='vpn-zone'><network><layer3><member>tunnel.1</member></layer3></network></entry></zone>
+      <virtual-router><entry name='vr-main'><interface><member>tunnel.1</member></interface></entry></virtual-router>
+      <ipsec><entry name='vpn'><tunnel-interface>tunnel.1</tunnel-interface></entry></ipsec>
+    </network></entry></vsys></entry></devices></config>""")
+    from fwmigrate.vendors.palo_alto.vpn_inspector import build_paloalto_vpn_inspector
+
+    [row] = build_paloalto_vpn_inspector(analysis.config, analysis.relationships, analysis.transformations)
+    assert row["binding"]["zones"] == ["vpn-zone"]
+    assert row["binding"]["virtual_routers"] == ["vr-main"]
+
+
 def test_ike_id_scalar_compatibility_and_unverified_subtree_preservation():
     config = build_panos_config("""<config><shared><network><ike><gateway>
       <entry name='scalar'><local-id>vpn-id</local-id><peer-id>peer-id</peer-id></entry>
