@@ -157,6 +157,32 @@ def test_vpn_inspector_uses_canonical_crypto_reference_resolution():
     assert gateway["ike_crypto_auth"] == ["sha256"]
 
 
+def test_vpn_inspector_keeps_same_named_topology_objects_device_scoped():
+    analysis = PaloAltoSourceReporter().analyze_source("""<config><devices>
+      <entry name='fw-a' serial='SER-A'><vsys><entry name='vsys1'><network>
+        <interface><tunnel><units><entry name='tunnel.1'/></units></tunnel></interface>
+        <zone><entry name='vpn-zone'><network><layer3><member>tunnel.1</member></layer3></network></entry></zone>
+        <virtual-router><entry name='vr'><interface><member>tunnel.1</member></interface></entry></virtual-router>
+        <ipsec><entry name='vpn'><tunnel-interface>tunnel.1</tunnel-interface></entry></ipsec>
+      </network></entry></vsys></entry>
+      <entry name='fw-b' serial='SER-B'><vsys><entry name='vsys1'><network>
+        <interface><tunnel><units><entry name='tunnel.1'/></units></tunnel></interface>
+        <zone><entry name='vpn-zone'><network><layer3><member>tunnel.1</member></layer3></network></entry></zone>
+        <virtual-router><entry name='vr'><interface><member>tunnel.1</member></interface></entry></virtual-router>
+        <ipsec><entry name='vpn'><tunnel-interface>tunnel.1</tunnel-interface></entry></ipsec>
+      </network></entry></vsys></entry>
+    </devices></config>""")
+    from fwmigrate.vendors.palo_alto.vpn_inspector import build_paloalto_vpn_inspector
+
+    rows = build_paloalto_vpn_inspector(analysis.config, analysis.relationships, analysis.transformations)
+    assert len(rows) == 2
+    bindings_by_scope = {row["scope"]: row["binding"] for row in rows}
+    assert bindings_by_scope["vsys:vsys1:device:SER-A"]["zones"] == ["vpn-zone"]
+    assert bindings_by_scope["vsys:vsys1:device:SER-A"]["virtual_routers"] == ["vr"]
+    assert bindings_by_scope["vsys:vsys1:device:SER-B"]["zones"] == ["vpn-zone"]
+    assert bindings_by_scope["vsys:vsys1:device:SER-B"]["virtual_routers"] == ["vr"]
+
+
 def test_ike_id_scalar_compatibility_and_unverified_subtree_preservation():
     config = build_panos_config("""<config><shared><network><ike><gateway>
       <entry name='scalar'><local-id>vpn-id</local-id><peer-id>peer-id</peer-id></entry>
