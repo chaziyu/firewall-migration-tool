@@ -64,6 +64,7 @@ def resolve_reference(
             owner_family=owner_family,
             owner_source_path=owner_path,
             classification="source-only-object",
+            reason_code="EXTRACTION_INCOMPLETE",
         )
 
     # Explicit visible source state takes precedence over predefined PAN-OS tokens.
@@ -74,12 +75,13 @@ def resolve_reference(
             reason = (
                 "source-only PAN-OS region object"
                 if target.family == "region"
-                else "EXTRACTION_INCOMPLETE: visible source object lacks typed extraction"
+                else "visible source object lacks typed extraction"
             )
             return resolution(
                 "SOURCE_ONLY", owner.name, field, name, target.family, owner.scope,
                 target.scope, target.source_path, reason, owner_family, owner_path,
                 classification="source-only-object", target_source_record_id=target.source_record_id,
+                reason_code="EXTRACTION_INCOMPLETE" if target.family != "region" else None,
             )
         return resolution(
             "RESOLVED",
@@ -436,7 +438,7 @@ def append_network_address_reference(
             name,
             "address",
             owner.scope,
-            resolution_reason="NETWORK_ADDRESS_OBJECT_REVIEW: address type, value and effective VSYS/template visibility require review",
+            resolution_reason="address type, value and effective VSYS/template visibility require review",
             owner_family=owner_family,
             owner_source_path=owner.source_path,
             owner_identity=source_identity(owner),

@@ -79,7 +79,7 @@ def test_source_only_target_is_reviewed_but_missing_target_is_error():
                         source_inventory=[PANSourceRecord(kind="vulnerability", source_path="config/shared/profiles/vulnerability/entry", name="visible", scope=shared)])
     resolutions, _ = resolve_references(config)
     assert [(item.reference_name, item.status) for item in resolutions] == [("visible", "SOURCE_ONLY"), ("missing", "UNRESOLVED")]
-    assert resolutions[0].resolution_reason.startswith("EXTRACTION_INCOMPLETE")
+    assert resolutions[0].reason_code == "EXTRACTION_INCOMPLETE"
     derived = build_derived_views(config)
     issues = validate_panos_config(config, derived).issues
     assert any(item.severity == "warning" and "visible" in item.message for item in issues)

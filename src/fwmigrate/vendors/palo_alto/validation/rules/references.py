@@ -8,12 +8,11 @@ from ..context import PANValidationContext
 
 def validate_references(context: PANValidationContext, collector: PANValidationCollector) -> None:
     for item in context.relationships.reference_resolutions:
-        if item.resolution_reason.startswith("NETWORK_ADDRESS_OBJECT_REVIEW:"):
-            detail = item.resolution_reason.split(": ", 1)[1]
+        if item.reason_code == "NETWORK_ADDRESS_REVIEW":
             collector.add(
                 "warning",
                 "reference",
-                f"named network address {item.reference_name!r} requires review: {detail}",
+                f"named network address {item.reference_name!r} requires review: {item.resolution_reason}",
                 field=item.owner_field,
                 code="PAN_NETWORK_ADDRESS_REVIEW",
                 category="relationship",
@@ -25,7 +24,7 @@ def validate_references(context: PANValidationContext, collector: PANValidationC
                 evidence=item.reference_name,
             )
             continue
-        if item.status == "SOURCE_ONLY" and item.resolution_reason.startswith("EXTRACTION_INCOMPLETE"):
+        if item.status == "SOURCE_ONLY" and item.reason_code == "EXTRACTION_INCOMPLETE":
             collector.add(
                 "warning",
                 "reference",
