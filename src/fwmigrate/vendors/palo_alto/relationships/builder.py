@@ -19,7 +19,7 @@ def build_relationship_result(
     include_dependency_graph: bool = True,
 ) -> PANRelationshipResult:
     """Build the unified, immutable PANRelationshipResult once per analysis session."""
-    hierarchy = build_scope_hierarchy(config.scopes)
+    hierarchy = build_scope_hierarchy(config.scopes, config.panorama.scopes)
     index = build_reference_index(config, hierarchy=hierarchy)
     resolutions, shadowing = resolve_references(config, index)
     topology, topology_relationships = build_topology_relationships(config, index)
