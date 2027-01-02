@@ -226,7 +226,7 @@ def build_reference_index(
     hierarchy: PANDeviceGroupHierarchy | None = None,
 ) -> ReferenceIndex:
     """Build the single authoritative ReferenceIndex for a PANOSConfig."""
-    resolved_hierarchy = hierarchy if hierarchy is not None else build_scope_hierarchy(config.scopes)
+    resolved_hierarchy = hierarchy if hierarchy is not None else build_scope_hierarchy(config.scopes, config.panorama.scopes)
     source_objects = tuple(
         PANIndexedObject(
             SOURCE_FAMILY_ALIASES.get(record.kind, record.kind),
