@@ -1,7 +1,7 @@
 from tests.support.analysis import read_fixture
 
 from fwmigrate.vendors.palo_alto.model.routing.virtual_router import PANVirtualRouter
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 
 
@@ -136,7 +136,7 @@ def test_router_kind_route_fields_and_missing_values_are_source_faithful():
     assert (vr_route.router_type, vr_route.router_name, vr_route.vrf_name) == ("virtual-router", "vr-main", None)
     assert (lr_route.router_type, lr_route.router_name, lr_route.vrf_name) == ("logical-router", "lr-main", "production")
     assert "static_routes" not in type(config).model_fields
-    assert [route.name for route in build_derived_views(config).static_routes] == ["default", "branch"]
+    assert [route.name for route in build_semantic_test_view(config).static_routes] == ["default", "branch"]
 
 
 def test_ipv6_static_routes_are_typed_with_inventory_order_and_without_duplicate_raw_routing_table():
@@ -163,7 +163,7 @@ def test_ipv6_static_routes_are_typed_with_inventory_order_and_without_duplicate
     assert vr.static_routes[0].source_order == inventory_order["v4-route"]
     assert vr.static_routes[1].source_order == inventory_order["v6-route"]
     assert lr.vrfs[0].static_routes[0].source_order == inventory_order["lr-v6"]
-    assert [route.name for route in build_derived_views(config).static_routes] == ["v4-route", "v6-route", "lr-v6"]
+    assert [route.name for route in build_semantic_test_view(config).static_routes] == ["v4-route", "v6-route", "lr-v6"]
 
 
 def test_bgp_redistribution_rules_and_profile_filters_preserve_nested_source():
