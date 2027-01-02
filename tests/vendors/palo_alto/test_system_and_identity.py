@@ -158,7 +158,7 @@ def test_nested_accounting_and_reports_preserve_occurrence_and_secrets():
         row = coverage[domain]
         assert row.status == "EXTRACTED" and row.typed_objects == row.source_records > 0
     assert coverage["ha_link_monitor_group"].source_records == 2
-    refs = {ref.owner_name: ref for ref in analysis.derived.reference_resolutions if ref.owner_field == "netflow_profile"}
+    refs = {ref.owner_name: ref for ref in analysis.relationships.reference_resolutions if ref.owner_field == "netflow_profile"}
     assert refs["ethernet1/1"].status == "RESOLVED"
     assert refs["ethernet1/1.1"].status == "UNRESOLVED"
     preview = build_panos_preview(analysis)
