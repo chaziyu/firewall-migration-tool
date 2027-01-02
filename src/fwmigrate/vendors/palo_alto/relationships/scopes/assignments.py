@@ -32,14 +32,38 @@ def assigned_device_group_identity(
     if not scope.device_group:
         return None
 
-    owner = scope.device_serial or scope.device_name
-    if owner is not None:
+    if scope.device_serial and scope.vsys:
+        owner = scope.device_name
+        membership = hierarchy.device_group_memberships.get(
+            (owner, scope.device_serial, scope.vsys), ()
+        )
+        if membership:
+            return membership[0] if len(membership) == 1 else None
+
+    # Panorama context identifies the configuration owner; the managed device
+    # serial is a separate identity and must not be used to search Panorama DGs
+    # unless a fixture explicitly models the DG under that owner.
+    owners = tuple(dict.fromkeys((scope.device_name, scope.device_serial)))
+    for owner in owners:
+        if owner is None and scope.device_name is None and scope.device_serial is None:
+            continue
         candidate = hierarchy.device_groups_by_owner_name.get((owner, scope.device_group))
         if candidate is not None:
             return candidate
 
-    candidates = hierarchy.device_groups_by_name.get(scope.device_group, ())
-    return candidates[0] if len(candidates) == 1 else None
+    # A matching name outside this Panorama owner is not assignment evidence.
+    return None
 
 
-__all__ = ["assigned_device_group_identity", "scope_device_identity"]
+def assigned_template_stack_identities(
+    scope: PANSourceScope,
+    hierarchy: PANDeviceGroupHierarchy,
+) -> tuple[str, ...]:
+    """Return Template Stack assignments proven by typed Panorama membership."""
+    device = scope.device_serial or scope.device_name
+    if device is None:
+        return ()
+    return hierarchy.template_stacks_by_device.get((scope.device_name, device), ())
+
+
+__all__ = ["assigned_device_group_identity", "assigned_template_stack_identities", "scope_device_identity"]
