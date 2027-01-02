@@ -1,12 +1,12 @@
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.validation import validate_panos_config
 
 
 def _analyze(xml: str):
     config = build_panos_config(xml)
-    derived = build_derived_views(config)
-    validation = validate_panos_config(config, derived)
+    derived = build_semantic_test_view(config)
+    validation = validate_panos_config(config, derived.relationships, derived.transformations)
     return config, derived, validation
 
 
@@ -201,7 +201,7 @@ def test_vulnerability_zone_and_security_evidence_reaches_reports():
     assert profile.exceptions[0].exempt_ips == ["192.0.2.1", "192.0.2.2"]
     assert "future" in str(profile.exceptions[0].raw_extra)
     assert profile.inline_models[0]["name"] == "SQL"
-    ref = next(r for r in analysis.derived.reference_resolutions if r.owner_field == "zone_protection_profile")
+    ref = next(r for r in analysis.relationships.reference_resolutions if r.owner_field == "zone_protection_profile")
     assert ref.status == "RESOLVED" and ref.resolved_target_scope.kind == "device"
     assert config.objects.custom_applications[0].default["port"]["member"] == "tcp/443"
     assert config.security.antivirus_profiles[0].inline_file_models[0]["name"] == "Shell"
@@ -221,14 +221,14 @@ def test_zone_protection_never_resolves_other_device():
     source = SOURCE.replace("<network><profiles>", "<network><profiles>", 1).replace(
         "</network><vsys>", "</network></entry><entry name='other'><vsys>", 1)
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    ref = next(r for r in analysis.derived.reference_resolutions if r.owner_field == "zone_protection_profile")
+    ref = next(r for r in analysis.relationships.reference_resolutions if r.owner_field == "zone_protection_profile")
     assert ref.status == "UNRESOLVED"
 
 
 def test_zone_protection_duplicate_same_device_is_ambiguous():
     source = SOURCE.replace("</zone-protection-profile>", "<entry name='zp'/></zone-protection-profile>", 1)
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    ref = next(r for r in analysis.derived.reference_resolutions if r.owner_field == "zone_protection_profile")
+    ref = next(r for r in analysis.relationships.reference_resolutions if r.owner_field == "zone_protection_profile")
     assert ref.status == "AMBIGUOUS"
 
 
