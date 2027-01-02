@@ -129,7 +129,7 @@ def test_palo_alto_source_metrics_have_safe_stage_counts():
 
     assert {stage.stage for stage in metrics.stages} >= {
         "source.parse", "source.sanitize", "source.extract_inventory",
-        "source.derive", "source.validate", "source.accounting",
+        "source.validate", "source.accounting",
     }
     assert metrics.metadata["input_bytes"] > 0
     assert metrics.metadata["source_object_count"] == len(analysis.config.source_inventory)
@@ -198,9 +198,6 @@ def test_web_report_counts_and_sections_include_identity_and_sdwan_domains():
     preview = reporter.build_preview(analysis)
 
     objects = preview["summary"]["objects"]
-    assert analysis.derived.counts["local-user"] == 1
-    assert analysis.derived.counts["local-user-group"] == 1
-    assert analysis.derived.counts["group-mapping"] == 1
     assert objects["local_users"] == 1
     assert objects["local_user_groups"] == 1
     assert objects["group_mappings"] == 1
@@ -513,7 +510,6 @@ def test_pan_compact_report_addresses_protocols_and_excel_parity():
                                  sctp=PANServiceProtocol(port="2905"))],
         ),
     )
-    from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
     from fwmigrate.vendors.palo_alto.relationships import build_relationship_result
     from fwmigrate.vendors.palo_alto.source_accounting import build_source_accounting
     from fwmigrate.vendors.palo_alto.transform import build_transformation_result
@@ -525,7 +521,6 @@ def test_pan_compact_report_addresses_protocols_and_excel_parity():
         relationships,
         transformations,
         PANOSValidationResult(()),
-        build_derived_views(config, relationships=relationships, transformations=transformations),
     )
     reporter = PaloAltoSourceReporter()
     preview = reporter.build_preview(analysis)["sections"]
