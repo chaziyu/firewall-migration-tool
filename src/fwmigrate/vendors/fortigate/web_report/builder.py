@@ -17,6 +17,7 @@ from ..reporting.context import ReportContext
 from ..reporting.evidence import source_evidence
 from ..reporting.system import replacement_message_rows
 from ..reporting.validation import project_validation_rows
+from ..reporting.service_projection import count_service_rows
 from ..validation.models import ValidationResult
 from .network import build_network_sections
 from .objects import build_address_group_rows, build_object_sections, build_service_rows
@@ -99,7 +100,7 @@ REPORT_SECTIONS = (
         ctx.config, ctx.derived, ctx.validation_index
     ), lambda ctx: len(ctx.config.objects.address_groups)),
     ReportSection("services", lambda ctx, **_: build_service_rows(ctx.derived, ctx.validation_index, ctx.service_rows),
-                  lambda ctx: len(ctx.service_rows[0])),
+                  lambda ctx: count_service_rows(ctx.derived.services)[0]),
     ReportSection("policies", lambda ctx, **_: build_firewall_policy_rows(
         ctx.config, ctx.derived, ctx.validation_index, nat_data=ctx.policy_nat_index
     ), lambda ctx: len(ctx.config.firewall.firewall_policies), always_count=True),

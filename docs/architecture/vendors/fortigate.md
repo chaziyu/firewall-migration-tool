@@ -66,6 +66,8 @@ source text + metadata
 - `FGSourceIdentity` tracks `(scope, native path, object key, parent keys)`. Global, named VDOM (`root` is a named VDOM), and unknown scope remain distinct. Interface ownership can differ from lexical scope.
 - `source_model_kwargs` retains explicit/unset fields and sanitized `raw_extra`; unknown paths remain source-only via `capture_source_objects`. Inventory redaction applies independently, including to unknown sections.
 - Public entry points: `extract_fortigate_config(tree, *, metrics=None)` and `ExtractionResult`.
+- `ExtractionResult` builds typed inventory, identity lookup, and model identity lookup together from one registry traversal. Coverage is finalized from those shared entries and captured source records.
+- The source-object evidence and typed-model projections are separate consumers. They share the extraction-scoped command evaluation cache; evidence remains necessary for unsupported commands, unset values, and source-only records.
 - Verify the extraction inventory against [`scripts/benchmarks/baselines/fortigate_extraction_inventory.json`](../../../scripts/benchmarks/baselines/fortigate_extraction_inventory.json) with:
 
 ```sh
@@ -130,6 +132,16 @@ Regression baselines live under `scripts/benchmarks/baselines/` and are exercise
 - `test_extraction_baseline.py`, `test_extraction_registry.py`
 - `test_reference_registration.py`, `test_relationship_baseline.py`, `test_relationship_dependencies.py`
 - `test_transformation_baseline.py`
+
+## Performance and Lifecycle Decisions
+
+- The current Python `SectionIndex` still traverses lazy native views. A native-owned section index and bounded batch API are not implemented; the native runtime audit verifies the existing parser exports, not this proposed optimization.
+- P3 typed inventory and identity indexes are built in one registry traversal. The model-to-identity mapping is created alongside them.
+- P4 ownership is partly consolidated: `ExtractionResult` owns extraction data and `FortiGateSourceResult` composes it with derived views and validation. `DerivedViews` still retains an extraction reference for existing consumers, so this is a shared reference and a remaining ownership-boundary cleanup, not a second extraction copy.
+- Deferred service counts use normalized transport definitions directly and do not materialize service report rows. Multiple transports and generated groups continue to use the existing split contract.
+- Benchmark samples did not justify forcing a callback-based single-pass extractor or replacing the generic object-graph cache estimator. Keep evidence capture and the generic estimator until equivalent desktop and WASM memory measurements establish a safe alternative.
+- The current preview response still includes `source_evidence`; removing full source text requires completing the frontend session-expiry recovery contract and its multi-file/concurrency checks. Metadata-only preview is not yet accepted.
+- Threaded ASGI execution uses the standard async worker handoff. The regression test covers result and exception propagation, full analysis, and concurrent multipart uploads; it must run outside syscall-restricted sandboxes because worker-thread event-loop notification is denied there.
 
 ## Native C++ Extension
 

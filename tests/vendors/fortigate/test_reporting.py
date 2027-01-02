@@ -63,6 +63,35 @@ def test_progressive_preview_reuses_source_coverage(monkeypatch):
     assert len(inventory["rows"]) == initial["summary"]["records"]
 
 
+def test_deferred_service_count_does_not_materialize_service_rows():
+    from fwmigrate.vendors.fortigate.reporting.service_projection import (
+        count_service_rows,
+        project_service_rows,
+    )
+
+    reporter = FortiGateSourceReporter()
+    analysis = reporter.analyze_source(
+        """config firewall service custom
+    edit dual
+        set protocol TCP/UDP
+        set tcp-portrange 80
+        set udp-portrange 53
+    next
+end
+"""
+    )
+    context = analysis.report_context
+
+    assert context._service_rows is None
+    counts = reporter.deferred_section_counts(analysis)
+
+    assert counts["services"] == 2
+    assert context._service_rows is None
+    projected = project_service_rows(analysis.derived.services)
+    assert count_service_rows(analysis.derived.services) == tuple(map(len, projected))
+    assert len(projected[1]) == 1
+
+
 def test_fortigate_policy_deferral_preserves_nat_vdoms_and_fast_section_path(monkeypatch):
     from fwmigrate.vendors.fortigate.web_report import builder, objects
 

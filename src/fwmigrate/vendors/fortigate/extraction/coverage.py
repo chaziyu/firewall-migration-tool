@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -63,8 +63,12 @@ def supports_path(source_path: str) -> bool:
     return source_path in _TYPED_PATHS
 
 
-def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[str] | None = None) -> TypedSourceInventory:
-    inventory: dict[str, list[TypedSourceObject]] = {}
+def iter_typed_source_objects(
+    config: FortiGateConfig,
+    *,
+    source_paths: set[str] | None = None,
+) -> Iterator[TypedSourceObject]:
+    """Yield each typed source occurrence once in registry order."""
     roots_by_path: dict[tuple[str, str], object] = {}
     for spec in TYPED_SECTIONS:
         if source_paths is not None and spec.path not in source_paths:
@@ -72,7 +76,6 @@ def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[s
         if spec.destination not in roots_by_path:
             roots_by_path[spec.destination] = collection_at(config, spec.destination)
         roots = roots_by_path[spec.destination]
-        found: list[TypedSourceObject] = []
         for root in roots:
             if spec.filter_field and getattr(root, spec.filter_field) != spec.filter_value:
                 continue
@@ -104,9 +107,40 @@ def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[s
                 if spec.identity is not None and object_name is None:
                     continue
                 identity = FGSourceIdentity(scope, spec.path, object_name, parents)
-                found.append(TypedSourceObject(identity, model))
-        inventory.setdefault(spec.path, []).extend(found)
+                yield TypedSourceObject(identity, model)
+
+
+def build_typed_source_inventory(
+    config: FortiGateConfig,
+    *,
+    source_paths: set[str] | None = None,
+) -> TypedSourceInventory:
+    inventory: dict[str, list[TypedSourceObject]] = {}
+    for item in iter_typed_source_objects(config, source_paths=source_paths):
+        inventory.setdefault(item.identity.source_path, []).append(item)
     return {path: tuple(items) for path, items in inventory.items()}
+
+
+def build_source_indexes(
+    config: FortiGateConfig,
+) -> tuple[TypedSourceInventory, TypedSourceIdentityIndex, dict[int, FGSourceIdentity]]:
+    """Build the typed inventory and both lookup indexes in one model traversal."""
+    inventory: dict[str, list[TypedSourceObject]] = {}
+    identity_candidates: dict[TypedSourceIdentity, list[TypedSourceObject]] = {}
+    model_candidates: dict[int, set[FGSourceIdentity]] = {}
+    for item in iter_typed_source_objects(config):
+        inventory.setdefault(item.identity.source_path, []).append(item)
+        identity_candidates.setdefault(item.identity, []).append(item)
+        model_candidates.setdefault(id(item.model), set()).add(item.identity)
+    return (
+        {path: tuple(items) for path, items in inventory.items()},
+        {identity: tuple(items) for identity, items in identity_candidates.items()},
+        {
+            model_id: next(iter(identities))
+            for model_id, identities in model_candidates.items()
+            if len(identities) == 1
+        },
+    )
 
 
 def _source_id(model: BaseModel | Mapping[str, Any], field: str) -> str | None:
@@ -135,20 +169,14 @@ def find_typed_source_object(
 def build_typed_source_identity_index(
     inventory: Mapping[str, tuple[TypedSourceObject, ...]],
 ) -> TypedSourceIdentityIndex:
-    candidates: dict[TypedSourceIdentity, list[TypedSourceObject]] = {}
-    for typed_objects in inventory.values():
-        for typed_object in typed_objects:
-            candidates.setdefault(typed_object.identity, []).append(typed_object)
-    return {identity: tuple(items) for identity, items in candidates.items()}
-
-
-def build_model_identity_index(inventory: TypedSourceInventory) -> dict[int, FGSourceIdentity]:
-    """Map actual model occurrences to their unambiguous native identities."""
-    candidates: dict[int, set[FGSourceIdentity]] = {}
+    identity_candidates: dict[TypedSourceIdentity, list[TypedSourceObject]] = {}
     for objects in inventory.values():
         for item in objects:
-            candidates.setdefault(id(item.model), set()).add(item.identity)
-    return {key: next(iter(values)) for key, values in candidates.items() if len(values) == 1}
+            identity_candidates.setdefault(item.identity, []).append(item)
+    return {
+        identity: tuple(items)
+        for identity, items in identity_candidates.items()
+    }
 
 
 def extraction_status(
