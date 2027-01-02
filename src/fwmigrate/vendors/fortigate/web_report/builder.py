@@ -16,6 +16,7 @@ from ..model.config import FortiGateConfig
 from ..reporting.context import ReportContext
 from ..reporting.evidence import source_evidence
 from ..reporting.system import replacement_message_rows
+from ..reporting.service_projection import count_projected_services
 from ..reporting.validation import project_validation_rows
 from ..validation.models import ValidationResult
 from .network import build_network_sections
@@ -99,7 +100,7 @@ REPORT_SECTIONS = (
         ctx.config, ctx.derived, ctx.validation_index
     ), lambda ctx: len(ctx.config.objects.address_groups)),
     ReportSection("services", lambda ctx, **_: build_service_rows(ctx.derived, ctx.validation_index, ctx.service_rows),
-                  lambda ctx: len(ctx.service_rows[0])),
+                  lambda ctx: count_projected_services(ctx.derived.services)),
     ReportSection("policies", lambda ctx, **_: build_firewall_policy_rows(
         ctx.config, ctx.derived, ctx.validation_index, nat_data=ctx.policy_nat_index
     ), lambda ctx: len(ctx.config.firewall.firewall_policies), always_count=True),
@@ -173,7 +174,7 @@ def build_web_report(
         issue_index,
         version=version,
         defer_details=defer_details,
-        service_rows=ctx.service_rows,
+        service_rows=ctx.service_rows if not defer_details else ((), ()),
     )
     policy_sections = build_policy_sections(
         config,

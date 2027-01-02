@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from fwmigrate.sanitization.secret_redaction import sanitize_raw_text
@@ -30,7 +31,61 @@ class SourceCommandRecord:
     line_number: int | None
 
 
-@dataclass(frozen=True, slots=True)
+class SourceCommandStore:
+    """One compact command sequence shared by all source object records."""
+
+    __slots__ = ("_items",)
+
+    def __init__(self) -> None:
+        self._items: list[SourceCommandRecord] | tuple[SourceCommandRecord, ...] = []
+
+    def append(self, command: SourceCommandRecord) -> None:
+        if not isinstance(self._items, list):
+            raise RuntimeError("Source command store is already sealed")
+        self._items.append(command)
+
+    def seal(self) -> None:
+        if isinstance(self._items, list):
+            self._items = tuple(self._items)
+
+    def __getitem__(self, index: int) -> SourceCommandRecord:
+        return self._items[index]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SourceCommandSlice(Sequence[SourceCommandRecord]):
+    store: SourceCommandStore
+    offset: int
+    count: int
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __iter__(self) -> Iterator[SourceCommandRecord]:
+        for index in range(self.offset, self.offset + self.count):
+            yield self.store[index]
+
+    def __getitem__(self, index: int | slice):
+        if isinstance(index, slice):
+            start, stop, step = index.indices(self.count)
+            return tuple(self.store[self.offset + item] for item in range(start, stop, step))
+        if index < 0:
+            index += self.count
+        if not 0 <= index < self.count:
+            raise IndexError(index)
+        return self.store[self.offset + index]
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Sequence):
+            return NotImplemented
+        if len(other) != self.count:
+            return False
+        return all(left == right for left, right in zip(self, other, strict=True))
+
+    __hash__ = None
+
+
+@dataclass(frozen=True, slots=True, init=False)
 class SourceObjectRecord:
     """
     One evaluated FortiGate source block.
@@ -49,13 +104,65 @@ class SourceObjectRecord:
     explicit_fields: tuple[str, ...]
     unset_fields: tuple[str, ...]
 
-    commands: tuple[SourceCommandRecord, ...]
+    _command_store: SourceCommandStore = field(repr=False, compare=False)
+    _command_offset: int = field(repr=False, compare=False)
+    _command_count: int = field(repr=False, compare=False)
 
     start_line_number: int | None
     end_line_number: int | None
     cli_scope: str = "vdom"
     cli_path: tuple[str, ...] = ()
     values_sanitized: bool = False
+
+    def __init__(
+        self,
+        *,
+        vdom: str | None,
+        source_path: str,
+        object_name: str | None,
+        parent_objects: tuple[str, ...],
+        values: dict[str, Any],
+        explicit_fields: tuple[str, ...],
+        unset_fields: tuple[str, ...],
+        commands: Sequence[SourceCommandRecord],
+        start_line_number: int | None,
+        end_line_number: int | None,
+        cli_scope: str = "vdom",
+        cli_path: tuple[str, ...] = (),
+        values_sanitized: bool = False,
+        _command_store: SourceCommandStore | None = None,
+    ) -> None:
+        owns_store = _command_store is None
+        store = _command_store if _command_store is not None else SourceCommandStore()
+        offset = len(store._items)
+        for command in commands:
+            store.append(command)
+        if owns_store:
+            store.seal()
+        for name, value in (
+            ("vdom", vdom),
+            ("source_path", source_path),
+            ("object_name", object_name),
+            ("parent_objects", parent_objects),
+            ("values", values),
+            ("explicit_fields", explicit_fields),
+            ("unset_fields", unset_fields),
+            ("_command_store", store),
+            ("_command_offset", offset),
+            ("_command_count", len(commands)),
+            ("start_line_number", start_line_number),
+            ("end_line_number", end_line_number),
+            ("cli_scope", cli_scope),
+            ("cli_path", cli_path),
+            ("values_sanitized", values_sanitized),
+        ):
+            object.__setattr__(self, name, value)
+
+    @property
+    def commands(self) -> Sequence[SourceCommandRecord]:
+        if self._command_count == 0:
+            return ()
+        return SourceCommandSlice(self._command_store, self._command_offset, self._command_count)
 
     @property
     def identity(self) -> FGSourceIdentity:
@@ -75,6 +182,7 @@ def capture_source_objects(
     """
 
     records: list[SourceObjectRecord] = []
+    command_store = SourceCommandStore()
 
     for entry in index.entries:
         node = entry.node
@@ -98,6 +206,7 @@ def capture_source_objects(
                     end_line_number=node.end_line_number,
                     cli_scope=entry.cli_scope,
                     cli_path=entry.cli_path,
+                    command_store=command_store,
                 )
             )
 
@@ -118,9 +227,11 @@ def capture_source_objects(
                     end_line_number=edit.end_line_number,
                     cli_scope=entry.cli_scope,
                     cli_path=(*entry.cli_path, edit.name),
+                    command_store=command_store,
                 )
             )
 
+    command_store.seal()
     return tuple(records)
 
 
@@ -136,6 +247,7 @@ def _make_record(
     end_line_number: int | None,
     cli_scope: str = "vdom",
     cli_path: tuple[str, ...] = (),
+    command_store: SourceCommandStore | None = None,
 ) -> SourceObjectRecord:
     settings = dict(evaluation.values)
 
@@ -173,6 +285,7 @@ def _make_record(
         cli_scope=cli_scope,
         cli_path=cli_path,
         values_sanitized=True,
+        _command_store=command_store,
     )
 
 

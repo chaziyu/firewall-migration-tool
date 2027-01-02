@@ -9,6 +9,7 @@ from fwmigrate.source_reporting.object_relationships import fortigate_address_re
 from ..derived import DerivedViews
 from ..model.config import FortiGateConfig
 from ..validation.index import ValidationIssueIndex
+from ..reporting.service_projection import project_service_groups
 from .sections import _address_rows
 from .shared import _messages, _review, _source_details, _source_rows
 
@@ -119,6 +120,7 @@ def build_object_sections(
     address_groups = [] if defer_details else build_address_group_rows(config, derived, issue_index)
     services = [] if defer_details else build_service_rows(derived, issue_index, service_rows)
 
+    projected_groups = project_service_groups(derived.services) if defer_details else service_rows[1]
     service_groups = [
         {
             "name": item.name,
@@ -136,7 +138,7 @@ def build_object_sections(
                 )
             ),
         }
-        for i, item in enumerate(service_rows[1])
+        for i, item in enumerate(projected_groups)
     ]
 
     schedules = [

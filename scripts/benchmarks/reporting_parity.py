@@ -79,6 +79,25 @@ def _value(value: Any) -> Any:
         return {"native_graph": "derived"}
     if type(value).__name__ == "InterfaceManagementAccess":
         return {"profiles": _value(value._profiles)}
+    if type(value).__name__ == "SourceObjectRecord":
+        # Source commands are stored in a shared backing sequence to avoid a
+        # per-record tuple allocation. Keep the snapshot semantic and stable:
+        # hash the public record view, not the storage implementation.
+        return {
+            "vdom": _value(value.vdom),
+            "source_path": _value(value.source_path),
+            "object_name": _value(value.object_name),
+            "parent_objects": _value(value.parent_objects),
+            "values": _value(value.values),
+            "explicit_fields": _value(value.explicit_fields),
+            "unset_fields": _value(value.unset_fields),
+            "commands": _value(tuple(value.commands)),
+            "start_line_number": _value(value.start_line_number),
+            "end_line_number": _value(value.end_line_number),
+            "cli_scope": _value(value.cli_scope),
+            "cli_path": _value(value.cli_path),
+            "values_sanitized": _value(value.values_sanitized),
+        }
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
             field.name: _value(getattr(value, field.name))

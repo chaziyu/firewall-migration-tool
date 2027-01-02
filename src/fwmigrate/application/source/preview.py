@@ -259,7 +259,15 @@ class SourcePreviewService:
         return {
             "success": True,
             **report,
-            "source_evidence": entry.evidence,
+            "source_evidence": (
+                {
+                    key: value
+                    for key, value in entry.evidence.items()
+                    if key != "source_text"
+                }
+                if vendor == "fortigate" and isinstance(entry.evidence, dict)
+                else entry.evidence
+            ),
             "source_digest": entry.source_digest,
             "evidence_id": entry.evidence_id,
             "analysis_cached": bool(entry.analysis_cached),

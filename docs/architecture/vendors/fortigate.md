@@ -65,6 +65,7 @@ source text + metadata
 - The caller owns the native tree context and releases it on success or failure. The evaluation cache is scoped to extraction.
 - `FGSourceIdentity` tracks `(scope, native path, object key, parent keys)`. Global, named VDOM (`root` is a named VDOM), and unknown scope remain distinct. Interface ownership can differ from lexical scope.
 - `source_model_kwargs` retains explicit/unset fields and sanitized `raw_extra`; unknown paths remain source-only via `capture_source_objects`. Inventory redaction applies independently, including to unknown sections.
+- Source inventory commands use one sealed command store. Each source record keeps a command offset/count and exposes the existing sequence-like `commands` view, avoiding a separate command tuple on every record. Evidence collection still follows typed extraction as a separate pass over the shared native section index; the one-pass typed/evidence orchestration remains open work.
 - Public entry points: `extract_fortigate_config(tree, *, metrics=None)` and `ExtractionResult`.
 - Verify the extraction inventory against [`scripts/benchmarks/baselines/fortigate_extraction_inventory.json`](../../../scripts/benchmarks/baselines/fortigate_extraction_inventory.json) with:
 
@@ -130,6 +131,8 @@ Regression baselines live under `scripts/benchmarks/baselines/` and are exercise
 - `test_extraction_baseline.py`, `test_extraction_registry.py`
 - `test_reference_registration.py`, `test_relationship_baseline.py`, `test_relationship_dependencies.py`
 - `test_transformation_baseline.py`
+
+The deferred Web preview now counts projected services from the canonical service transformation and builds service-group rows without materializing the complete Service row list. FortiGate preview responses return source metadata without echoing the uploaded configuration text; the frontend retains the original `File` in memory for session recovery and asks for a re-selection after a reload when that file is unavailable. Cache admission remains on the shared object-graph estimator until component accounting is validated on Desktop and WASM.
 
 ## Native C++ Extension
 

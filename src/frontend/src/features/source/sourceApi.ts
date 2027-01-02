@@ -50,6 +50,7 @@ export { listConversionPairs } from '../conversion/conversionApi'
 
 const sourceEvidenceIds = new WeakMap<object, number>()
 const sourceEvidenceKeys = new WeakMap<object, string>()
+const sourceFiles = new WeakMap<object, File>()
 let nextSourceEvidenceId = 1
 
 export function getEvidenceIdentity(evidence: SourceEvidence | null | undefined, digest?: string | null, evidenceId?: string | null): string {
@@ -73,6 +74,28 @@ export function rememberReturnedDigest(source: SourceEvidence | null | undefined
   }
 }
 
+export function rememberSourceUpload(source: SourceEvidence | null | undefined, file: File): void {
+  if (source && typeof source === 'object') sourceFiles.set(source, file)
+}
+
+async function restoreSourceUpload(
+  vendor: SourceVendor,
+  source: SourceEvidence,
+  expectedEpoch: number,
+): Promise<void> {
+  const file = sourceFiles.get(source)
+  if (!file) {
+    throw new Error('The source session expired. Re-select the original configuration file to continue.')
+  }
+  const restored = await previewSource(file, vendor)
+  assertCurrentSession(expectedEpoch)
+  if (!restored.source_digest || !restored.evidence_id) {
+    throw new Error('The uploaded configuration could not be restored. Read the file again to continue.')
+  }
+  rememberSourceDigest(source, restored.source_digest)
+  sourceEvidenceKeys.set(source, restored.evidence_id)
+}
+
 async function postSourceJson<T>(
   path: string,
   vendor: SourceVendor,
@@ -81,7 +104,12 @@ async function postSourceJson<T>(
   options: { signal?: AbortSignal; evidenceId?: string | null } = {},
 ): Promise<T> {
   const expectedEpoch = getSessionEpoch()
-  const digest = getSourceDigest(source)
+  let digest = getSourceDigest(source)
+  if (!digest && vendor === 'fortigate') {
+    await restoreSourceUpload(vendor, source, expectedEpoch)
+    digest = getSourceDigest(source)
+    if (!digest) throw new Error('The source upload could not be restored.')
+  }
   if (!digest) {
     const result = await postJson<T>(path, { source_vendor: vendor, source, ...extra }, options.signal)
     assertCurrentSession(expectedEpoch)
@@ -104,9 +132,19 @@ async function postSourceJson<T>(
     assertCurrentSession(expectedEpoch)
     if (!isSourceExpiredError(error)) throw error
     deleteSourceDigest(source)
+    await restoreSourceUpload(vendor, source, expectedEpoch)
+    const restoredDigest = getSourceDigest(source)
+    const restoredEvidenceId = sourceEvidenceKeys.get(source)
+    if (!restoredDigest || !restoredEvidenceId) throw new Error('The source upload could not be restored.')
     const rehydrated = await postJsonDeduplicated<T>(
       path,
-      { source_vendor: vendor, source, ...extra },
+      {
+        source_vendor: vendor,
+        source_digest: restoredDigest,
+        evidence_id: restoredEvidenceId,
+        ...(source.source_name ? { source_name: source.source_name } : {}),
+        ...extra,
+      },
       `${dedupeKey}:rehydrate`,
       options.signal,
     )
@@ -124,7 +162,12 @@ async function postSourceBlob(
   options: Parameters<typeof postBlob>[2],
 ): Promise<ExportDownload> {
   const expectedEpoch = getSessionEpoch()
-  const digest = getSourceDigest(source)
+  let digest = getSourceDigest(source)
+  if (!digest && vendor === 'fortigate') {
+    await restoreSourceUpload(vendor, source, expectedEpoch)
+    digest = getSourceDigest(source)
+    if (!digest) throw new Error('The source upload could not be restored.')
+  }
   const evidenceId = sourceEvidenceKeys.get(source)
   if (!digest) {
     const blob = await postBlob(path, { source_vendor: vendor, source, ...extra }, options)
@@ -145,7 +188,17 @@ async function postSourceBlob(
     assertCurrentSession(expectedEpoch)
     if (!isSourceExpiredError(error)) throw error
     deleteSourceDigest(source)
-    const blob = await postBlob(path, { source_vendor: vendor, source, ...extra }, options)
+    await restoreSourceUpload(vendor, source, expectedEpoch)
+    const restoredDigest = getSourceDigest(source)
+    const restoredEvidenceId = sourceEvidenceKeys.get(source)
+    if (!restoredDigest || !restoredEvidenceId) throw new Error('The source upload could not be restored.')
+    const blob = await postBlob(path, {
+      source_vendor: vendor,
+      source_digest: restoredDigest,
+      evidence_id: restoredEvidenceId,
+      ...(source.source_name ? { source_name: source.source_name } : {}),
+      ...extra,
+    }, options)
     assertCurrentSession(expectedEpoch)
     return blob
   }
@@ -186,6 +239,7 @@ export function previewSource(file: File, vendor: SourceVendor) {
   formData.append('source_vendor', vendor)
   formData.append('defer_details', 'true')
   return postForm<SourcePreviewData>('/api/preview', formData).then((result) => {
+    rememberSourceUpload(result.source_evidence, file)
     rememberReturnedDigest(result.source_evidence, result)
     return result
   })
@@ -418,6 +472,7 @@ export async function runConfigDiff(
   source: SourceEvidence,
   compareFile: File,
 ): Promise<ConfigDiffResponse> {
+  const expectedEpoch = getSessionEpoch()
   const digest = getSourceDigest(source)
   if (digest) {
     const formData = new FormData()
@@ -430,7 +485,40 @@ export async function runConfigDiff(
     } catch (error) {
       if (!isSourceExpiredError(error)) throw error
       deleteSourceDigest(source)
+      await restoreSourceUpload(vendor, source, expectedEpoch)
+      assertCurrentSession(expectedEpoch)
+      const restoredDigest = getSourceDigest(source)
+      if (!restoredDigest) throw new Error('The source upload could not be restored.')
+      const retry = new FormData()
+      retry.append('source_vendor', vendor)
+      retry.append('source_digest', restoredDigest)
+      const restoredEvidenceId = sourceEvidenceKeys.get(source)
+      if (restoredEvidenceId) retry.append('evidence_id', restoredEvidenceId)
+      if (source.source_name) retry.append('source_name', source.source_name)
+      retry.append('compare_file', compareFile)
+      const result = await postForm<ConfigDiffResponse>('/api/source/config-diff', retry)
+      assertCurrentSession(expectedEpoch)
+      return result
     }
+  }
+  if (sourceFiles.has(source)) {
+    await restoreSourceUpload(vendor, source, expectedEpoch)
+    const restoredDigest = getSourceDigest(source)
+    if (restoredDigest) {
+      const retry = new FormData()
+      retry.append('source_vendor', vendor)
+      retry.append('source_digest', restoredDigest)
+      const restoredEvidenceId = sourceEvidenceKeys.get(source)
+      if (restoredEvidenceId) retry.append('evidence_id', restoredEvidenceId)
+      if (source.source_name) retry.append('source_name', source.source_name)
+      retry.append('compare_file', compareFile)
+      const result = await postForm<ConfigDiffResponse>('/api/source/config-diff', retry)
+      assertCurrentSession(expectedEpoch)
+      return result
+    }
+  }
+  if (vendor === 'fortigate' && !source.source_text) {
+    throw new Error('The source session expired. Re-select the original FortiGate configuration file to continue.')
   }
   const formData = new FormData()
   formData.append('source_vendor', vendor)

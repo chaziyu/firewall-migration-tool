@@ -55,7 +55,9 @@ void CompactAST::BuildSectionIndex() {
     section_parent_chains.emplace_back();
     section_parent_chain_ids.emplace(std::make_pair(0U, CompactPathToken{}), 0);
     section_cli_paths.emplace_back();
-    section_cli_path_ids.emplace(std::make_pair(0U, CompactPathToken{}), 0);
+    // Reserve a token that can never collide with the first real config node
+    // (config id 0), which must remain visible in the CLI path.
+    section_cli_path_ids.emplace(std::make_pair(0U, CompactPathToken{0, false, 3}), 0);
 
     const auto intern_path = [this](std::string value) {
         const auto found = section_path_ids.find(value);
