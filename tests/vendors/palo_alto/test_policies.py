@@ -6,7 +6,7 @@ from fwmigrate.vendors.palo_alto.model.firewall.security_rule import (
     PANRuleTargetDevice,
     PANSecurityRule,
 )
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 
@@ -28,10 +28,13 @@ def test_security_policy_order_filters_known_rule_targets_and_keeps_unknown_inco
         name="unknown-target", source_path="rule", scope=shared, source_order=2, rulebase_position="pre",
         target=PANRuleTarget(tags=["branch-a"]),
     )
+    later = PANSecurityRule(
+        name="later", source_path="rule", scope=shared, source_order=3, rulebase_position="pre",
+    )
     entries = build_rule_order(
         PANOSConfig(scopes=[dg, vsys_a, vsys_b]),
         build_scope_hierarchy([dg, vsys_a, vsys_b]),
-        [("security", rule), ("security", unknown)],
+        [("security", rule), ("security", unknown), ("security", later)],
         [],
     )
     by_target = {}
@@ -43,15 +46,17 @@ def test_security_policy_order_filters_known_rule_targets_and_keeps_unknown_inco
     assert "targeted" not in [entry.rule_name for entry in b]
     assert next(entry for entry in a if entry.rule_name == "unknown-target").complete is False
     assert next(entry for entry in a if entry.rule_name == "unknown-target").reason == "rule target applicability is unknown"
+    assert next(entry for entry in a if entry.rule_name == "later").effective_order is None
+    assert next(entry for entry in a if entry.rule_name == "later").complete is False
 
 
-def test_default_rule_order_is_incomplete_when_inherited_override_is_not_evidenced():
+def test_default_rule_override_uses_child_device_group_precedence_over_parent():
     from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
     from fwmigrate.vendors.palo_alto.relationships.ordering.common import build_rule_order
     from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
 
-    parent = PANSourceScope(kind="device-group", name="parent")
-    child = PANSourceScope(kind="device-group", name="child", parent_device_group="parent")
+    parent = PANSourceScope(kind="device-group", name="parent", device_name="panorama")
+    child = PANSourceScope(kind="device-group", name="child", device_name="panorama", parent_device_group="parent")
     defaults = [
         ("default", PANDefaultSecurityRule(name="interzone-default", scope=parent, source_order=3)),
         ("default", PANDefaultSecurityRule(name="interzone-default", scope=child, source_order=8)),
@@ -63,10 +68,36 @@ def test_default_rule_order_is_incomplete_when_inherited_override_is_not_evidenc
         defaults,
     )
     child_entries = [entry for entry in entries if entry.target_scope == pan_scope_identity(child)]
-    assert len(child_entries) == 2
-    assert all(not entry.complete for entry in child_entries)
-    assert all(entry.reason == "default-rule override precedence is unknown" for entry in child_entries)
-    assert all(entry.effective_order in {3, 8} for entry in child_entries)
+    assert len(child_entries) == 1
+    assert child_entries[0].source_scope == child
+    assert child_entries[0].complete
+    assert child_entries[0].effective_order == 1
+
+
+def test_default_rule_override_precedence_is_local_then_device_group_then_shared():
+    from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+    from fwmigrate.vendors.palo_alto.relationships.ordering.common import build_rule_order
+    from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
+
+    shared = PANSourceScope(kind="shared", name="shared")
+    parent = PANSourceScope(kind="device-group", name="parent", device_name="panorama")
+    child = PANSourceScope(kind="device-group", name="child", device_name="panorama", parent_device_group="parent")
+    vsys = PANSourceScope(kind="vsys", name="vsys1", device_name="panorama", device_serial="SER-A", device_group="child")
+    defaults = [
+        ("default", PANDefaultSecurityRule(name="interzone-default", scope=shared, source_order=1)),
+        ("default", PANDefaultSecurityRule(name="interzone-default", scope=parent, source_order=2)),
+        ("default", PANDefaultSecurityRule(name="interzone-default", scope=child, source_order=3)),
+        ("default", PANDefaultSecurityRule(name="interzone-default", scope=vsys, source_order=4)),
+    ]
+    entries = build_rule_order(
+        PANOSConfig(scopes=[shared, parent, child, vsys]),
+        build_scope_hierarchy([shared, parent, child, vsys]),
+        [],
+        defaults,
+    )
+    effective = [entry for entry in entries if entry.target_scope == pan_scope_identity(vsys)]
+    assert len(effective) == 1
+    assert effective[0].source_scope == vsys
 
 
 def test_policy_order_distinguishes_standalone_vsys_from_unknown_panorama_assignment():
@@ -194,7 +225,7 @@ def test_panorama_effective_pre_and_post_rule_order_follows_device_group_hierarc
     target = pan_scope_identity(child_scope)
     order = [
         item.rule_name
-        for item in build_derived_views(config).policy_order
+        for item in build_semantic_test_view(config).policy_order
         if item.target_scope == target
     ]
 
@@ -223,12 +254,12 @@ def test_managed_vsys_policy_order_uses_assigned_group_chain_and_marks_unknown_i
     scopes = list(config.scopes)
     managed = next(scope for scope in scopes if scope.kind == "vsys" and scope.device_group == "child")
     managed_id = pan_scope_identity(managed)
-    entries = [item for item in build_derived_views(config).policy_order if item.target_scope == managed_id]
+    entries = [item for item in build_semantic_test_view(config).policy_order if item.target_scope == managed_id]
     assert [item.rule_name for item in entries] == ["shared-pre", "parent-pre", "child-pre", "local-rule", "child-post", "parent-post", "shared-post"]
     assert all(item.complete for item in entries)
 
     unknown = next(scope for scope in scopes if scope.kind == "vsys" and scope.device_group == "missing-assignment")
     unknown_id = pan_scope_identity(unknown)
-    incomplete = [item for item in build_derived_views(config).policy_order if item.source_scope == unknown]
+    incomplete = [item for item in build_semantic_test_view(config).policy_order if item.source_scope == unknown]
     assert incomplete and all(item.complete for item in incomplete)
     assert all(item.target_scope == unknown_id for item in incomplete)
