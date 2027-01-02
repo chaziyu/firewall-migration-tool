@@ -5,6 +5,7 @@
 #include "../parsing/tokenizer.h"
 
 #include <new>
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -123,6 +124,7 @@ PyObject* PyParseFortiGateCompact(PyObject* /*self*/, PyObject* args) {
             Tokenizer tokenizer(ast->source);
             CompactParser parser(tokenizer, *ast);
             parser.Parse();
+            ast->BuildSectionIndex();
         } catch (const ParseException& exc) {
             PyErr_SetString(exc.is_tokenizer_error ? tokenizer_err_cls : parser_err_cls, exc.what());
             return nullptr;
@@ -137,6 +139,71 @@ PyObject* PyParseFortiGateCompact(PyObject* /*self*/, PyObject* args) {
         PyErr_SetString(PyExc_RuntimeError, exc.what());
         return nullptr;
     }
+}
+
+PyObject* PyCompactReadSectionIndex(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    unsigned long offset = 0;
+    unsigned long limit = 0;
+    if (!PyArg_ParseTuple(args, "Okk", &capsule, &offset, &limit)) return nullptr;
+    CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    ScopedRead read(*ast);
+    const size_t start = static_cast<size_t>(offset);
+    const size_t count = static_cast<size_t>(limit);
+    const size_t end = start >= ast->section_index.size()
+        ? start
+        : start + std::min(count, ast->section_index.size() - start);
+    PyRef rows(PyTuple_New(static_cast<Py_ssize_t>(end > start ? end - start : 0)));
+    PyRef total(PyLong_FromSize_t(ast->section_index.size()));
+    if (!rows || !total) return nullptr;
+    for (size_t index = start; index < end; ++index) {
+        const auto& record = ast->section_index[index];
+        PyRef config_id(PyLong_FromUnsignedLong(record.config_id));
+        PyRef path(PyStrView(ast->section_paths[record.path_id]));
+        const bool global_scope = record.vdom_edit_id == UINT32_MAX;
+        PyRef scope(PyUnicode_FromString(global_scope ? "global" : "vdom"));
+        PyRef vdom(global_scope
+            ? Py_NewRef(Py_None)
+            : (record.vdom_edit_id == UINT32_MAX - 1
+                ? PyUnicode_FromString("root")
+                : PyStrView(ast->View(ast->edits[record.vdom_edit_id].name))));
+        std::vector<uint32_t> parent_ids;
+        for (uint32_t current = record.parent_chain_id; current != 0;
+             current = ast->section_parent_chains[current].parent_id) {
+            parent_ids.push_back(ast->section_parent_chains[current].token.id);
+        }
+        std::reverse(parent_ids.begin(), parent_ids.end());
+        PyRef parents(PyTuple_New(static_cast<Py_ssize_t>(parent_ids.size())));
+        std::vector<parsing::CompactPathToken> cli_tokens;
+        for (uint32_t current = record.cli_path_id; current != 0;
+             current = ast->section_cli_paths[current].parent_id) {
+            cli_tokens.push_back(ast->section_cli_paths[current].token);
+        }
+        std::reverse(cli_tokens.begin(), cli_tokens.end());
+        PyRef cli_path(PyTuple_New(static_cast<Py_ssize_t>(cli_tokens.size())));
+        if (!config_id || !path || !scope || !vdom || !parents || !cli_path) return nullptr;
+        for (size_t i = 0; i < parent_ids.size(); ++i) {
+            PyObject* value = PyStrView(ast->View(ast->edits[parent_ids[i]].name));
+            if (!value) return nullptr;
+            PyTuple_SET_ITEM(parents.get(), static_cast<Py_ssize_t>(i), value);
+        }
+        for (size_t i = 0; i < cli_tokens.size(); ++i) {
+            const auto& token = cli_tokens[i];
+            std::string_view value;
+            if (token.special == 1) value = "global";
+            else if (token.special == 2) value = "vdom";
+            else if (token.is_edit) value = ast->View(ast->edits[token.id].name);
+            else value = ast->View(ast->configs[token.id].name);
+            PyObject* item = PyStrView(value);
+            if (!item) return nullptr;
+            PyTuple_SET_ITEM(cli_path.get(), static_cast<Py_ssize_t>(i), item);
+        }
+        PyRef row(PyTuple_Pack(6, config_id.get(), path.get(), scope.get(), vdom.get(), parents.get(), cli_path.get()));
+        if (!row) return nullptr;
+        PyTuple_SET_ITEM(rows.get(), static_cast<Py_ssize_t>(index - start), row.release());
+    }
+    return PyTuple_Pack(2, total.get(), rows.get());
 }
 
 PyObject* PyCompactGetTopInfo(PyObject* /*self*/, PyObject* capsule) {

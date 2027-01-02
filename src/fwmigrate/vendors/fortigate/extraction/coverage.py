@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import BaseModel
 
@@ -64,6 +64,38 @@ def supports_path(source_path: str) -> bool:
 
 
 def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[str] | None = None) -> TypedSourceInventory:
+    return _build_typed_source_inventory(config, source_paths=source_paths)
+
+
+def build_typed_source_indexes(
+    config: FortiGateConfig,
+) -> tuple[TypedSourceInventory, TypedSourceIdentityIndex, dict[int, FGSourceIdentity]]:
+    """Build the authoritative typed inventory and its lookups together."""
+    by_identity: dict[TypedSourceIdentity, list[TypedSourceObject]] = {}
+    model_candidates: dict[int, set[FGSourceIdentity]] = {}
+
+    def register(item: TypedSourceObject) -> None:
+        by_identity.setdefault(item.identity, []).append(item)
+        model_candidates.setdefault(id(item.model), set()).add(item.identity)
+
+    inventory = _build_typed_source_inventory(config, on_object=register)
+    identity_index = {
+        identity: tuple(items) for identity, items in by_identity.items()
+    }
+    model_index = {
+        model_id: next(iter(identities))
+        for model_id, identities in model_candidates.items()
+        if len(identities) == 1
+    }
+    return inventory, identity_index, model_index
+
+
+def _build_typed_source_inventory(
+    config: FortiGateConfig,
+    *,
+    source_paths: set[str] | None = None,
+    on_object: Callable[[TypedSourceObject], None] | None = None,
+) -> TypedSourceInventory:
     inventory: dict[str, list[TypedSourceObject]] = {}
     roots_by_path: dict[tuple[str, str], object] = {}
     for spec in TYPED_SECTIONS:
@@ -104,7 +136,10 @@ def build_typed_source_inventory(config: FortiGateConfig, *, source_paths: set[s
                 if spec.identity is not None and object_name is None:
                     continue
                 identity = FGSourceIdentity(scope, spec.path, object_name, parents)
-                found.append(TypedSourceObject(identity, model))
+                item = TypedSourceObject(identity, model)
+                found.append(item)
+                if on_object is not None:
+                    on_object(item)
         inventory.setdefault(spec.path, []).extend(found)
     return {path: tuple(items) for path, items in inventory.items()}
 

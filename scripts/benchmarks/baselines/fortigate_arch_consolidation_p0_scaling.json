@@ -1,0 +1,897 @@
+[
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "repeated",
+      "count": 1000,
+      "source_bytes": 95395,
+      "source_sha256": "6cd35d0cbac87954247aab3da415b5fc7451ccc5c41e4bbde5ab1385c1c70a49",
+      "source_records": 2000,
+      "parse_ms": [
+        1.1206199997104704,
+        0.9615900016797241,
+        1.000756998109864
+      ],
+      "extract_ms": [
+        117.95130500104278,
+        100.43538699756027,
+        99.98967000137782
+      ],
+      "analysis_ms": [
+        145.41111500147963,
+        232.6299829983327,
+        128.73982499877457
+      ],
+      "process_peak_rss_bytes": 71872512,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 1.000756998109864,
+          "min": 0.9615900016797241,
+          "max": 1.1206199997104704
+        },
+        "extract": {
+          "median": 100.43538699756027,
+          "min": 99.98967000137782,
+          "max": 117.95130500104278
+        },
+        "coverage": {
+          "median": 5.43382300020312,
+          "min": 4.947698998876149,
+          "max": 13.105243000609335
+        },
+        "analysis": {
+          "median": 145.41111500147963,
+          "min": 128.73982499877457,
+          "max": 232.6299829983327
+        }
+      },
+      "coverage_ms": [
+        5.43382300020312,
+        13.105243000609335,
+        4.947698998876149
+      ],
+      "first_sample_ms": {
+        "parse": 5.490837000252213,
+        "extract": 127.38339600036852,
+        "coverage": 8.973864998552017,
+        "analysis": 278.6515900006634
+      },
+      "instrumented": {
+        "elapsed_ms": 1000.5602929995803,
+        "counts": {
+          "model_constructor": 1015,
+          "index_build": 1,
+          "index_lookups": 188,
+          "index_candidates": 2,
+          "non_exact_path_candidates": 0,
+          "section_evaluation": 3000,
+          "command_evaluation": 3000,
+          "cache_miss": 3000,
+          "cache_entries_written": 3000,
+          "field_mapping": 1000,
+          "source_inventory": 1,
+          "source_metadata": 1
+        },
+        "inclusive_ms": {
+          "model_constructor": 15.154939035710413,
+          "index_build": 22.236090000660624,
+          "command_evaluation": 265.30099082083325,
+          "section_evaluation": 359.3257978827751,
+          "field_mapping": 78.27689002078841,
+          "source_inventory": 380.43208299859543,
+          "source_metadata": 0.06574200233444571
+        },
+        "extraction_stages": {
+          "fortigate_section_index": 22.262393998971675,
+          "fortigate_typed_extraction": 340.49569200215046,
+          "fortigate_source_evidence": 380.450895998365
+        },
+        "typed_objects": 1000,
+        "source_records": 2000
+      },
+      "instrumentation_ratio": 9.962228681648684
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "repeated",
+      "count": 2000,
+      "source_bytes": 192955,
+      "source_sha256": "72c5c195c3fd53f0bbb6da12e67e723e1b9505f6b556f2733ea3c98626c9b870",
+      "source_records": 4000,
+      "parse_ms": [
+        4.299062002246501,
+        2.9262190000736155,
+        2.2262650018092245
+      ],
+      "extract_ms": [
+        344.6785509986512,
+        340.9366020023299,
+        344.2846030011424
+      ],
+      "analysis_ms": [
+        276.06184300020686,
+        298.2794039999135,
+        270.0562390018604
+      ],
+      "process_peak_rss_bytes": 81944576,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 2.9262190000736155,
+          "min": 2.2262650018092245,
+          "max": 4.299062002246501
+        },
+        "extract": {
+          "median": 344.2846030011424,
+          "min": 340.9366020023299,
+          "max": 344.6785509986512
+        },
+        "coverage": {
+          "median": 16.098530999443028,
+          "min": 15.274063000106253,
+          "max": 19.26741100032814
+        },
+        "analysis": {
+          "median": 276.06184300020686,
+          "min": 270.0562390018604,
+          "max": 298.2794039999135
+        }
+      },
+      "coverage_ms": [
+        16.098530999443028,
+        19.26741100032814,
+        15.274063000106253
+      ],
+      "first_sample_ms": {
+        "parse": 2.5252499981434084,
+        "extract": 420.56261700054165,
+        "coverage": 17.934170002263272,
+        "analysis": 275.26833600131795
+      }
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "repeated",
+      "count": 4000,
+      "source_bytes": 389515,
+      "source_sha256": "c66846a68591352ca8e499535a41b16c9682a55c41f7b911c44e05047213f402",
+      "source_records": 8000,
+      "parse_ms": [
+        6.2015319999773055,
+        7.402429000649136,
+        6.661657000222476
+      ],
+      "extract_ms": [
+        547.988037000323,
+        525.7675139982894,
+        679.3614090020128
+      ],
+      "analysis_ms": [
+        693.0854950005596,
+        784.3361480008753,
+        694.2134659984731
+      ],
+      "process_peak_rss_bytes": 94507008,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 6.661657000222476,
+          "min": 6.2015319999773055,
+          "max": 7.402429000649136
+        },
+        "extract": {
+          "median": 547.988037000323,
+          "min": 525.7675139982894,
+          "max": 679.3614090020128
+        },
+        "coverage": {
+          "median": 36.02481599955354,
+          "min": 34.85267799987923,
+          "max": 36.30928699931246
+        },
+        "analysis": {
+          "median": 694.2134659984731,
+          "min": 693.0854950005596,
+          "max": 784.3361480008753
+        }
+      },
+      "coverage_ms": [
+        36.30928699931246,
+        34.85267799987923,
+        36.02481599955354
+      ],
+      "first_sample_ms": {
+        "parse": 9.913470999890706,
+        "extract": 616.6808310008491,
+        "coverage": 32.936335999693256,
+        "analysis": 704.7699149989057
+      }
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "repeated",
+      "count": 8000,
+      "source_bytes": 783791,
+      "source_sha256": "35355acdba81e6705f1b0b11ee89fd13d13d823dfd831049b9fe37f0946b62b4",
+      "source_records": 16000,
+      "parse_ms": [
+        13.24164700054098,
+        12.623729999177158,
+        10.481604000233347
+      ],
+      "extract_ms": [
+        1554.952731999947,
+        1263.5936900005618,
+        1153.4307080000872
+      ],
+      "analysis_ms": [
+        1483.2044499999029,
+        1455.2841529985017,
+        1616.8571559974225
+      ],
+      "process_peak_rss_bytes": 105095168,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 12.623729999177158,
+          "min": 10.481604000233347,
+          "max": 13.24164700054098
+        },
+        "extract": {
+          "median": 1263.5936900005618,
+          "min": 1153.4307080000872,
+          "max": 1554.952731999947
+        },
+        "coverage": {
+          "median": 87.97314900220954,
+          "min": 62.73886200142442,
+          "max": 88.1827479970525
+        },
+        "analysis": {
+          "median": 1483.2044499999029,
+          "min": 1455.2841529985017,
+          "max": 1616.8571559974225
+        }
+      },
+      "coverage_ms": [
+        88.1827479970525,
+        62.73886200142442,
+        87.97314900220954
+      ],
+      "first_sample_ms": {
+        "parse": 14.096952996624168,
+        "extract": 1594.8970660028863,
+        "coverage": 62.22759099910036,
+        "analysis": 1432.8120960017259
+      }
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "repeated",
+      "count": 16000,
+      "source_bytes": 1584345,
+      "source_sha256": "1ed0880cb380cf87d2f54c1e72aeb80d0e01bd549e5c550a375430af2bdcb453",
+      "source_records": 32000,
+      "parse_ms": [
+        24.349197003175505,
+        24.123809998854995,
+        25.542989998939447
+      ],
+      "extract_ms": [
+        2675.001503997919,
+        2907.962506000331,
+        2791.7426330022863
+      ],
+      "analysis_ms": [
+        3350.2404489991022,
+        3360.0895759991545,
+        3170.3992459988513
+      ],
+      "process_peak_rss_bytes": 129503232,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 24.349197003175505,
+          "min": 24.123809998854995,
+          "max": 25.542989998939447
+        },
+        "extract": {
+          "median": 2791.7426330022863,
+          "min": 2675.001503997919,
+          "max": 2907.962506000331
+        },
+        "coverage": {
+          "median": 132.33208299789112,
+          "min": 131.2417410008493,
+          "max": 134.45089199740323
+        },
+        "analysis": {
+          "median": 3350.2404489991022,
+          "min": 3170.3992459988513,
+          "max": 3360.0895759991545
+        }
+      },
+      "coverage_ms": [
+        131.2417410008493,
+        134.45089199740323,
+        132.33208299789112
+      ],
+      "first_sample_ms": {
+        "parse": 31.43243600061396,
+        "extract": 3653.477010997449,
+        "coverage": 144.04803200159222,
+        "analysis": 3587.5895919998584
+      }
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "mixed-scale",
+      "count": 1000,
+      "source_bytes": 342963,
+      "source_sha256": "e36f3d3f70811e724ccba1ee5620890390c7a55b1b4f2d31c951bc13269e8686",
+      "source_records": 8000,
+      "parse_ms": [
+        6.227562000276521,
+        9.112052001000848,
+        5.428854998172028
+      ],
+      "extract_ms": [
+        704.1901820011844,
+        567.458583998814,
+        525.7095570013917
+      ],
+      "analysis_ms": [
+        851.0186149978836,
+        891.7983639985323,
+        944.8224840016337
+      ],
+      "process_peak_rss_bytes": 104783872,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 6.227562000276521,
+          "min": 5.428854998172028,
+          "max": 9.112052001000848
+        },
+        "extract": {
+          "median": 567.458583998814,
+          "min": 525.7095570013917,
+          "max": 704.1901820011844
+        },
+        "coverage": {
+          "median": 33.09805699973367,
+          "min": 29.196772000432247,
+          "max": 33.14551099902019
+        },
+        "analysis": {
+          "median": 891.7983639985323,
+          "min": 851.0186149978836,
+          "max": 944.8224840016337
+        }
+      },
+      "coverage_ms": [
+        29.196772000432247,
+        33.14551099902019,
+        33.09805699973367
+      ],
+      "first_sample_ms": {
+        "parse": 8.625321999716107,
+        "extract": 734.710164997523,
+        "coverage": 42.568316999677336,
+        "analysis": 989.788546001364
+      },
+      "instrumented": {
+        "elapsed_ms": 4390.289005998056,
+        "counts": {
+          "model_constructor": 6015,
+          "index_build": 1,
+          "index_lookups": 188,
+          "index_candidates": 8,
+          "non_exact_path_candidates": 0,
+          "section_evaluation": 14000,
+          "command_evaluation": 10000,
+          "cache_miss": 10000,
+          "cache_entries_written": 10000,
+          "field_mapping": 6000,
+          "source_inventory": 1,
+          "cache_hit": 4000,
+          "source_metadata": 1
+        },
+        "inclusive_ms": {
+          "model_constructor": 82.55151606135769,
+          "index_build": 92.66884400130948,
+          "command_evaluation": 1002.5208738152287,
+          "section_evaluation": 1382.9832109513518,
+          "field_mapping": 362.6125492301071,
+          "source_inventory": 1555.615465997107,
+          "source_metadata": 0.07099199865479022
+        },
+        "extraction_stages": {
+          "fortigate_section_index": 92.69541799949366,
+          "fortigate_typed_extraction": 1778.2843640015926,
+          "fortigate_source_evidence": 1555.6609820014273
+        },
+        "typed_objects": 6000,
+        "source_records": 8000
+      },
+      "instrumentation_ratio": 7.736756707529571
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "mixed-scale",
+      "count": 2000,
+      "source_bytes": 698963,
+      "source_sha256": "66a634e193665b7643005bd9b0673563aed7c70687dacf8e9f64c5062bbe43ea",
+      "source_records": 16000,
+      "parse_ms": [
+        14.485830997728044,
+        25.2377630022238,
+        15.00885900168214
+      ],
+      "extract_ms": [
+        1386.1378850015171,
+        1443.1272539986821,
+        1202.974298998015
+      ],
+      "analysis_ms": [
+        2139.6208999976807,
+        2043.2440060030785,
+        1880.7137660005537
+      ],
+      "process_peak_rss_bytes": 118992896,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 15.00885900168214,
+          "min": 14.485830997728044,
+          "max": 25.2377630022238
+        },
+        "extract": {
+          "median": 1386.1378850015171,
+          "min": 1202.974298998015,
+          "max": 1443.1272539986821
+        },
+        "coverage": {
+          "median": 68.16182200054755,
+          "min": 63.921376000507735,
+          "max": 69.52705799994874
+        },
+        "analysis": {
+          "median": 2043.2440060030785,
+          "min": 1880.7137660005537,
+          "max": 2139.6208999976807
+        }
+      },
+      "coverage_ms": [
+        63.921376000507735,
+        68.16182200054755,
+        69.52705799994874
+      ],
+      "first_sample_ms": {
+        "parse": 24.570454999775393,
+        "extract": 1565.92040599935,
+        "coverage": 78.49660900319577,
+        "analysis": 2130.424712999229
+      }
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "nested",
+      "count": 1000,
+      "source_bytes": 251887,
+      "source_sha256": "d6d8c8baaa93cc3c3a5711c7f490d77636d8c850519469ea9071dabe8634c1a3",
+      "source_records": 6000,
+      "parse_ms": [
+        5.504985998413758,
+        3.637961999629624,
+        3.3807690015237313
+      ],
+      "extract_ms": [
+        573.6906790007197,
+        372.86695999864605,
+        457.59034999719006
+      ],
+      "analysis_ms": [
+        604.9330710011418,
+        447.5830829978804,
+        517.0988899990334
+      ],
+      "process_peak_rss_bytes": 95821824,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 3.637961999629624,
+          "min": 3.3807690015237313,
+          "max": 5.504985998413758
+        },
+        "extract": {
+          "median": 457.59034999719006,
+          "min": 372.86695999864605,
+          "max": 573.6906790007197
+        },
+        "coverage": {
+          "median": 25.56942900264403,
+          "min": 24.973578001663554,
+          "max": 26.355196998338215
+        },
+        "analysis": {
+          "median": 517.0988899990334,
+          "min": 447.5830829978804,
+          "max": 604.9330710011418
+        }
+      },
+      "coverage_ms": [
+        26.355196998338215,
+        24.973578001663554,
+        25.56942900264403
+      ],
+      "first_sample_ms": {
+        "parse": 9.782126999198226,
+        "extract": 597.5737230000959,
+        "coverage": 24.94231500168098,
+        "analysis": 598.1344719984918
+      },
+      "instrumented": {
+        "elapsed_ms": 3320.071846999781,
+        "counts": {
+          "model_constructor": 6015,
+          "index_build": 1,
+          "index_lookups": 188,
+          "index_candidates": 2,
+          "non_exact_path_candidates": 0,
+          "section_evaluation": 12000,
+          "command_evaluation": 6000,
+          "cache_miss": 6000,
+          "cache_entries_written": 6000,
+          "field_mapping": 6000,
+          "source_inventory": 1,
+          "cache_hit": 6000,
+          "source_metadata": 1
+        },
+        "inclusive_ms": {
+          "model_constructor": 54.732519085519016,
+          "index_build": 373.6977279986604,
+          "command_evaluation": 497.85430912379525,
+          "section_evaluation": 753.0589647722081,
+          "field_mapping": 278.93898396359873,
+          "source_inventory": 634.3736599992553,
+          "source_metadata": 0.06163900252431631
+        },
+        "extraction_stages": {
+          "fortigate_section_index": 373.73428200226044,
+          "fortigate_typed_extraction": 1256.4715250009613,
+          "fortigate_source_evidence": 634.4008390005911
+        },
+        "typed_objects": 2000,
+        "source_records": 6000
+      },
+      "instrumentation_ratio": 7.255554770812297
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "nested",
+      "count": 2000,
+      "source_bytes": 505887,
+      "source_sha256": "38877528e73b98896aac0385a082991f7fb5cb0fc12817d357ab772c80eab151",
+      "source_records": 12000,
+      "parse_ms": [
+        15.102454999578185,
+        16.004534001694992,
+        13.51174099909258
+      ],
+      "extract_ms": [
+        1641.3093129995104,
+        1551.9360569996934,
+        1030.4075009989901
+      ],
+      "analysis_ms": [
+        2145.8240730025864,
+        1379.893313998764,
+        1154.8877869972785
+      ],
+      "process_peak_rss_bytes": 110723072,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 15.102454999578185,
+          "min": 13.51174099909258,
+          "max": 16.004534001694992
+        },
+        "extract": {
+          "median": 1551.9360569996934,
+          "min": 1030.4075009989901,
+          "max": 1641.3093129995104
+        },
+        "coverage": {
+          "median": 63.526499001454795,
+          "min": 55.5229080018762,
+          "max": 101.09951900085434
+        },
+        "analysis": {
+          "median": 1379.893313998764,
+          "min": 1154.8877869972785,
+          "max": 2145.8240730025864
+        }
+      },
+      "coverage_ms": [
+        101.09951900085434,
+        63.526499001454795,
+        55.5229080018762
+      ],
+      "first_sample_ms": {
+        "parse": 16.95045999804279,
+        "extract": 1437.959964001493,
+        "coverage": 75.8928859977459,
+        "analysis": 1266.9167629974254
+      }
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "auto",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "multi-vdom",
+      "count": 1000,
+      "source_bytes": 169488,
+      "source_sha256": "2a19844cda1cbe18b62e00389c05ddcbaa3bfab87dc1fe8f9db5261fd02b3132",
+      "source_records": 3000,
+      "parse_ms": [
+        4.310735999752069,
+        3.726663999259472,
+        1.5281889973266516
+      ],
+      "extract_ms": [
+        249.27539599957527,
+        239.48536600073567,
+        216.58114500314696
+      ],
+      "analysis_ms": [
+        432.679730001837,
+        472.16866499729804,
+        470.02275599879795
+      ],
+      "process_peak_rss_bytes": 79462400,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 3.726663999259472,
+          "min": 1.5281889973266516,
+          "max": 4.310735999752069
+        },
+        "extract": {
+          "median": 239.48536600073567,
+          "min": 216.58114500314696,
+          "max": 249.27539599957527
+        },
+        "coverage": {
+          "median": 14.674517002276843,
+          "min": 14.37272999828565,
+          "max": 16.16500100135454
+        },
+        "analysis": {
+          "median": 470.02275599879795,
+          "min": 432.679730001837,
+          "max": 472.16866499729804
+        }
+      },
+      "coverage_ms": [
+        16.16500100135454,
+        14.674517002276843,
+        14.37272999828565
+      ],
+      "first_sample_ms": {
+        "parse": 11.26581599964993,
+        "extract": 252.88087700027972,
+        "coverage": 12.559282000438543,
+        "analysis": 391.40040400161524
+      },
+      "instrumented": {
+        "elapsed_ms": 2831.058783998742,
+        "counts": {
+          "model_constructor": 3015,
+          "index_build": 1,
+          "index_lookups": 188,
+          "index_candidates": 3,
+          "non_exact_path_candidates": 0,
+          "section_evaluation": 6000,
+          "command_evaluation": 3000,
+          "cache_miss": 3000,
+          "cache_entries_written": 3000,
+          "field_mapping": 3000,
+          "source_inventory": 1,
+          "cache_hit": 3000,
+          "source_metadata": 1
+        },
+        "inclusive_ms": {
+          "model_constructor": 75.92303310229909,
+          "index_build": 43.88686599850189,
+          "command_evaluation": 477.40705504475045,
+          "section_evaluation": 740.0309558615845,
+          "field_mapping": 333.9846292146831,
+          "source_inventory": 502.7698199992301,
+          "source_metadata": 0.07516299956478179
+        },
+        "extraction_stages": {
+          "fortigate_section_index": 44.04113599957782,
+          "fortigate_typed_extraction": 1363.3413730021857,
+          "fortigate_source_evidence": 502.7944230023422
+        },
+        "typed_objects": 3000,
+        "source_records": 3000
+      },
+      "instrumentation_ratio": 11.821427051162889
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "off",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "repeated",
+      "count": 1000,
+      "source_bytes": 95395,
+      "source_sha256": "6cd35d0cbac87954247aab3da415b5fc7451ccc5c41e4bbde5ab1385c1c70a49",
+      "source_records": 2000,
+      "parse_ms": [
+        1.2751680005749222,
+        1.0392090007371735,
+        2.447810002195183
+      ],
+      "extract_ms": [
+        112.75541600116412,
+        221.75776699805283,
+        176.12958199970308
+      ],
+      "analysis_ms": [
+        184.48883699966245,
+        449.4408940008725,
+        198.84012799957418
+      ],
+      "process_peak_rss_bytes": 72429568,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 1.2751680005749222,
+          "min": 1.0392090007371735,
+          "max": 2.447810002195183
+        },
+        "extract": {
+          "median": 176.12958199970308,
+          "min": 112.75541600116412,
+          "max": 221.75776699805283
+        },
+        "coverage": {
+          "median": 10.570629998255754,
+          "min": 5.911665997700766,
+          "max": 18.65294100207393
+        },
+        "analysis": {
+          "median": 198.84012799957418,
+          "min": 184.48883699966245,
+          "max": 449.4408940008725
+        }
+      },
+      "coverage_ms": [
+        5.911665997700766,
+        18.65294100207393,
+        10.570629998255754
+      ],
+      "first_sample_ms": {
+        "parse": 1.203804997203406,
+        "extract": 153.0540200001269,
+        "coverage": 6.967006000195397,
+        "analysis": 247.5081330012472
+      }
+    }
+  },
+  {
+    "python": "3.14.10",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "native_mode": "off",
+    "command_evaluator": "python",
+    "measurement": {
+      "shape": "repeated",
+      "count": 4000,
+      "source_bytes": 389515,
+      "source_sha256": "c66846a68591352ca8e499535a41b16c9682a55c41f7b911c44e05047213f402",
+      "source_records": 8000,
+      "parse_ms": [
+        7.672873998672003,
+        4.919756000163034,
+        6.457813000452006
+      ],
+      "extract_ms": [
+        542.4960370000917,
+        552.8672450018348,
+        626.7403950005246
+      ],
+      "analysis_ms": [
+        662.8146309994918,
+        834.6215160017891,
+        720.7959919978748
+      ],
+      "process_peak_rss_bytes": 96174080,
+      "rss_is_peak": false,
+      "summary_ms": {
+        "parse": {
+          "median": 6.457813000452006,
+          "min": 4.919756000163034,
+          "max": 7.672873998672003
+        },
+        "extract": {
+          "median": 552.8672450018348,
+          "min": 542.4960370000917,
+          "max": 626.7403950005246
+        },
+        "coverage": {
+          "median": 34.23219500109553,
+          "min": 34.063925999362255,
+          "max": 35.915770997235086
+        },
+        "analysis": {
+          "median": 720.7959919978748,
+          "min": 662.8146309994918,
+          "max": 834.6215160017891
+        }
+      },
+      "coverage_ms": [
+        34.063925999362255,
+        35.915770997235086,
+        34.23219500109553
+      ],
+      "first_sample_ms": {
+        "parse": 17.638149998674635,
+        "extract": 782.5711980003689,
+        "coverage": 28.738970002450515,
+        "analysis": 672.9621320009755
+      }
+    }
+  }
+]

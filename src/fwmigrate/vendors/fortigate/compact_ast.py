@@ -136,6 +136,18 @@ class CompactFortiGateTree:
             return 0
         return int(self._storage.native.compact_memory_usage_bytes(self._storage.capsule))
 
+    def config_node(self, node_id: int) -> CompactConfigNode:
+        """Return a borrowed lazy config view by native node ID."""
+        self._storage.check()
+        return CompactConfigNode(self._storage, node_id)
+
+    def read_section_index_batch(self, offset: int, limit: int):
+        """Return (total records, bounded native index batch)."""
+        self._storage.check()
+        return self._storage.native.compact_read_section_index(
+            self._storage.capsule, offset, limit
+        )
+
     def __enter__(self) -> CompactFortiGateTree:
         self._storage.check()
         return self

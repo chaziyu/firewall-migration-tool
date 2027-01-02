@@ -7,6 +7,7 @@ namespace fwmigrate::fortigate::bindings {
 
 PyObject* PyParseFortiGateCompact(PyObject* self, PyObject* args);
 PyObject* PyCompactGetTopInfo(PyObject* self, PyObject* capsule);
+PyObject* PyCompactReadSectionIndex(PyObject* self, PyObject* args);
 PyObject* PyCompactGetConfigInfo(PyObject* self, PyObject* args);
 PyObject* PyCompactGetEditInfo(PyObject* self, PyObject* args);
 PyObject* PyCompactGetCommands(PyObject* self, PyObject* args);

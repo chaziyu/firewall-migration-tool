@@ -58,6 +58,7 @@ _REQUIRED_CALLABLES = {
     "fwmigrate.vendors.fortigate._fortigate_native": (
         "parse_fortigate_compact",
         "compact_get_top_info",
+        "compact_read_section_index",
         "compact_get_config_info",
         "compact_get_edit_info",
         "compact_get_commands",

@@ -1,0 +1,784 @@
+{
+  "schema_version": 1,
+  "python": "3.14.10 (main, Nov 11 2026, 00:18:44) [Clang 23.1.3 ]",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "hash_seed": null,
+  "warmup": 1,
+  "repeat": 3,
+  "cases": {
+    "identity_authentication_full.conf": {
+      "source_sha256": "991526186367282635b5a534aaca21f3bb1603790f847278c8d960246da3be2c",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 0.5859890006831847,
+        "p95_ms": 0.6456169976445381,
+        "samples_ms": [
+          0.6456169976445381,
+          0.5859890006831847,
+          0.5107619981572498
+        ],
+        "python_heap_peak_bytes": 56228,
+        "process_rss_bytes": 91656192
+      },
+      "preview_deferred": {
+        "median_ms": 0.49855199904413894,
+        "p95_ms": 0.5431019999377895,
+        "samples_ms": [
+          0.5431019999377895,
+          0.49855199904413894,
+          0.4065489993081428
+        ],
+        "python_heap_peak_bytes": 37374,
+        "process_rss_bytes": 91701248
+      },
+      "detail_addresses": {
+        "median_ms": 0.005697002052329481,
+        "p95_ms": 0.008619001164333895,
+        "samples_ms": [
+          0.008619001164333895,
+          0.005697002052329481,
+          0.004045999958179891
+        ],
+        "python_heap_peak_bytes": 504,
+        "process_rss_bytes": 91701248
+      },
+      "detail_policies": {
+        "median_ms": 0.003778000973397866,
+        "p95_ms": 0.004508001438807696,
+        "samples_ms": [
+          0.004508001438807696,
+          0.0033800024539232254,
+          0.003778000973397866
+        ],
+        "python_heap_peak_bytes": 376,
+        "process_rss_bytes": 91701248
+      },
+      "detail_source_inventory": {
+        "median_ms": 0.1932279992615804,
+        "p95_ms": 0.20513100025709718,
+        "samples_ms": [
+          0.20513100025709718,
+          0.1932279992615804,
+          0.191068000276573
+        ],
+        "python_heap_peak_bytes": 23582,
+        "process_rss_bytes": 91709440
+      },
+      "excel_fast": {
+        "median_ms": 12.95998799832887,
+        "p95_ms": 13.31539199964027,
+        "samples_ms": [
+          12.82516100036446,
+          13.31539199964027,
+          12.95998799832887
+        ],
+        "python_heap_peak_bytes": 448542,
+        "process_rss_bytes": 92364800
+      },
+      "excel_full": {
+        "median_ms": 18.023323002125835,
+        "p95_ms": 18.054850999760674,
+        "samples_ms": [
+          18.023323002125835,
+          17.33071399939945,
+          18.054850999760674
+        ],
+        "python_heap_peak_bytes": 491792,
+        "process_rss_bytes": 92618752
+      }
+    },
+    "multi_vendor_explicit.conf": {
+      "source_sha256": "5bc255860e2ad025b0ea03aa1ed06650037398fc908e61c85d62ace3fa684843",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 3.008710998983588,
+        "p95_ms": 3.400837002118351,
+        "samples_ms": [
+          1.6400950007664505,
+          3.400837002118351,
+          3.008710998983588
+        ],
+        "python_heap_peak_bytes": 95118,
+        "process_rss_bytes": 94883840
+      },
+      "preview_deferred": {
+        "median_ms": 0.6863020025775768,
+        "p95_ms": 3.236961001675809,
+        "samples_ms": [
+          3.236961001675809,
+          0.6863020025775768,
+          0.5610759981209412
+        ],
+        "python_heap_peak_bytes": 45431,
+        "process_rss_bytes": 94883840
+      },
+      "detail_addresses": {
+        "median_ms": 0.2537539985496551,
+        "p95_ms": 0.40076699951896444,
+        "samples_ms": [
+          0.40076699951896444,
+          0.2537539985496551,
+          0.1847790008469019
+        ],
+        "python_heap_peak_bytes": 9798,
+        "process_rss_bytes": 94883840
+      },
+      "detail_policies": {
+        "median_ms": 0.0697879986546468,
+        "p95_ms": 0.07980800000950694,
+        "samples_ms": [
+          0.07980800000950694,
+          0.0697879986546468,
+          0.06782299897167832
+        ],
+        "python_heap_peak_bytes": 9922,
+        "process_rss_bytes": 94883840
+      },
+      "detail_source_inventory": {
+        "median_ms": 0.29516900031012483,
+        "p95_ms": 0.29610799902002327,
+        "samples_ms": [
+          0.29516900031012483,
+          0.2750980020209681,
+          0.29610799902002327
+        ],
+        "python_heap_peak_bytes": 36650,
+        "process_rss_bytes": 94883840
+      },
+      "excel_fast": {
+        "median_ms": 21.35653299774276,
+        "p95_ms": 23.081178002030356,
+        "samples_ms": [
+          21.35653299774276,
+          23.081178002030356,
+          19.70960499966168
+        ],
+        "python_heap_peak_bytes": 494069,
+        "process_rss_bytes": 94883840
+      },
+      "excel_full": {
+        "median_ms": 27.25557099984144,
+        "p95_ms": 30.966547998104943,
+        "samples_ms": [
+          27.066672999353614,
+          27.25557099984144,
+          30.966547998104943
+        ],
+        "python_heap_peak_bytes": 610190,
+        "process_rss_bytes": 94908416
+      }
+    },
+    "p0_edge_cases.conf": {
+      "source_sha256": "904dfa9c0228b66ac15f380feaa12be3f06886cb2c2272e8c03d4a95986a0411",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 0.8778960000199731,
+        "p95_ms": 1.0063749978144187,
+        "samples_ms": [
+          1.0063749978144187,
+          0.8778960000199731,
+          0.8554999985790346
+        ],
+        "python_heap_peak_bytes": 66736,
+        "process_rss_bytes": 95129600
+      },
+      "preview_deferred": {
+        "median_ms": 0.44882099973619916,
+        "p95_ms": 0.4994000009901356,
+        "samples_ms": [
+          0.4994000009901356,
+          0.44882099973619916,
+          0.42328400013502687
+        ],
+        "python_heap_peak_bytes": 39814,
+        "process_rss_bytes": 95129600
+      },
+      "detail_addresses": {
+        "median_ms": 0.18272699890076183,
+        "p95_ms": 0.18800399993779138,
+        "samples_ms": [
+          0.18272699890076183,
+          0.18800399993779138,
+          0.11561400242499076
+        ],
+        "python_heap_peak_bytes": 7510,
+        "process_rss_bytes": 95129600
+      },
+      "detail_policies": {
+        "median_ms": 0.04509299833443947,
+        "p95_ms": 0.06803600263083354,
+        "samples_ms": [
+          0.06803600263083354,
+          0.04509299833443947,
+          0.039184000343084335
+        ],
+        "python_heap_peak_bytes": 5753,
+        "process_rss_bytes": 95129600
+      },
+      "detail_source_inventory": {
+        "median_ms": 2.437530998577131,
+        "p95_ms": 2.6122540002688766,
+        "samples_ms": [
+          2.437530998577131,
+          2.6122540002688766,
+          0.3445369984547142
+        ],
+        "python_heap_peak_bytes": 22023,
+        "process_rss_bytes": 95129600
+      },
+      "excel_fast": {
+        "median_ms": 19.366701002581976,
+        "p95_ms": 20.55526600088342,
+        "samples_ms": [
+          18.408976000500843,
+          20.55526600088342,
+          19.366701002581976
+        ],
+        "python_heap_peak_bytes": 504933,
+        "process_rss_bytes": 95264768
+      },
+      "excel_full": {
+        "median_ms": 25.810240000282647,
+        "p95_ms": 26.291997000953415,
+        "samples_ms": [
+          25.810240000282647,
+          21.158708997973008,
+          26.291997000953415
+        ],
+        "python_heap_peak_bytes": 547650,
+        "process_rss_bytes": 95473664
+      }
+    },
+    "p0_migration_critical.conf": {
+      "source_sha256": "781634b06cdfaff84b53cf2d5195ded38a27678d63b7450238cf2b73a635613f",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 3.008494997629896,
+        "p95_ms": 6.296424999163719,
+        "samples_ms": [
+          1.569045998621732,
+          3.008494997629896,
+          6.296424999163719
+        ],
+        "python_heap_peak_bytes": 115632,
+        "process_rss_bytes": 95543296
+      },
+      "preview_deferred": {
+        "median_ms": 0.7510779978474602,
+        "p95_ms": 3.6763460011570714,
+        "samples_ms": [
+          0.6686710003123153,
+          3.6763460011570714,
+          0.7510779978474602
+        ],
+        "python_heap_peak_bytes": 55003,
+        "process_rss_bytes": 95543296
+      },
+      "detail_addresses": {
+        "median_ms": 0.23045499983709306,
+        "p95_ms": 0.8755700000619981,
+        "samples_ms": [
+          0.8755700000619981,
+          0.23045499983709306,
+          0.18636600361787714
+        ],
+        "python_heap_peak_bytes": 8623,
+        "process_rss_bytes": 95543296
+      },
+      "detail_policies": {
+        "median_ms": 0.06644099994446151,
+        "p95_ms": 0.13776600098935887,
+        "samples_ms": [
+          0.13776600098935887,
+          0.06644099994446151,
+          0.06295200000749901
+        ],
+        "python_heap_peak_bytes": 9895,
+        "process_rss_bytes": 95543296
+      },
+      "detail_source_inventory": {
+        "median_ms": 0.42603899782989174,
+        "p95_ms": 1.3228589996288065,
+        "samples_ms": [
+          0.42603899782989174,
+          0.4163689991401043,
+          1.3228589996288065
+        ],
+        "python_heap_peak_bytes": 53775,
+        "process_rss_bytes": 95547392
+      },
+      "excel_fast": {
+        "median_ms": 38.710337998054456,
+        "p95_ms": 40.67803100042511,
+        "samples_ms": [
+          22.75522800118779,
+          40.67803100042511,
+          38.710337998054456
+        ],
+        "python_heap_peak_bytes": 521225,
+        "process_rss_bytes": 95547392
+      },
+      "excel_full": {
+        "median_ms": 34.331543000007514,
+        "p95_ms": 48.74447600013809,
+        "samples_ms": [
+          34.331543000007514,
+          33.71776700078044,
+          48.74447600013809
+        ],
+        "python_heap_peak_bytes": 662283,
+        "process_rss_bytes": 95576064
+      }
+    },
+    "r1-managed-switch-topology": {
+      "source_sha256": "b6dfaab540c3741492fe74310175d1bae98eebf007d321caf12d8873c150f383",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 14.561362000677036,
+        "p95_ms": 174.91441699894494,
+        "samples_ms": [
+          174.91441699894494,
+          14.561362000677036,
+          12.280676000955282
+        ],
+        "python_heap_peak_bytes": 760761,
+        "process_rss_bytes": 96923648
+      },
+      "preview_deferred": {
+        "median_ms": 8.074716999544762,
+        "p95_ms": 8.396155000809813,
+        "samples_ms": [
+          8.074716999544762,
+          5.125973002577666,
+          8.396155000809813
+        ],
+        "python_heap_peak_bytes": 551973,
+        "process_rss_bytes": 96923648
+      },
+      "detail_addresses": {
+        "median_ms": 0.004043999069835991,
+        "p95_ms": 0.006172002031235024,
+        "samples_ms": [
+          0.006172002031235024,
+          0.004043999069835991,
+          0.003392000508029014
+        ],
+        "python_heap_peak_bytes": 504,
+        "process_rss_bytes": 96923648
+      },
+      "detail_policies": {
+        "median_ms": 0.002959000994451344,
+        "p95_ms": 0.002993001544382423,
+        "samples_ms": [
+          0.002959000994451344,
+          0.002993001544382423,
+          0.0025649969757068902
+        ],
+        "python_heap_peak_bytes": 376,
+        "process_rss_bytes": 96923648
+      },
+      "detail_source_inventory": {
+        "median_ms": 1.5769490019010846,
+        "p95_ms": 2.941824001027271,
+        "samples_ms": [
+          1.5769490019010846,
+          2.941824001027271,
+          1.540938999823993
+        ],
+        "python_heap_peak_bytes": 211316,
+        "process_rss_bytes": 96931840
+      },
+      "excel_fast": {
+        "median_ms": 28.865944001154276,
+        "p95_ms": 31.079824999324046,
+        "samples_ms": [
+          31.079824999324046,
+          22.385923999536317,
+          28.865944001154276
+        ],
+        "python_heap_peak_bytes": 747040,
+        "process_rss_bytes": 96931840
+      },
+      "excel_full": {
+        "median_ms": 42.56700800033286,
+        "p95_ms": 46.01284899763414,
+        "samples_ms": [
+          46.01284899763414,
+          42.56700800033286,
+          39.89757100134739
+        ],
+        "python_heap_peak_bytes": 1176462,
+        "process_rss_bytes": 96931840
+      }
+    },
+    "validation-empty": {
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 0.16722799773560837,
+        "p95_ms": 0.16944999879342504,
+        "samples_ms": [
+          0.16722799773560837,
+          0.16944999879342504,
+          0.1381980000587646
+        ],
+        "python_heap_peak_bytes": 21254,
+        "process_rss_bytes": 96931840
+      },
+      "preview_deferred": {
+        "median_ms": 0.13055499948677607,
+        "p95_ms": 0.146874001075048,
+        "samples_ms": [
+          0.146874001075048,
+          0.13055499948677607,
+          0.12334399798419327
+        ],
+        "python_heap_peak_bytes": 21254,
+        "process_rss_bytes": 96931840
+      },
+      "detail_addresses": {
+        "median_ms": 0.0043340005504433066,
+        "p95_ms": 0.006557998858625069,
+        "samples_ms": [
+          0.006557998858625069,
+          0.0043340005504433066,
+          0.003659999492811039
+        ],
+        "python_heap_peak_bytes": 504,
+        "process_rss_bytes": 96931840
+      },
+      "detail_policies": {
+        "median_ms": 0.002839999069692567,
+        "p95_ms": 0.0032150019251275808,
+        "samples_ms": [
+          0.0032150019251275808,
+          0.002839999069692567,
+          0.0026669986255001277
+        ],
+        "python_heap_peak_bytes": 376,
+        "process_rss_bytes": 96931840
+      },
+      "detail_source_inventory": {
+        "median_ms": 0.0038610014598816633,
+        "p95_ms": 0.005208003130974248,
+        "samples_ms": [
+          0.005208003130974248,
+          0.0038610014598816633,
+          0.003635999746620655
+        ],
+        "python_heap_peak_bytes": 544,
+        "process_rss_bytes": 96931840
+      },
+      "excel_fast": {
+        "median_ms": 9.855571999651147,
+        "p95_ms": 9.878597997158067,
+        "samples_ms": [
+          9.878597997158067,
+          9.855571999651147,
+          8.47053799952846
+        ],
+        "python_heap_peak_bytes": 424970,
+        "process_rss_bytes": 96931840
+      },
+      "excel_full": {
+        "median_ms": 13.764215000264812,
+        "p95_ms": 14.450777998717967,
+        "samples_ms": [
+          14.450777998717967,
+          8.676155001012376,
+          13.764215000264812
+        ],
+        "python_heap_peak_bytes": 456396,
+        "process_rss_bytes": 96931840
+      }
+    },
+    "validation-edge-unknown": {
+      "source_sha256": "294192ae10138de7e0db1378e3e6dbde4404ada91b925d5c8d942055c3d9163c",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 0.92918600057601,
+        "p95_ms": 3.2038370009104256,
+        "samples_ms": [
+          0.7249379996210337,
+          3.2038370009104256,
+          0.92918600057601
+        ],
+        "python_heap_peak_bytes": 57072,
+        "process_rss_bytes": 96935936
+      },
+      "preview_deferred": {
+        "median_ms": 0.49332099661114626,
+        "p95_ms": 1.5777070002513938,
+        "samples_ms": [
+          1.5777070002513938,
+          0.49332099661114626,
+          0.3599240008043125
+        ],
+        "python_heap_peak_bytes": 40138,
+        "process_rss_bytes": 96935936
+      },
+      "detail_addresses": {
+        "median_ms": 0.11844300024677068,
+        "p95_ms": 0.35065300107817166,
+        "samples_ms": [
+          0.35065300107817166,
+          0.10722899969550781,
+          0.11844300024677068
+        ],
+        "python_heap_peak_bytes": 7092,
+        "process_rss_bytes": 96935936
+      },
+      "detail_policies": {
+        "median_ms": 0.05619100193143822,
+        "p95_ms": 0.13548400238505565,
+        "samples_ms": [
+          0.05018200317863375,
+          0.13548400238505565,
+          0.05619100193143822
+        ],
+        "python_heap_peak_bytes": 5721,
+        "process_rss_bytes": 96935936
+      },
+      "detail_source_inventory": {
+        "median_ms": 0.10302200098522007,
+        "p95_ms": 0.11054000060539693,
+        "samples_ms": [
+          0.11054000060539693,
+          0.10302200098522007,
+          0.10145299893338233
+        ],
+        "python_heap_peak_bytes": 12030,
+        "process_rss_bytes": 96935936
+      },
+      "excel_fast": {
+        "median_ms": 17.764451000402914,
+        "p95_ms": 20.064157997694565,
+        "samples_ms": [
+          20.064157997694565,
+          17.550143998960266,
+          17.764451000402914
+        ],
+        "python_heap_peak_bytes": 494913,
+        "process_rss_bytes": 96935936
+      },
+      "excel_full": {
+        "median_ms": 25.02702399942791,
+        "p95_ms": 27.51474900287576,
+        "samples_ms": [
+          25.02702399942791,
+          21.046609999757493,
+          27.51474900287576
+        ],
+        "python_heap_peak_bytes": 538270,
+        "process_rss_bytes": 96935936
+      }
+    },
+    "validation-edge-746": {
+      "source_sha256": "3f26d27353618cd0f28cd92bb05e5b10c2174ebb7412643e7217eba26984f7d3",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 2.8083600009267684,
+        "p95_ms": 3.6586530004569795,
+        "samples_ms": [
+          2.8083600009267684,
+          2.1082649982417934,
+          3.6586530004569795
+        ],
+        "python_heap_peak_bytes": 64028,
+        "process_rss_bytes": 96935936
+      },
+      "preview_deferred": {
+        "median_ms": 0.5661789982696064,
+        "p95_ms": 0.61495800036937,
+        "samples_ms": [
+          0.61495800036937,
+          0.5467600021802355,
+          0.5661789982696064
+        ],
+        "python_heap_peak_bytes": 47477,
+        "process_rss_bytes": 96935936
+      },
+      "detail_addresses": {
+        "median_ms": 0.09924499681801535,
+        "p95_ms": 0.13271399802761152,
+        "samples_ms": [
+          0.13271399802761152,
+          0.09924499681801535,
+          0.09304600098403171
+        ],
+        "python_heap_peak_bytes": 7092,
+        "process_rss_bytes": 96935936
+      },
+      "detail_policies": {
+        "median_ms": 0.04259100023773499,
+        "p95_ms": 0.05073500142316334,
+        "samples_ms": [
+          0.05073500142316334,
+          0.04259100023773499,
+          0.03707100040628575
+        ],
+        "python_heap_peak_bytes": 5721,
+        "process_rss_bytes": 96935936
+      },
+      "detail_source_inventory": {
+        "median_ms": 0.11079300020355731,
+        "p95_ms": 0.21103499966557138,
+        "samples_ms": [
+          0.21103499966557138,
+          0.11079300020355731,
+          0.10100000145030208
+        ],
+        "python_heap_peak_bytes": 12031,
+        "process_rss_bytes": 96935936
+      },
+      "excel_fast": {
+        "median_ms": 23.917725000501378,
+        "p95_ms": 27.576468000916066,
+        "samples_ms": [
+          27.576468000916066,
+          23.917725000501378,
+          23.49176400093711
+        ],
+        "python_heap_peak_bytes": 499495,
+        "process_rss_bytes": 96935936
+      },
+      "excel_full": {
+        "median_ms": 24.842290000378853,
+        "p95_ms": 28.735179999785032,
+        "samples_ms": [
+          28.735179999785032,
+          22.759028997825226,
+          24.842290000378853
+        ],
+        "python_heap_peak_bytes": 542865,
+        "process_rss_bytes": 96935936
+      }
+    },
+    "validation-native-backup": {
+      "source_sha256": "d9090081a86c6c78163c4a141b2b9541a22a8ee33296a3aca48af9dff3cb2bc0",
+      "work_counts": {
+        "context.ValidationIssueIndex": 1,
+        "context.policy_nat_entries": 1,
+        "transformer.classify_address": 0,
+        "result.calculate_coverage": 0
+      },
+      "preview_full": {
+        "median_ms": 1.0443040009704418,
+        "p95_ms": 2.158225997845875,
+        "samples_ms": [
+          2.158225997845875,
+          1.0443040009704418,
+          0.6967619992792606
+        ],
+        "python_heap_peak_bytes": 51420,
+        "process_rss_bytes": 97001472
+      },
+      "preview_deferred": {
+        "median_ms": 0.7602989971928764,
+        "p95_ms": 2.0072189981874544,
+        "samples_ms": [
+          2.0072189981874544,
+          0.7602989971928764,
+          0.4687650034611579
+        ],
+        "python_heap_peak_bytes": 43901,
+        "process_rss_bytes": 97001472
+      },
+      "detail_addresses": {
+        "median_ms": 0.04203099888400175,
+        "p95_ms": 0.04778299989993684,
+        "samples_ms": [
+          0.04778299989993684,
+          0.04203099888400175,
+          0.03288699736003764
+        ],
+        "python_heap_peak_bytes": 5089,
+        "process_rss_bytes": 97001472
+      },
+      "detail_policies": {
+        "median_ms": 0.002624998160172254,
+        "p95_ms": 0.0034090007829945534,
+        "samples_ms": [
+          0.0034090007829945534,
+          0.002624998160172254,
+          0.0021859996195416898
+        ],
+        "python_heap_peak_bytes": 376,
+        "process_rss_bytes": 97001472
+      },
+      "detail_source_inventory": {
+        "median_ms": 0.10855000073206611,
+        "p95_ms": 0.1463859989598859,
+        "samples_ms": [
+          0.1463859989598859,
+          0.10855000073206611,
+          0.09834099910221994
+        ],
+        "python_heap_peak_bytes": 11086,
+        "process_rss_bytes": 97001472
+      },
+      "excel_fast": {
+        "median_ms": 16.15539700287627,
+        "p95_ms": 16.88528899830999,
+        "samples_ms": [
+          13.121012001647614,
+          16.15539700287627,
+          16.88528899830999
+        ],
+        "python_heap_peak_bytes": 459813,
+        "process_rss_bytes": 97001472
+      },
+      "excel_full": {
+        "median_ms": 21.36294599768007,
+        "p95_ms": 23.39631500217365,
+        "samples_ms": [
+          23.39631500217365,
+          21.36294599768007,
+          19.144166002661223
+        ],
+        "python_heap_peak_bytes": 503295,
+        "process_rss_bytes": 97001472
+      }
+    }
+  }
+}

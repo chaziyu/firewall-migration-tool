@@ -39,44 +39,24 @@ class SectionIndex:
     def build(cls, tree: CompactFortiGateTree) -> SectionIndex:
         entries: list[IndexedConfig] = []
         grouped: dict[str, list[IndexedConfig]] = {}
-        pending = [
-            (node, "vdom", "root", None, (), ())
-            for node in reversed(tree.configs)
-        ]
-        while pending:
-            node, scope, vdom, parent_path, parents, cli_path = pending.pop()
-            name = node.name
-            if name == "global":
-                pending.extend(
-                    (child, "global", None, None, (), (*cli_path, "global"))
-                    for child in reversed(node.children)
+        offset = 0
+        total = 0
+        while offset < total or offset == 0:
+            total, batch = tree.read_section_index_batch(offset, 256)
+            for node_id, path, scope, vdom, parents, cli_path in batch:
+                entry = IndexedConfig(
+                    tree.config_node(node_id),
+                    path,
+                    scope,
+                    vdom,
+                    tuple(parents),
+                    tuple(cli_path),
                 )
-                continue
-            if name == "vdom":
-                pending.extend(
-                    (child, "vdom", edit.name, None, (), (*cli_path, "vdom", edit.name))
-                    for edit in reversed(node.edits)
-                    for child in reversed(edit.children)
-                )
-                continue
-
-            path = f"{parent_path} {name}" if parent_path else name
-            cli = (*cli_path, name)
-            entry = IndexedConfig(node, path, scope, vdom, parents, cli)
-            entries.append(entry)
-            grouped.setdefault(path, []).append(entry)
-
-            # Inventory visits edit children before direct config children.
-            # Push in reverse order to preserve that traversal in the stack.
-            pending.extend(
-                (child, scope, vdom, path, parents, cli)
-                for child in reversed(node.children)
-            )
-            pending.extend(
-                (child, scope, vdom, path, (*parents, edit.name), (*cli, edit.name))
-                for edit in reversed(node.edits)
-                for child in reversed(edit.children)
-            )
+                entries.append(entry)
+                grouped.setdefault(path, []).append(entry)
+            offset += len(batch)
+            if not batch:
+                break
 
         return cls(
             tuple(entries),

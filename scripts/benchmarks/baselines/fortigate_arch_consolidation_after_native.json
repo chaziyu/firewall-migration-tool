@@ -1,0 +1,96 @@
+{
+  "environment": {
+    "arch": "x86_64",
+    "compiler": "/usr/bin/x86_64-linux-gnu-g++-14\nc++ (Debian 14.2.0-19) 14.2.0",
+    "ext_suffix": ".cpython-314-x86_64-linux-gnu.so",
+    "module_origin": "/workspace/firewall-migration-tool/src/fwmigrate/vendors/fortigate/_fortigate_native.cpython-314-x86_64-linux-gnu.so",
+    "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python_version": "3.14.10 (main, Nov 11 2026, 00:18:44) [Clang 23.1.3 ]"
+  },
+  "exports": [
+    "compact_get_commands",
+    "compact_get_comments",
+    "compact_get_config_info",
+    "compact_get_edit_info",
+    "compact_get_top_info",
+    "compact_get_unknown_commands",
+    "compact_memory_usage_bytes",
+    "compact_read_section_index",
+    "compact_release",
+    "parse_fortigate_compact"
+  ],
+  "parity": {
+    "compact_preserves_top_unknown_flag": true,
+    "parser_public_vs_native_match": true
+  },
+  "workloads": {
+    "mixed_scale_1000": {
+      "compact_native_bytes": 2703075,
+      "parse_compact": {
+        "max_ms": 11.2573,
+        "mean_ms": 10.263,
+        "median_ms": 10.0346,
+        "min_ms": 9.497
+      },
+      "parse_compact_peak_py_bytes": 536,
+      "process_rss_bytes": 26218496,
+      "source_bytes": 396027
+    },
+    "multi_vdom_2000": {
+      "compact_native_bytes": 2222974,
+      "parse_compact": {
+        "max_ms": 15.0486,
+        "mean_ms": 10.1613,
+        "median_ms": 8.3769,
+        "min_ms": 7.0583
+      },
+      "parse_compact_peak_py_bytes": 536,
+      "process_rss_bytes": 27013120,
+      "source_bytes": 342168
+    },
+    "python_command_evaluation": {
+      "large_group": {
+        "command_count": 1,
+        "peak_python_bytes": 16896,
+        "timing": {
+          "max_ms": 0.0088,
+          "mean_ms": 0.0078,
+          "median_ms": 0.0076,
+          "min_ms": 0.0071
+        }
+      },
+      "primitive": {
+        "command_count": 5000,
+        "peak_python_bytes": 1123,
+        "timing": {
+          "max_ms": 7.18,
+          "mean_ms": 5.6911,
+          "median_ms": 6.0637,
+          "min_ms": 3.8297
+        }
+      },
+      "repeated_edit": {
+        "command_count": 2000,
+        "peak_python_bytes": 26019,
+        "timing": {
+          "max_ms": 9.8083,
+          "mean_ms": 7.7418,
+          "median_ms": 7.5783,
+          "min_ms": 5.8387
+        }
+      }
+    },
+    "quoted_long_1000": {
+      "compact_native_bytes": 813559,
+      "parse_compact": {
+        "max_ms": 1.6499,
+        "mean_ms": 1.3786,
+        "median_ms": 1.3513,
+        "min_ms": 1.1345
+      },
+      "parse_compact_peak_py_bytes": 536,
+      "process_rss_bytes": 27013120,
+      "source_bytes": 187807
+    }
+  }
+}
