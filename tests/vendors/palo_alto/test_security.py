@@ -48,7 +48,7 @@ def test_known_secret_classes_never_reach_source_or_report_surfaces():
     workbook_values = " ".join(str(cell.value) for sheet in workbook.worksheets for row in sheet.iter_rows() for cell in row)
     surfaces = (
         result.config.model_dump_json(), str(result.config.source_inventory), str(result.config.extraction_issues),
-        str(result.derived), str(result.validation), str(preview), workbook_values,
+        str(result.relationships), str(result.transformations), str(result.validation), str(preview), workbook_values,
     )
     assert all(secret not in " ".join(surfaces) for secret in secrets)
     assert result.config.identity.local_users[0].password_configured is True
