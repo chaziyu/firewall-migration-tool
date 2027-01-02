@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-from ...model.config import FortiGateConfig
-from ...derived import DerivedViews
+from ...extraction.result import ExtractionResult
 from ..models import FindingCode, ValidationEvidence, ValidationFinding, ValidationSeverity
 
 
 
-def validate_source_identity(config: FortiGateConfig, derived: DerivedViews):
-    typed_inventory = derived.typed_source_inventory
-    identity_index = derived.typed_source_identity_index
-    if typed_inventory is None or identity_index is None:
-        raise ValueError("FortiGate derived views lack source inventory")
+def validate_source_identity(extracted: ExtractionResult):
+    typed_inventory = extracted.typed_inventory
+    identity_index = extracted.identity_index
     for identity, candidates in identity_index.items():
         if len(candidates) > 1:
             yield ValidationFinding(FindingCode.SOURCE_IDENTITY,

@@ -94,13 +94,19 @@ def test_duplicate_vdom_sections_remain_ambiguous():
     assert any("duplicate" in reason for _, _, reason in result.native_backup_rejections)
 
 
-def test_native_evidence_name_lookups_do_not_grow_per_vdom():
-    class CountingNames(dict):
+def test_native_index_path_calls_do_not_grow_per_vdom():
+    class CountingTree:
         calls = 0
 
-        def get(self, key, default=None):
+        def __init__(self, tree):
+            self.tree = tree
+
+        def __getattr__(self, name):
+            return getattr(self.tree, name)
+
+        def iter_indexed_records(self, path=None, *, batch_size=256):
             self.calls += 1
-            return super().get(key, default)
+            yield from self.tree.iter_indexed_records(path, batch_size=batch_size)
 
     def lookup_count(domains):
         source = (HEADER.replace(":vdom=0:", ":vdom=1:")
@@ -110,10 +116,10 @@ def test_native_evidence_name_lookups_do_not_grow_per_vdom():
         tree = parse_fortigate_config(source)
         try:
             index = SectionIndex.build(tree)
-            names = CountingNames(index.by_path)
-            result = capture_source_metadata(tree, index=replace(index, by_path=names))
+            counted_tree = CountingTree(tree)
+            result = capture_source_metadata(tree, index=replace(index, tree=counted_tree))
             assert len(result.native_backup_vdoms) == domains
-            return names.calls
+            return counted_tree.calls
         finally:
             release = getattr(tree, "release", None)
             if callable(release):

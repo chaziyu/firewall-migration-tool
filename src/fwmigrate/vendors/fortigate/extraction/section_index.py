@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
-from types import MappingProxyType
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ..compact_ast import CompactConfigNode, CompactFortiGateTree
@@ -30,85 +29,61 @@ class IndexedConfig:
 
 @dataclass(frozen=True, slots=True)
 class SectionIndex:
-    """Extraction-scoped index. Node views expire when the tree is released."""
+    """Extraction-scoped adapter over the native bounded section index."""
 
-    entries: tuple[IndexedConfig, ...]
-    by_path: Mapping[str, tuple[IndexedConfig, ...]]
+    tree: CompactFortiGateTree
+    paths: tuple[str, ...]
+    record_count: int
+    _entry_cache: dict[int, IndexedConfig] = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def build(cls, tree: CompactFortiGateTree) -> SectionIndex:
-        entries: list[IndexedConfig] = []
-        grouped: dict[str, list[IndexedConfig]] = {}
-        pending = [
-            (node, "vdom", "root", None, (), ())
-            for node in reversed(tree.configs)
-        ]
-        while pending:
-            node, scope, vdom, parent_path, parents, cli_path = pending.pop()
-            name = node.name
-            if name == "global":
-                pending.extend(
-                    (child, "global", None, None, (), (*cli_path, "global"))
-                    for child in reversed(node.children)
-                )
-                continue
-            if name == "vdom":
-                pending.extend(
-                    (child, "vdom", edit.name, None, (), (*cli_path, "vdom", edit.name))
-                    for edit in reversed(node.edits)
-                    for child in reversed(edit.children)
-                )
-                continue
+        return cls(tree, tree.section_paths(), tree.indexed_section_count())
 
-            path = f"{parent_path} {name}" if parent_path else name
-            cli = (*cli_path, name)
-            entry = IndexedConfig(node, path, scope, vdom, parents, cli)
-            entries.append(entry)
-            grouped.setdefault(path, []).append(entry)
+    @property
+    def entries(self) -> tuple[IndexedConfig, ...]:
+        """Compatibility view; inventory consumers should use iter_inventory()."""
+        return tuple(self.iter_inventory())
 
-            # Inventory visits edit children before direct config children.
-            # Push in reverse order to preserve that traversal in the stack.
-            pending.extend(
-                (child, scope, vdom, path, parents, cli)
-                for child in reversed(node.children)
-            )
-            pending.extend(
-                (child, scope, vdom, path, (*parents, edit.name), (*cli, edit.name))
-                for edit in reversed(node.edits)
-                for child in reversed(edit.children)
-            )
-
-        return cls(
-            tuple(entries),
-            MappingProxyType({path: tuple(items) for path, items in grouped.items()}),
-        )
+    def iter_inventory(self, *, batch_size: int = 256) -> Iterator[IndexedConfig]:
+        for row in self.tree.iter_indexed_records(batch_size=batch_size):
+            yield self._entry_for(row)
 
     def get(self, path: str) -> tuple[IndexedConfig, ...]:
-        return self.by_path.get(path, ())
+        return tuple(self._entry_for(row) for row in self.tree.iter_indexed_records(path))
+
+    def _entry_for(self, row: tuple) -> IndexedConfig:
+        node = row[0]
+        entry = self._entry_cache.get(node.node_id)
+        if entry is None:
+            entry = IndexedConfig(*row)
+            self._entry_cache[node.node_id] = entry
+        return entry
 
     def iter_edits(self, section_path: str) -> Iterator[SectionEdit]:
         from .common import SectionEdit
 
-        for entry in self.get(section_path):
-            for edit in entry.node.edits:
+        for entry in self.tree.iter_indexed_records(section_path):
+            node = entry[0]
+            for edit in node.edits:
                 yield SectionEdit(
-                    section_path=entry.source_path,
+                    section_path=entry[1],
                     edit=edit,
-                    vdom=entry.vdom,
-                    cli_scope=entry.cli_scope,
-                    cli_path=entry.cli_path,
-                    parent_objects=entry.parent_objects,
+                    vdom=entry[3],
+                    cli_scope=entry[2],
+                    cli_path=entry[5],
+                    parent_objects=entry[4],
                 )
 
     def iter_configs(self, section_path: str) -> Iterator[SectionConfig]:
         from .common import SectionConfig
 
-        for entry in self.get(section_path):
+        for entry in self.tree.iter_indexed_records(section_path):
             yield SectionConfig(
-                section_path=entry.source_path,
-                config=entry.node,
-                vdom=entry.vdom,
-                cli_scope=entry.cli_scope,
-                cli_path=entry.cli_path,
-                parent_objects=entry.parent_objects,
+                section_path=entry[1],
+                config=entry[0],
+                vdom=entry[3],
+                cli_scope=entry[2],
+                cli_path=entry[5],
+                parent_objects=entry[4],
             )

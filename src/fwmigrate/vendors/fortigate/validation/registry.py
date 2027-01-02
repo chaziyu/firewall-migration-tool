@@ -20,4 +20,8 @@ RULES = (
 
 def run_rules(context):
     for rule in RULES:
+        if rule.__name__ == "validate_source_identity":
+            if context.extracted is not None:
+                yield from rule(context.extracted)
+            continue
         yield from rule(context.config, context.derived)

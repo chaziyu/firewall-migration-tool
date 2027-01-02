@@ -92,17 +92,15 @@ class ReportContext:
 
     @property
     def typed_source_inventory(self) -> dict[str, list[Any]]:
-        inventory = self.derived.typed_source_inventory
-        if inventory is None:
+        if self.extracted is None:
             raise ValueError("Reporting requires the analyzed FortiGate source inventory")
-        return inventory
+        return self.extracted.typed_inventory
 
     @property
     def typed_source_identity_index(self) -> Any:
-        index = self.derived.typed_source_identity_index
-        if index is None:
+        if self.extracted is None:
             raise ValueError("Reporting requires the analyzed FortiGate source identity index")
-        return index
+        return self.extracted.identity_index
 
     @property
     def source_record_indexes(self) -> SourceRecordIndexes:

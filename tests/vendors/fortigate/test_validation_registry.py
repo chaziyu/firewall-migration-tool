@@ -21,7 +21,11 @@ def test_registry_runs_each_rule_once_without_rebuilding(monkeypatch):
             yield from rule(*args)
         return run
     monkeypatch.setattr(registry, 'RULES', tuple(wrap(rule) for rule in registry.RULES))
-    result = validate_config(analysis.extracted.config, derived=analysis.derived)
+    result = validate_config(
+        analysis.extracted.config,
+        derived=analysis.derived,
+        extracted=analysis.extracted,
+    )
     assert result.issues == analysis.validation.issues
     assert calls == [rule.__name__ for rule in registry.RULES]
     rebuild.assert_not_called()

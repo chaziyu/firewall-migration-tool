@@ -5,6 +5,7 @@
 #include "../parsing/tokenizer.h"
 
 #include <new>
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -168,6 +169,122 @@ PyObject* PyCompactGetTopInfo(PyObject* /*self*/, PyObject* capsule) {
         PyTuple_SET_ITEM(top_unks.get(), static_cast<Py_ssize_t>(i), id_obj);
     }
     return PyTuple_Pack(3, top_cfgs.get(), top_cmts.get(), top_unks.get());
+}
+
+namespace {
+
+PyObject* MaterializeIndexedRecord(const CompactAST& ast, const parsing::IndexedSection& section) {
+    PyRef config_id(PyLong_FromUnsignedLong(section.config_id));
+    PyRef path(PyStrView(ast.index_strings[section.path_id]));
+    PyRef scope(PyUnicode_FromString(section.global_scope ? "global" : "vdom"));
+    PyRef vdom(section.vdom_id == UINT32_MAX
+        ? Py_NewRef(Py_None)
+        : PyStrView(ast.index_strings[section.vdom_id]));
+    PyRef parents(PyTuple_New(static_cast<Py_ssize_t>(section.parent_object_ids.size())));
+    PyRef cli_path(PyTuple_New(static_cast<Py_ssize_t>(section.cli_path_ids.size())));
+    if (!config_id || !path || !scope || !vdom || !parents || !cli_path) return nullptr;
+    for (size_t i = 0; i < section.parent_object_ids.size(); ++i) {
+        PyObject* value = PyStrView(ast.index_strings[section.parent_object_ids[i]]);
+        if (!value) return nullptr;
+        PyTuple_SET_ITEM(parents.get(), static_cast<Py_ssize_t>(i), value);
+    }
+    for (size_t i = 0; i < section.cli_path_ids.size(); ++i) {
+        PyObject* value = PyStrView(ast.index_strings[section.cli_path_ids[i]]);
+        if (!value) return nullptr;
+        PyTuple_SET_ITEM(cli_path.get(), static_cast<Py_ssize_t>(i), value);
+    }
+    return PyTuple_Pack(6, config_id.get(), path.get(), scope.get(), vdom.get(), parents.get(), cli_path.get());
+}
+
+PyObject* MaterializeIndexedBatch(const CompactAST& ast, const std::vector<uint32_t>& ids,
+                                  Py_ssize_t offset, Py_ssize_t limit) {
+    const auto start = static_cast<size_t>(offset);
+    const auto count = std::min(static_cast<size_t>(limit), ids.size() - start);
+    PyRef rows(PyList_New(static_cast<Py_ssize_t>(count)));
+    if (!rows) return nullptr;
+    for (size_t i = 0; i < count; ++i) {
+        PyObject* row = MaterializeIndexedRecord(ast, ast.indexed_sections[ids[start + i]]);
+        if (!row) return nullptr;
+        PyList_SET_ITEM(rows.get(), static_cast<Py_ssize_t>(i), row);
+    }
+    return rows.release();
+}
+
+PyObject* MaterializeInventoryBatch(const CompactAST& ast, Py_ssize_t offset, Py_ssize_t limit) {
+    const auto start = static_cast<size_t>(offset);
+    const auto count = std::min(static_cast<size_t>(limit), ast.indexed_sections.size() - start);
+    PyRef rows(PyList_New(static_cast<Py_ssize_t>(count)));
+    if (!rows) return nullptr;
+    for (size_t i = 0; i < count; ++i) {
+        PyObject* row = MaterializeIndexedRecord(ast, ast.indexed_sections[start + i]);
+        if (!row) return nullptr;
+        PyList_SET_ITEM(rows.get(), static_cast<Py_ssize_t>(i), row);
+    }
+    return rows.release();
+}
+
+}  // namespace
+
+PyObject* PyCompactGetSectionPaths(PyObject* /*self*/, PyObject* capsule) {
+    CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    ScopedRead read(*ast);
+    ast->BuildSectionIndex();
+    PyRef paths(PyTuple_New(static_cast<Py_ssize_t>(ast->indexed_paths.size())));
+    if (!paths) return nullptr;
+    for (size_t i = 0; i < ast->indexed_paths.size(); ++i) {
+        PyObject* path = PyStrView(ast->index_strings[ast->indexed_paths[i]]);
+        if (!path) return nullptr;
+        PyTuple_SET_ITEM(paths.get(), static_cast<Py_ssize_t>(i), path);
+    }
+    return paths.release();
+}
+
+PyObject* PyCompactGetIndexCount(PyObject* /*self*/, PyObject* capsule) {
+    CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    ScopedRead read(*ast);
+    ast->BuildSectionIndex();
+    return PyLong_FromSize_t(ast->indexed_sections.size());
+}
+
+PyObject* PyCompactReadInventory(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    Py_ssize_t offset = 0;
+    Py_ssize_t limit = 0;
+    if (!PyArg_ParseTuple(args, "Onn", &capsule, &offset, &limit)) return nullptr;
+    CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    if (offset < 0 || limit < 0) {
+        PyErr_SetString(PyExc_ValueError, "offset and limit must be non-negative");
+        return nullptr;
+    }
+    ScopedRead read(*ast);
+    ast->BuildSectionIndex();
+    if (static_cast<size_t>(offset) >= ast->indexed_sections.size() || limit == 0) return PyList_New(0);
+    return MaterializeInventoryBatch(*ast, offset, limit);
+}
+
+PyObject* PyCompactReadSection(PyObject* /*self*/, PyObject* args) {
+    PyObject* capsule = nullptr;
+    const char* path_text = nullptr;
+    Py_ssize_t path_size = 0;
+    Py_ssize_t offset = 0;
+    Py_ssize_t limit = 0;
+    if (!PyArg_ParseTuple(args, "Os#nn", &capsule, &path_text, &path_size, &offset, &limit)) return nullptr;
+    CompactAST* ast = UnwrapCompactAST(capsule);
+    if (!ast) return nullptr;
+    if (offset < 0 || limit < 0) {
+        PyErr_SetString(PyExc_ValueError, "offset and limit must be non-negative");
+        return nullptr;
+    }
+    ScopedRead read(*ast);
+    ast->BuildSectionIndex();
+    auto path = ast->index_string_ids.find(std::string(path_text, static_cast<size_t>(path_size)));
+    if (path == ast->index_string_ids.end()) return PyList_New(0);
+    auto found = ast->sections_by_path.find(path->second);
+    if (found == ast->sections_by_path.end() || static_cast<size_t>(offset) >= found->second.size() || limit == 0) return PyList_New(0);
+    return MaterializeIndexedBatch(*ast, found->second, offset, limit);
 }
 
 PyObject* PyCompactGetConfigInfo(PyObject* /*self*/, PyObject* args) {

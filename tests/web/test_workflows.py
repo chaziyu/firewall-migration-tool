@@ -536,6 +536,9 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
         return response.json()
 
     initial = preview(defer_details="true")
+    if vendor == "fortigate":
+        assert "source_text" not in initial["source_evidence"]
+        assert initial["source_name"] == fixture
     deferred = initial["deferred_sections"]
     assert deferred
     section = next(iter(deferred))
@@ -545,8 +548,18 @@ def test_progressive_preview_matches_full_and_restores_expired_source(vendor, fi
     assert isinstance(response.json()["rows"], list)
     restored = _tc(create_app({"TESTING": True}))
     assert restored.post("/api/preview/section", json=payload).status_code == 410
-    payload.pop("source_digest")
-    response = restored.post("/api/preview/section", json={**payload, "source": initial["source_evidence"]})
+    if vendor == "fortigate":
+        recovered = restored.post(
+            "/api/preview",
+            data={"source_vendor": vendor, "defer_details": "true"},
+            files={"file": (fixture, source, "application/octet-stream")},
+        )
+        assert recovered.status_code == 200
+        payload["source_digest"] = recovered.json()["source_digest"]
+        response = restored.post("/api/preview/section", json=payload)
+    else:
+        payload.pop("source_digest")
+        response = restored.post("/api/preview/section", json={**payload, "source": initial["source_evidence"]})
     assert response.status_code == 200
 
 

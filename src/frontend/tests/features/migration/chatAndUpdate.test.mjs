@@ -22,6 +22,7 @@ test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback',
   const calls = []
   let auditAttempt = 0
   let retryAttempt = 0
+  let previewAttempt = 0
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', body: init.body, signal: init.signal })
     if (url === '/api/retry-test') {
@@ -32,13 +33,15 @@ test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback',
       return { status: 200, ok: true, json: async () => ({ ok: true }) }
     }
     if (url === '/api/preview') {
+      previewAttempt += 1
       return {
         status: 200,
         ok: true,
         json: async () => ({
           vendor: 'fortigate',
-          source_digest: 'a'.repeat(64),
-          source_evidence: { vendor: 'fortigate', source_text: 'config system global\nend', source_name: 'fw.conf' },
+          source_digest: (previewAttempt === 1 ? 'a' : 'b').repeat(64),
+          evidence_id: `evidence-${previewAttempt}`,
+          source_evidence: { vendor: 'fortigate', source_name: 'fw.conf' },
         }),
       }
     }
@@ -73,10 +76,66 @@ test('apiFetch retries 429 and sourceApi sends source_digest with 410 fallback',
     assert.equal(auditCalls.length, 2)
     assert.equal(auditCalls[0].source_digest, 'a'.repeat(64))
     assert.equal(auditCalls[0].source, undefined)
-    assert.ok(auditCalls[1].source && auditCalls[1].source.source_text)
+    assert.equal(auditCalls[1].source_digest, 'b'.repeat(64))
+    assert.equal(auditCalls[1].source, undefined)
+    const previewCalls = calls.filter((c) => c.url === '/api/preview')
+    assert.equal(previewCalls.length, 2)
+    assert.equal(previewCalls[1].body.get('file').name, 'fw.conf')
+    assert.equal(previewCalls[1].body.get('source_vendor'), 'fortigate')
     assert.ok(calls.filter((c) => c.url === '/api/source/audit').every((c) => c.signal === controller.signal))
   } finally {
     globalThis.fetch = origFetch
+  }
+})
+
+test('concurrent expired detail requests share one FortiGate file re-upload', async () => {
+  const { previewSource, fetchPreviewSection } = await vite.load('/src/features/source/sourceApi.ts')
+  const originalFetch = globalThis.fetch
+  let previewAttempt = 0
+  let restoreStartedResolve
+  let restoreRelease
+  const restoreStarted = new Promise((resolve) => { restoreStartedResolve = resolve })
+  const restoreGate = new Promise((resolve) => { restoreRelease = resolve })
+  const sectionCalls = []
+  globalThis.fetch = async (url, init = {}) => {
+    if (url === '/api/preview') {
+      previewAttempt += 1
+      if (previewAttempt === 2) {
+        restoreStartedResolve()
+        await restoreGate
+      }
+      const digest = previewAttempt === 1 ? 'c'.repeat(64) : 'd'.repeat(64)
+      return new Response(JSON.stringify({
+        vendor: 'fortigate', source_digest: digest,
+        evidence_id: `restore-${previewAttempt}`,
+        source_evidence: { vendor: 'fortigate', source_name: 'concurrent.conf' },
+      }), { status: 200 })
+    }
+    if (url === '/api/preview/section') {
+      const payload = JSON.parse(init.body)
+      sectionCalls.push(payload)
+      return payload.source_digest === 'c'.repeat(64)
+        ? new Response(JSON.stringify({ success: false, error_code: 'source_expired', error: 'expired' }), { status: 410 })
+        : new Response(JSON.stringify({ rows: [] }), { status: 200 })
+    }
+    throw new Error(`Unexpected URL: ${url}`)
+  }
+  try {
+    const file = new File(['config system global\nend'], 'concurrent.conf', { type: 'text/plain' })
+    const preview = await previewSource(file, 'fortigate')
+    assert.equal(preview.source_evidence.source_text, undefined)
+    const first = fetchPreviewSection('fortigate', preview.source_evidence, 'addresses')
+    const second = fetchPreviewSection('fortigate', preview.source_evidence, 'policies')
+    await restoreStarted
+    restoreRelease()
+    const results = await Promise.all([first, second])
+    assert.deepEqual(results, [{ rows: [] }, { rows: [] }])
+    assert.equal(previewAttempt, 2)
+    assert.deepEqual(sectionCalls.map((call) => call.source_digest), [
+      'c'.repeat(64), 'c'.repeat(64), 'd'.repeat(64), 'd'.repeat(64),
+    ])
+  } finally {
+    globalThis.fetch = originalFetch
   }
 })
 

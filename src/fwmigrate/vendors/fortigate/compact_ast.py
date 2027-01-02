@@ -126,6 +126,32 @@ class CompactFortiGateTree:
     def unknown_commands(self) -> list[UnknownCommandNode]:
         return self._storage.native.compact_get_unknown_commands(self._storage.capsule, UnknownCommandNode)
 
+    def section_paths(self) -> tuple[str, ...]:
+        self._storage.check()
+        return self._storage.native.compact_get_section_paths(self._storage.capsule)
+
+    def indexed_section_count(self) -> int:
+        self._storage.check()
+        return int(self._storage.native.compact_get_index_count(self._storage.capsule))
+
+    def iter_indexed_records(self, path: str | None = None, *, batch_size: int = 256):
+        self._storage.check()
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        offset = 0
+        read = (self._storage.native.compact_read_inventory if path is None
+                else self._storage.native.compact_read_section)
+        while True:
+            rows = (read(self._storage.capsule, offset, batch_size) if path is None
+                    else read(self._storage.capsule, path, offset, batch_size))
+            if not rows:
+                break
+            for row in rows:
+                config_id, source_path, cli_scope, vdom, parent_objects, cli_path = row
+                yield (CompactConfigNode(self._storage, config_id), source_path,
+                       cli_scope, vdom, parent_objects, cli_path)
+            offset += len(rows)
+
     @property
     def has_top_level_unknown_commands(self) -> bool:
         self._storage.check()

@@ -254,10 +254,23 @@ class SourcePreviewService:
                             if count:
                                 deferred_sections[key] = count
                     report["deferred_sections"] = deferred_sections
+        source_evidence = entry.evidence
+        if entry.source_vendor == "fortigate" and isinstance(source_evidence, dict):
+            source_evidence = {
+                key: value
+                for key, value in source_evidence.items()
+                if key != "source_text"
+            }
         return {
             "success": True,
             **report,
-            "source_evidence": entry.evidence,
+            "source_evidence": source_evidence,
+            "source_vendor": entry.source_vendor,
+            "source_name": (
+                source_evidence.get("source_name")
+                if isinstance(source_evidence, dict)
+                else None
+            ),
             "source_digest": entry.source_digest,
             "evidence_id": entry.evidence_id,
             "analysis_cached": bool(entry.analysis_cached),

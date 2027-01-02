@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..derived import DerivedViews
+from ..extraction.result import ExtractionResult
 from ..model.config import FortiGateConfig
 from .models import ValidationFinding, ValidationResult
 from .context import ValidationContext
@@ -8,9 +9,15 @@ from .registry import run_rules
 
 
 def validate_config(config: FortiGateConfig, *, derived: DerivedViews,
-                    source_metadata: object | None = None) -> ValidationResult:
+                    source_metadata: object | None = None,
+                    extracted: ExtractionResult | None = None) -> ValidationResult:
     """Validate source and derived evidence without modifying either."""
-    context = ValidationContext.prepare(config, derived=derived, source_metadata=source_metadata)
+    context = ValidationContext.prepare(
+        config,
+        derived=derived,
+        source_metadata=source_metadata,
+        extracted=extracted,
+    )
     return _build_validation_result(run_rules(context))
 
 

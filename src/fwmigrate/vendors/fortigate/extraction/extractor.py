@@ -30,7 +30,7 @@ def extract_fortigate_config(
         index = SectionIndex.build(tree)
         if metrics is not None:
             metrics.add("fortigate_section_index", (perf_counter() - started) * 1000)
-            metrics.set_metadata("section_index_entries", len(index.entries))
+            metrics.set_metadata("section_index_entries", index.record_count)
 
         cache: EvaluationCache = {}
         with use_evaluation_cache(cache):

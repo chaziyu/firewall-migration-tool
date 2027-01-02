@@ -86,7 +86,12 @@ class FortiGateSourceReporter:
         derived = timed("fortigate_derived_views", lambda: build_derived_views(extracted))
         validation = timed(
             "fortigate_validation",
-            lambda: validate_config(extracted.config, derived=derived, source_metadata=extracted.source_metadata),
+            lambda: validate_config(
+                extracted.config,
+                derived=derived,
+                source_metadata=extracted.source_metadata,
+                extracted=extracted,
+            ),
         )
         if metrics is not None:
             metrics.set_metadata("validation_issue_count", len(validation.issues))

@@ -76,7 +76,7 @@ def capture_source_objects(
 
     records: list[SourceObjectRecord] = []
 
-    for entry in index.entries:
+    for entry in index.iter_inventory():
         node = entry.node
         source_path = entry.source_path
         vdom = entry.vdom

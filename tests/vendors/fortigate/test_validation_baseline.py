@@ -22,5 +22,10 @@ def test_validation_reuses_prepared_derived_and_preserves_source():
     analysis = FortiGateSourceReporter().analyze_source(EDGE_SOURCE)
     config = analysis.extracted.config
     before = config.model_dump()
-    assert validate_config(config, derived=analysis.derived).issues == analysis.validation.issues
+    assert not hasattr(analysis.derived, "extraction")
+    assert validate_config(
+        config,
+        derived=analysis.derived,
+        extracted=analysis.extracted,
+    ).issues == analysis.validation.issues
     assert config.model_dump() == before

@@ -3,7 +3,7 @@ import type { WorkspaceMode } from '../../../components/layout/Sidebar'
 import { useWorkspaceOptional } from '../../../context/useWorkspace'
 import { restoreWorkspace, saveWorkspace } from '../../../storage/workspaceStore'
 import type { TsfSessionInfo } from '../../tsf/types'
-import { rememberSourceDigest } from '../sourceApi'
+import { rememberReturnedDigest } from '../sourceApi'
 import type { SourcePreviewData, SourceVendor } from '../types'
 
 const VENDOR_LABELS: Record<string, string> = {
@@ -13,6 +13,14 @@ const VENDOR_LABELS: Record<string, string> = {
   cisco_asa: 'Cisco ASA',
   cisco_ftd: 'Cisco FTD',
   juniper_srx: 'Juniper SRX',
+}
+
+function sourceReferencePreview(preview: SourcePreviewData | null): SourcePreviewData | null {
+  const evidence = preview?.source_evidence
+  if (preview?.vendor !== 'fortigate' || typeof evidence?.source_text !== 'string') return preview
+  const reference = { ...evidence }
+  delete reference.source_text
+  return { ...preview, source_evidence: reference }
 }
 
 export function useWorkspaceLifecycle(params: {
@@ -45,11 +53,13 @@ export function useWorkspaceLifecycle(params: {
             || saved.preview.vendor === 'juniper_srx'
           )
         ) {
-          if (typeof rememberSourceDigest === 'function') {
-            rememberSourceDigest(saved.preview.source_evidence, saved.preview.source_digest)
-          }
-          setPreview(saved.preview)
-          setVendor(saved.preview.vendor)
+          const reference = sourceReferencePreview(saved.preview)
+          rememberReturnedDigest(reference?.source_evidence, {
+            source_digest: reference?.source_digest,
+            evidence_id: reference?.evidence_id,
+          })
+          setPreview(reference)
+          if (reference?.vendor) setVendor(reference.vendor)
         }
       })
       .catch((cause) => {
@@ -63,7 +73,8 @@ export function useWorkspaceLifecycle(params: {
 
   useEffect(() => {
     if (workspaceReady) {
-      void saveWorkspace({ preview: preview?.source_evidence?.format === 'fmc-backup-session-v1' || preview?.tsf_origin ? null : preview }).catch((cause) => onError(`Workspace save failed: ${String(cause)}`))
+      const reference = sourceReferencePreview(preview)
+      void saveWorkspace({ preview: reference?.source_evidence?.format === 'fmc-backup-session-v1' || reference?.tsf_origin ? null : reference }).catch((cause) => onError(`Workspace save failed: ${String(cause)}`))
     }
   }, [workspaceReady, preview, onError])
 

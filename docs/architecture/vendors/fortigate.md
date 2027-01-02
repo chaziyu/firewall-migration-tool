@@ -135,12 +135,12 @@ Regression baselines live under `scripts/benchmarks/baselines/` and are exercise
 
 ## Performance and Lifecycle Decisions
 
-- The current Python `SectionIndex` still traverses lazy native views. A native-owned section index and bounded batch API are not implemented; the native runtime audit verifies the existing parser exports, not this proposed optimization.
+- `CompactAST` owns the FortiGate section index. Native APIs return section paths and bounded inventory/path batches; Python `SectionIndex` is an adapter and retains wrapper identity for compatibility. Native index storage is included in `MemoryUsageBytes()` and is released with the AST.
 - P3 typed inventory and identity indexes are built in one registry traversal. The model-to-identity mapping is created alongside them.
-- P4 ownership is partly consolidated: `ExtractionResult` owns extraction data and `FortiGateSourceResult` composes it with derived views and validation. `DerivedViews` still retains an extraction reference for existing consumers, so this is a shared reference and a remaining ownership-boundary cleanup, not a second extraction copy.
+- P4 ownership is explicit: `ExtractionResult` owns extraction data; `DerivedViews` owns semantic results and no longer retains the extraction object. Validation and reporting receive `ExtractionResult` directly when they need source inventory or identity data. `FortiGateSourceResult` composes the three owners.
 - Deferred service counts use normalized transport definitions directly and do not materialize service report rows. Multiple transports and generated groups continue to use the existing split contract.
 - Benchmark samples did not justify forcing a callback-based single-pass extractor or replacing the generic object-graph cache estimator. Keep evidence capture and the generic estimator until equivalent desktop and WASM memory measurements establish a safe alternative.
-- The current preview response still includes `source_evidence`; removing full source text requires completing the frontend session-expiry recovery contract and its multi-file/concurrency checks. Metadata-only preview is not yet accepted.
+- FortiGate preview responses expose source-reference metadata without `source_text`. The frontend keeps the uploaded `File` only in a `WeakMap`, shares one re-upload among concurrent expired detail requests, then retries with the restored digest. Workspace restore/save strips `source_text`; after a reload and expired session, the user must select the source file again. Other vendors retain their existing evidence contract.
 - Threaded ASGI execution uses the standard async worker handoff. The regression test covers result and exception propagation, full analysis, and concurrent multipart uploads; it must run outside syscall-restricted sandboxes because worker-thread event-loop notification is denied there.
 
 ## Native C++ Extension
