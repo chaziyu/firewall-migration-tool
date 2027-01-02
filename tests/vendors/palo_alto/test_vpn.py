@@ -143,6 +143,20 @@ def test_vpn_inspector_reads_zone_membership_from_canonical_topology_edges():
     assert row["binding"]["virtual_routers"] == ["vr-main"]
 
 
+def test_vpn_inspector_uses_canonical_crypto_reference_resolution():
+    analysis = PaloAltoSourceReporter().analyze_source("""<config><shared><network>
+      <ike><gateway><entry name='gw'><ike-version>ikev2</ike-version><ikev2-crypto-profile>ike-strong</ikev2-crypto-profile></entry></gateway>
+        <crypto-profiles><ike-crypto-profiles><entry name='ike-strong'><encryption><member>aes-256-cbc</member></encryption><hash><member>sha256</member></hash></entry></ike-crypto-profiles></crypto-profiles></ike>
+      <ipsec><entry name='vpn'><auto-key><ike-gateway><member>gw</member></ike-gateway></auto-key></entry></ipsec>
+    </network></shared></config>""")
+    from fwmigrate.vendors.palo_alto.vpn_inspector import build_paloalto_vpn_inspector
+
+    [row] = build_paloalto_vpn_inspector(analysis.config, analysis.relationships, analysis.transformations)
+    [gateway] = row["phase1"]["ike_gateways"]
+    assert gateway["ike_crypto_encryption"] == ["aes-256-cbc"]
+    assert gateway["ike_crypto_auth"] == ["sha256"]
+
+
 def test_ike_id_scalar_compatibility_and_unverified_subtree_preservation():
     config = build_panos_config("""<config><shared><network><ike><gateway>
       <entry name='scalar'><local-id>vpn-id</local-id><peer-id>peer-id</peer-id></entry>

@@ -21,18 +21,29 @@ def _is_yes(value: Any) -> bool:
     return str(value or "").strip().lower() in {"yes", "true", "1", "disabled", "disable"}
 
 
-def _visible_semantic(index, family: str, name: str | None, owner, semantic_items):
-    if not name or index is None:
+def _resolution_owner_key(owner) -> tuple[Any, ...]:
+    source_record_id = getattr(owner, "source_record_id", None)
+    return ("record", source_record_id) if source_record_id is not None else ("identity", source_identity(owner))
+
+
+def _resolved_semantic(
+    resolution_index: dict[tuple[Any, ...], tuple[Any, ...]],
+    semantic_index: dict[tuple[str, str, str | None, str | None], tuple[Any, ...]],
+    owner,
+    field: str,
+    family: str,
+    name: str | None,
+):
+    if not name:
         return None
-    candidates = index.candidates(family, name, owner.scope)
-    if len(candidates) != 1:
+    resolutions = resolution_index.get((*_resolution_owner_key(owner), field, name), ())
+    if len(resolutions) != 1:
         return None
-    candidate = candidates[0]
-    matches = [
-        item for item in semantic_items
-        if item.name == candidate.name and item.source_path == candidate.source_path
-        and _scope_str(item.source_scope) == _scope_str(candidate.scope)
-    ]
+    resolution = resolutions[0]
+    if resolution.status != "RESOLVED" or resolution.target_source_path is None or resolution.resolved_target_scope is None:
+        return None
+    semantic_key = (family, pan_scope_identity(resolution.resolved_target_scope), resolution.target_source_path, name)
+    matches = semantic_index.get(semantic_key, ())
     return matches[0] if len(matches) == 1 else None
 
 
@@ -49,6 +60,18 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformat
     if transformations is None:
         raise TypeError("transformations are required")
     reference_index = relationships.reference_index
+    resolution_lists: dict[tuple[Any, ...], list[Any]] = defaultdict(list)
+    for item in relationships.reference_resolutions:
+        resolution_lists[(*(
+            ("record", item.owner_source_record_id)
+            if item.owner_source_record_id is not None
+            else ("identity", item.owner_identity)
+        ), item.owner_field, item.reference_name)].append(item)
+    resolution_index = {key: tuple(items) for key, items in resolution_lists.items()}
+    semantic_lists: dict[tuple[str, str, str | None, str | None], list[Any]] = defaultdict(list)
+    for item in (*transformations.vpn.ike_crypto_profiles, *transformations.vpn.ipsec_crypto_profiles):
+        semantic_lists[(item.kind, _scope_str(item.source_scope), item.source_path, item.name)].append(item)
+    semantic_index = {key: tuple(items) for key, items in semantic_lists.items()}
     topology_by_id = {item.topology_id: item for item in relationships.interface_topology}
     interfaces_by_id = {
         pan_topology_object_id("interface", item): item
@@ -129,11 +152,13 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformat
                 ike_versions.append(gw.ike_version)
             if gw.peer_address:
                 peer_addrs.append(gw.peer_address)
-            crypto_name = gw.ikev2_crypto_profile if str(gw.ike_version or "").startswith("ikev2") else gw.ikev1_crypto_profile
-            crypto_name = crypto_name or gw.ikev2_crypto_profile or gw.ikev1_crypto_profile
-            ike_prof = _visible_semantic(
-                reference_index, "ike-crypto-profile", crypto_name, gw,
-                transformations.vpn.ike_crypto_profiles,
+            crypto_field = "ikev2_crypto_profile" if str(gw.ike_version or "").startswith("ikev2") else "ikev1_crypto_profile"
+            crypto_name = getattr(gw, crypto_field)
+            if not crypto_name:
+                crypto_field = "ikev2_crypto_profile" if gw.ikev2_crypto_profile else "ikev1_crypto_profile"
+                crypto_name = getattr(gw, crypto_field)
+            ike_prof = _resolved_semantic(
+                resolution_index, semantic_index, gw, crypto_field, "ike-crypto-profile", crypto_name
             )
             if ike_prof is not None:
                 weak_algos.extend(weak_crypto_findings(
@@ -168,9 +193,9 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformat
                 "nat_traversal": gw.nat_traversal,
             })
 
-        ipsec_prof = _visible_semantic(
-            reference_index, "ipsec-crypto-profile", tunnel.ipsec_crypto_profile,
-            tunnel, transformations.vpn.ipsec_crypto_profiles,
+        ipsec_prof = _resolved_semantic(
+            resolution_index, semantic_index, tunnel, "ipsec_crypto_profile", "ipsec-crypto-profile",
+            tunnel.ipsec_crypto_profile,
         )
         if ipsec_prof is not None:
             weak_algos.extend(weak_crypto_findings(

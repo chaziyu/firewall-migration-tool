@@ -17,7 +17,7 @@ Stage B consolidates the existing relationship, transformation, and validation l
 - The main pipeline constructs relationship and transformation results explicitly. Validation receives both results and its rules read those results directly. A legacy `validate_panos_config(config, derived)` adapter remains for Stage C consumer migration.
 - Network-address reference review uses a structured `reason_code` on the canonical resolution result; validation no longer classifies the finding by parsing diagnostic text.
 - The web VPN Inspector now reads topology and reference results from `PANRelationshipResult` and crypto semantics from `PANTransformationResult`; the security-audit call retains a derived-view adapter until Stage C.
-- VPN Inspector route and NAT interface lookups use the canonical indexed model directly instead of rescanning interface collections. Zone and router bindings come from resolved topology edges rather than the interface display tree. The nested proxy-ID contract treats unsupported XML shape as retained source-only evidence while preserving the enclosing typed tunnel.
+- VPN Inspector consumes canonical crypto-profile resolutions and transformed semantics. Route and NAT interface lookups use the canonical indexed model; zone and router bindings come from resolved topology edges. The nested proxy-ID contract treats unsupported XML shape as retained source-only evidence while preserving the enclosing typed tunnel.
 
 ## Safety decisions and remaining work
 
@@ -29,7 +29,7 @@ Stage B consolidates the existing relationship, transformation, and validation l
 
 ## Verification
 
-- Palo Alto suite: 323 passed. Reporting and legacy schema-registry modules were excluded because this checkout cannot import `fwmigrate.web` and those schema tests still target removed flat config attributes.
+- Palo Alto suite: 325 passed. Reporting and legacy schema-registry modules were excluded because this checkout cannot import `fwmigrate.web` and those schema tests still target removed flat config attributes.
 - Ruff and `git diff --check`: passed.
 - Full reporting tests remain excluded because this checkout cannot import `fwmigrate.web`; legacy schema-registry tests also target removed flat config attributes.
 
