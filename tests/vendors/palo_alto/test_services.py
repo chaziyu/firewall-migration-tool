@@ -107,13 +107,13 @@ def test_custom_application_references_resolve_by_scope_and_keep_predefined_fall
       <rulebase><security><rules><entry name='use-app'><application><member>scoped-app</member><member>web-browsing</member></application></entry></rules></security></rulebase>
       </entry><entry name='vsys2'><application><entry name='scoped-app'><category>other</category></entry></application></entry></vsys>
     </entry></devices></config>""")
-    refs = [item for item in analysis.derived.reference_resolutions
+    refs = [item for item in analysis.relationships.reference_resolutions
             if item.owner_family == "policy" and item.owner_field == "application"]
 
     assert len(analysis.config.objects.custom_applications) == 2
     custom = next(item for item in refs if item.reference_name == "scoped-app")
     predefined = next(item for item in refs if item.reference_name == "web-browsing")
-    group_member = next(item for item in analysis.derived.reference_resolutions
+    group_member = next(item for item in analysis.relationships.reference_resolutions
                         if item.owner_family == "application-group" and item.owner_field == "members")
     assert custom.status == "RESOLVED" and custom.expected_family == "application"
     assert custom.target_source_path == "config/devices/entry/vsys/entry/application/entry"
