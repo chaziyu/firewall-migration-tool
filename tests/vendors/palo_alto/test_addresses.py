@@ -6,7 +6,7 @@ from openpyxl import load_workbook
 from tests.support.analysis import read_fixture
 
 from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress, PANAddressGroup
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.validation.validator import validate_panos_config
@@ -94,7 +94,7 @@ def test_explicit_address_references_are_reported_without_guessing():
     assert interface("duplicate", "shared") is None and interface("duplicate", "vsys") is None
     deferred = reporter.build_preview(analysis, detail_section="addresses")["rows"]
     assert next(row for row in deferred if row["name"] == "shared-ref")["associated_interface"] == "ethernet1/1, ethernet1/2"
-    assert any(ref.owner_field == "ipv4_addresses" and ref.status == "SOURCE_ONLY" for ref in analysis.derived.reference_resolutions)
+    assert any(ref.owner_field == "ipv4_addresses" and ref.status == "SOURCE_ONLY" for ref in analysis.relationships.reference_resolutions)
     for profile in ("fast", "full"):
         out = io.BytesIO()
         reporter.export_excel(analysis, out, profile=profile)
@@ -127,8 +127,8 @@ def test_named_network_addresses_remain_source_only_review_without_mutating_sour
     analysis = reporter.analyze_source(NETWORK_REFERENCE_SOURCE)
     config = analysis.config
     before = config.model_dump(mode="json")
-    views = build_derived_views(config)
-    validation = validate_panos_config(config, views)
+    views = build_semantic_test_view(config)
+    validation = validate_panos_config(config, views.relationships, views.transformations)
     references = [item for item in views.reference_resolutions if item.owner_field in {
         "ipv4_addresses", "destination", "nexthop_ip_address",
     }]
@@ -168,7 +168,7 @@ def test_literal_network_values_keep_the_existing_validation_path():
     source = source.replace('<ip-address>next-hop</ip-address>', '<ip-address>192.0.2.254</ip-address>')
     analysis = PaloAltoSourceReporter().analyze_source(source)
     assert not analysis.validation.issues
-    assert not any(item.reason_code == "NETWORK_ADDRESS_REVIEW" for item in analysis.derived.reference_resolutions)
+    assert not any(item.reason_code == "NETWORK_ADDRESS_REVIEW" for item in analysis.relationships.reference_resolutions)
 
 
 def test_same_device_objects_require_review_and_other_devices_cannot_satisfy_them():
@@ -186,10 +186,10 @@ def test_same_device_objects_require_review_and_other_devices_cannot_satisfy_the
 def test_duplicate_and_wrong_type_objects_are_never_treated_as_valid_network_values():
     source = NETWORK_REFERENCE_SOURCE.replace('</address>', '<entry name="interface-address"><fqdn>example.test</fqdn></entry></address>', 1)
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    references = [item for item in analysis.derived.reference_resolutions if item.owner_field == "ipv4_addresses"]
+    references = [item for item in analysis.relationships.reference_resolutions if item.owner_field == "ipv4_addresses"]
     assert len(references) == 1 and references[0].status == "AMBIGUOUS"
     assert any("named network address" in item.message for item in analysis.validation.warnings)
     source = NETWORK_REFERENCE_SOURCE.replace('<ip-netmask>192.0.2.1/24</ip-netmask>', '<fqdn>example.test</fqdn>')
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    assert any(item.owner_field == "ipv4_addresses" and item.status == "SOURCE_ONLY" for item in analysis.derived.reference_resolutions)
+    assert any(item.owner_field == "ipv4_addresses" and item.status == "SOURCE_ONLY" for item in analysis.relationships.reference_resolutions)
     assert any("address type" in item.message for item in analysis.validation.warnings)
