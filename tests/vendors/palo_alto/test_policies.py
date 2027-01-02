@@ -67,6 +67,37 @@ def test_default_rule_order_is_incomplete_when_inherited_override_is_not_evidenc
     assert all(entry.effective_order in {3, 8} for entry in child_entries)
 
 
+def test_policy_order_distinguishes_standalone_vsys_from_unknown_panorama_assignment():
+    from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+    from fwmigrate.vendors.palo_alto.relationships.ordering.common import build_rule_order
+    from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
+
+    standalone = PANSourceScope(kind="vsys", name="vsys1", device_serial="SER-A", vsys="vsys1")
+    managed_without_assignment = PANSourceScope(kind="vsys", name="vsys1", device_serial="SER-B", vsys="vsys1")
+    local_rule = PANSecurityRule(
+        name="local", source_path="rule", scope=standalone, source_order=1, rulebase_position="local"
+    )
+    standalone_entries = build_rule_order(
+        PANOSConfig(scopes=[standalone]),
+        build_scope_hierarchy([standalone]),
+        [("security", local_rule)],
+        [],
+    )
+    assert len(standalone_entries) == 1
+    assert standalone_entries[0].complete
+
+    device_group = PANSourceScope(kind="device-group", name="branch")
+    managed_rule = local_rule.model_copy(update={"scope": managed_without_assignment})
+    managed_entries = build_rule_order(
+        PANOSConfig(scopes=[device_group, managed_without_assignment]),
+        build_scope_hierarchy([device_group, managed_without_assignment]),
+        [("security", managed_rule)],
+        [],
+    )
+    assert len(managed_entries) == 1
+    assert not managed_entries[0].complete
+
+
 def test_security_and_default_policy_values_are_extracted_from_source():
     config = build_panos_config(read_fixture("palo_alto/policies.xml"))
     rules = {item.name: item for item in config.firewall.security_rules}

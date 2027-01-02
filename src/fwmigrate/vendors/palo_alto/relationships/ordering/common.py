@@ -112,6 +112,7 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
         return ordered
 
     result: list[PANPolicyOrderEntry] = []
+    has_device_group_hierarchy = any(scope.kind == "device-group" for scope in config.scopes)
     for target_id, target in targets.items():
         selected: list[tuple[str, object]] = []
         assigned = assigned_device_group_identity(target, hierarchy) if target.kind == "vsys" else None
@@ -163,7 +164,12 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
             selected.extend(primary_by_scope.get(target_id, ()))
             selected.extend(defaults_by_scope.get(target_id, ()))
 
-        is_complete = not hierarchy.issues and (target.kind != "vsys" or assigned is not None)
+        assignment_known = (
+            target.kind != "vsys"
+            or assigned is not None
+            or not has_device_group_hierarchy
+        )
+        is_complete = not hierarchy.issues and assignment_known
         applicable: list[tuple[str, object, bool]] = []
         for kind, rule in selected:
             target_match = _rule_target_applies(rule, target) if kind == "security" else True

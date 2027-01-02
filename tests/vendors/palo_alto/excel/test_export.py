@@ -130,7 +130,7 @@ def test_source_and_derived_policy_order_are_separate():
     headers = {cell.value: cell.column for cell in sheet[3]}
     assert sheet.cell(4, headers["Source Order"]).value == 14
     assert sheet.cell(4, headers["Rulebase Position"]).value == "pre"
-    assert "source-only" in sheet.cell(4, headers["Effective Order"]).value
+    assert "source-only" not in sheet.cell(4, headers["Effective Order"]).value
 
 
 def test_interface_sheet_contains_topology_relationships():
