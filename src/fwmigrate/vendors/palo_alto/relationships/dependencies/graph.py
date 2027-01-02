@@ -10,16 +10,18 @@ from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 from ..models import PANReferenceResolution
 
 
-def node_key(family: str, scope: str, name: str) -> str:
+def node_key(family: str, scope: str, name: str, source_record_id: int | None = None) -> str:
     """Return a stable CSR graph node key for a scoped PAN-OS object."""
-    return f"{family}\x00{scope}\x00{name}"
+    base = f"{family}\x00{scope}\x00{name}"
+    return f"{base}\x00record:{source_record_id}" if source_record_id is not None else base
 
 
-def parse_node_key(key: str) -> tuple[str, str, str]:
-    """Split a CSR graph node key into (family, scope, name)."""
+def parse_node_key(key: str) -> tuple[str, str, str, int | None]:
+    """Split a CSR graph node key into family, scope, name, and occurrence ID."""
     family, _, rest = key.partition("\x00")
-    scope, _, name = rest.partition("\x00")
-    return family, scope, name
+    scope, _, rest = rest.partition("\x00")
+    name, separator, occurrence = rest.partition("\x00record:")
+    return family, scope, name, int(occurrence) if separator else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,11 +58,13 @@ def build_dependency_graph(
     edges: list[tuple[str, str, str, str, str]] = []
 
     for res in resolutions:
-        if not res.owner_name:
+        # Only confirmed references become dependency edges. Source-only,
+        # ambiguous, and unresolved evidence remains in PANRelationshipResult.
+        if not res.owner_name or res.status != "RESOLVED":
             continue
         owner_family = res.owner_family or "unknown"
         owner_scope = pan_scope_identity(res.source_scope) if res.source_scope else "<unscoped>"
-        src_id = node_key(owner_family, owner_scope, res.owner_name)
+        src_id = node_key(owner_family, owner_scope, res.owner_name, res.owner_source_record_id)
         if src_id not in nodes:
             nodes[src_id] = (src_id, owner_scope, owner_family, res.owner_name, True)
 
@@ -69,7 +73,7 @@ def build_dependency_graph(
             if res.resolved_target_scope is not None
             else owner_scope
         )
-        dst_id = node_key(res.expected_family, target_scope, res.reference_name)
+        dst_id = node_key(res.expected_family, target_scope, res.reference_name, res.target_source_record_id)
         if dst_id not in nodes:
             nodes[dst_id] = (
                 dst_id,

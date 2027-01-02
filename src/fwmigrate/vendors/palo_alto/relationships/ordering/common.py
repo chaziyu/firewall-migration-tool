@@ -29,6 +29,35 @@ def ordered_rules(items):
     return sorted(items, key=lambda item: item[1].source_order or 0)
 
 
+def _rule_target_applies(rule, target: PANSourceScope) -> bool | None:
+    """Return known applicability, or None when source evidence is incomplete."""
+    rule_target = getattr(rule, "target", None)
+    if rule_target is None:
+        return True
+    devices = rule_target.devices or ()
+    if not devices or rule_target.raw_extra or any(device.raw_extra for device in devices):
+        return None
+    device_id = target.device_serial or target.device_name
+    vsys = target.vsys or (target.name if target.kind == "vsys" else None)
+    if device_id is None or target.kind != "vsys":
+        return None
+    matches = False
+    for device in devices:
+        if not device.name:
+            return None
+        if device.name != device_id:
+            continue
+        if device.vsys and vsys not in device.vsys:
+            continue
+        matches = True
+        break
+    if (rule_target.negate or "no").lower() in {"yes", "true", "1"}:
+        matches = not matches
+    elif (rule_target.negate or "no").lower() not in {"no", "false", "0"}:
+        return None
+    return matches
+
+
 def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaults) -> tuple[PANPolicyOrderEntry, ...]:
     """Order Panorama pre/local/post/default rulebases using explicit scope context."""
     rules = [*primary, *defaults]
@@ -100,9 +129,9 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
             selected.extend(
                 primary_by_scope_position.get(("shared:shared", "post"), ())
             )
-            selected.extend(
-                defaults_by_scope.get(target_id, ())
-            )
+            selected.extend(ordered_rules([
+                item for identity in chain for item in defaults_by_scope.get(identity, ())
+            ]))
         elif target.kind == "vsys":
             if assigned is None:
                 selected.extend(
@@ -125,13 +154,26 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
                     primary_by_scope_position.get(("shared:shared", "post"), ())
                 )
                 selected.extend(
-                    ordered_rules([*defaults_by_scope.get(target_id, ()), *defaults_by_scope.get(assigned, ())])
+                    ordered_rules([
+                        *defaults_by_scope.get(target_id, ()),
+                        *(item for identity in chain for item in defaults_by_scope.get(identity, ())),
+                    ])
                 )
         else:
             selected.extend(primary_by_scope.get(target_id, ()))
             selected.extend(defaults_by_scope.get(target_id, ()))
 
-        is_complete = target.kind != "vsys" or assigned is not None
+        is_complete = not hierarchy.issues and (target.kind != "vsys" or assigned is not None)
+        applicable: list[tuple[str, object, bool]] = []
+        for kind, rule in selected:
+            target_match = _rule_target_applies(rule, target) if kind == "security" else True
+            if target_match is False:
+                continue
+            applicable.append((kind, rule, target_match is not None))
+        default_name_counts: dict[str | None, int] = defaultdict(int)
+        for kind, rule, _known in applicable:
+            if kind == "default":
+                default_name_counts[rule.name] += 1
         result.extend(
             PANPolicyOrderEntry(
                 rule.name,
@@ -139,11 +181,11 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
                 rule.rulebase_position,
                 rule.source_order,
                 target_id if is_complete else f"{target_id} (source-only)",
-                offset if is_complete else rule.source_order or offset,
+                offset if is_complete and target_known and (kind != "default" or default_name_counts[rule.name] == 1) else rule.source_order or offset,
                 kind,
-                is_complete,
+                is_complete and target_known and (kind != "default" or default_name_counts[rule.name] == 1),
             )
-            for offset, (kind, rule) in enumerate(selected, 1)
+            for offset, (kind, rule, target_known) in enumerate(applicable, 1)
         )
 
     return tuple(result)

@@ -29,15 +29,7 @@ def _candidate_lookup(config: PANOSConfig, reference_index):
                 if family == "interface"
                 else reference_index.candidates(family, name, getattr(owner, "scope", None))
             )
-            source_objects = typed_objects.get(family, ())
-            return tuple(
-                source
-                for candidate in indexed
-                for source in source_objects
-                if source.name == candidate.name
-                and source.source_path == candidate.source_path
-                and scope_identity_label(source.scope) == scope_identity_label(candidate.scope)
-            )
+            return tuple(candidate.model for candidate in indexed if candidate.model is not None)
         owner_scope = scope_identity_label(getattr(owner, "scope", None))
         source_objects = typed_objects.get(family, ()) if family in {"interface", "ike-gateway"} else ()
         return tuple(

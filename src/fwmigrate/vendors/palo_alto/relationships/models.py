@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from typing import Any, Literal
 
@@ -41,6 +41,7 @@ class PANIndexedObject:
     source_path: str
     source_record_id: int | None = None
     typed: bool = True
+    model: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +59,8 @@ class PANReferenceResolution:
     owner_source_path: str | None = None
     owner_identity: tuple = ()
     classification: ReferenceClassification = "configured-object"
+    owner_source_record_id: int | None = None
+    target_source_record_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

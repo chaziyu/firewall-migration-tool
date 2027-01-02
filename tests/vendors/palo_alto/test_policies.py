@@ -1,9 +1,70 @@
 from tests.support.analysis import read_fixture
 
-from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANDefaultSecurityRule, PANSecurityRule
+from fwmigrate.vendors.palo_alto.model.firewall.security_rule import (
+    PANDefaultSecurityRule,
+    PANRuleTarget,
+    PANRuleTargetDevice,
+    PANSecurityRule,
+)
 from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
-from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+
+
+def test_security_policy_order_filters_known_rule_targets_and_keeps_unknown_incomplete():
+    from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+    from fwmigrate.vendors.palo_alto.relationships.ordering.common import build_rule_order
+    from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
+
+    dg = PANSourceScope(kind="device-group", name="branch")
+    vsys_a = PANSourceScope(kind="vsys", name="vsys1", device_serial="PAN-A", device_group="branch")
+    vsys_b = PANSourceScope(kind="vsys", name="vsys1", device_serial="PAN-B", device_group="branch")
+    shared = PANSourceScope(kind="shared", name="shared")
+    rule = PANSecurityRule(
+        name="targeted", source_path="rule", scope=shared, source_order=1, rulebase_position="pre",
+        target=PANRuleTarget(devices=[PANRuleTargetDevice(name="PAN-A", vsys=["vsys1"])]),
+    )
+    unknown = PANSecurityRule(
+        name="unknown-target", source_path="rule", scope=shared, source_order=2, rulebase_position="pre",
+        target=PANRuleTarget(tags=["branch-a"]),
+    )
+    entries = build_rule_order(
+        PANOSConfig(scopes=[dg, vsys_a, vsys_b]),
+        build_scope_hierarchy([dg, vsys_a, vsys_b]),
+        [("security", rule), ("security", unknown)],
+        [],
+    )
+    by_target = {}
+    for entry in entries:
+        by_target.setdefault(entry.target_scope, []).append(entry)
+    a = by_target[pan_scope_identity(vsys_a)]
+    b = by_target[pan_scope_identity(vsys_b)]
+    assert "targeted" in [entry.rule_name for entry in a]
+    assert "targeted" not in [entry.rule_name for entry in b]
+    assert next(entry for entry in a if entry.rule_name == "unknown-target").complete is False
+
+
+def test_default_rule_order_is_incomplete_when_inherited_override_is_not_evidenced():
+    from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+    from fwmigrate.vendors.palo_alto.relationships.ordering.common import build_rule_order
+    from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
+
+    parent = PANSourceScope(kind="device-group", name="parent")
+    child = PANSourceScope(kind="device-group", name="child", parent_device_group="parent")
+    defaults = [
+        ("default", PANDefaultSecurityRule(name="interzone-default", scope=parent, source_order=3)),
+        ("default", PANDefaultSecurityRule(name="interzone-default", scope=child, source_order=8)),
+    ]
+    entries = build_rule_order(
+        PANOSConfig(scopes=[parent, child]),
+        build_scope_hierarchy([parent, child]),
+        [],
+        defaults,
+    )
+    child_entries = [entry for entry in entries if entry.target_scope == pan_scope_identity(child)]
+    assert len(child_entries) == 2
+    assert all(not entry.complete for entry in child_entries)
+    assert all(entry.effective_order in {3, 8} for entry in child_entries)
 
 
 def test_security_and_default_policy_values_are_extracted_from_source():

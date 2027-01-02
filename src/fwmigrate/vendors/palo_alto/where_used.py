@@ -7,7 +7,6 @@ from typing import Any
 
 from fwmigrate.analysis.objects.ip_index import IPIntervalIndex
 from fwmigrate.source_reporting.address_presentation import address_object_id
-from fwmigrate.analysis.objects.reference_graph import ReferenceGraphIndex
 from fwmigrate.analysis.objects.ip_match import (
     ParsedQuery,
     parse_where_used_query,
@@ -17,6 +16,8 @@ from fwmigrate.analysis.objects.ip_match import (
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from .identity import source_identity
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+from .relationships import build_relationship_result
+from .relationships.dependencies.graph import node_key, parse_node_key
 
 
 def _scope_str(scope: PANSourceScope | None) -> str:
@@ -39,39 +40,6 @@ def _get_pa_ip_index(config: PANOSConfig, derived_cache=None, cache_key=None) ->
 
     if derived_cache is not None and cache_key is not None:
         return derived_cache.get_or_build_derived(*cache_key, "palo_alto.where_used.ip", _build)
-    return _build()
-
-
-def _pa_node_key(scope: str, name: str) -> str:
-    return f"{scope}\x00{name}"
-
-
-def _parse_pa_node_key(node_id: str) -> tuple[str, str]:
-    scope, _, name = node_id.partition("\x00")
-    return scope, name
-
-
-def _get_pa_group_graph(config: PANOSConfig, derived_cache=None, cache_key=None) -> ReferenceGraphIndex:
-    def _build() -> ReferenceGraphIndex:
-        nodes: list[tuple[str, str, str, str, bool]] = []
-        edges: list[tuple[str, str, str, str, str]] = []
-        for grp in config.objects.address_groups:
-            if not grp.name:
-                continue
-            sc = _scope_str(grp.scope)
-            src_id = _pa_node_key(sc, grp.name)
-            nodes.append((src_id, sc, "address_group", grp.name, True))
-            inheritable = _is_inheritable_scope(grp.scope)
-            for member in grp.static_members or ():
-                edges.append((src_id, _pa_node_key(sc, member), "addrgrp_member", "static_members", "resolved"))
-                edges.append((src_id, _pa_node_key("__shared__", member), "addrgrp_member", "static_members", "resolved"))
-                if inheritable:
-                    edges.append((_pa_node_key("__shared__", grp.name), _pa_node_key(sc, member), "addrgrp_member", "static_members", "resolved"))
-                    edges.append((_pa_node_key("__shared__", grp.name), _pa_node_key("__shared__", member), "addrgrp_member", "static_members", "resolved"))
-        return ReferenceGraphIndex.build(nodes, edges)
-
-    if derived_cache is not None and cache_key is not None:
-        return derived_cache.get_or_build_derived(*cache_key, "palo_alto.where_used.groups", _build)
     return _build()
 
 
@@ -122,8 +90,22 @@ def _dict_strings(mapping: dict[str, Any] | None) -> list[str]:
     return out
 
 
-def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_cache=None, cache_key=None) -> dict[str, Any]:
+def search_paloalto_where_used(
+    config: PANOSConfig,
+    query_text: str,
+    *,
+    relationships=None,
+    derived_cache=None,
+    cache_key=None,
+) -> dict[str, Any]:
     """Resolve IP/CIDR/range/object references across Palo Alto PAN-OS configuration layers."""
+    if relationships is None:
+        build = lambda: build_relationship_result(config)
+        relationships = (
+            derived_cache.get_or_build_derived(*cache_key, "palo_alto.relationships", build)
+            if derived_cache is not None and cache_key is not None
+            else build()
+        )
     query = parse_where_used_query(query_text)
     matched_by_scope: dict[str, dict[str, str]] = defaultdict(dict)
     matched_shared: dict[str, str] = {}
@@ -177,62 +159,66 @@ def search_paloalto_where_used(config: PANOSConfig, query_text: str, *, derived_
             })
 
     # 2. Recursive upward address-group expansion (cycle-safe)
-    group_graph = _get_pa_group_graph(config, derived_cache, cache_key)
-    group_reasons: dict[tuple[str, str], list[str]] = defaultdict(list)
+    group_reasons: dict[tuple[str, str, int | None], list[str]] = defaultdict(list)
     for grp in config.objects.address_groups:
         sc = _scope_str(grp.scope)
         if grp.name and (r := query_matches_name(query, grp.name)):
-            group_reasons[(sc, grp.name)].append(r)
+            group_reasons[(sc, grp.name, grp.source_record_id)].append(r)
             record_match(grp.scope, grp.name, r)
 
+    matched_names = {scope: set(names) for scope, names in matched_by_scope.items()}
     seed_ids = [
-        _pa_node_key(sc, name)
-        for sc, names in matched_by_scope.items()
-        for name in names
+        node_key("address", _scope_str(item.scope), item.name, item.source_record_id)
+        for item in config.objects.addresses
+        if item.name and item.name in matched_names.get(_scope_str(item.scope), set())
     ]
-    seed_ids.extend(_pa_node_key("__shared__", name) for name in matched_shared)
+    seed_ids.extend(
+        node_key("address-group", _scope_str(item.scope), item.name, item.source_record_id)
+        for item in config.objects.address_groups
+        if item.name and item.name in matched_names.get(_scope_str(item.scope), set())
+    )
+    graph = relationships.dependency_graph
+    reachable_groups: set[str] = set()
     if seed_ids:
-        deps_per_seed = group_graph.get_dependencies(
+        deps_per_seed = graph.dependencies(
             seed_ids,
             direction="reverse",
-            edge_types=("addrgrp_member",),
+            edge_types=("address", "address-group"),
         )
-        reachable_groups: set[tuple[str, str]] = set()
         for deps in deps_per_seed:
             for dep_id in deps:
-                sc_dep, name_dep = _parse_pa_node_key(dep_id)
-                if sc_dep != "__shared__":
-                    reachable_groups.add((sc_dep, name_dep))
-        if reachable_groups:
-            candidate_groups = [
-                grp for grp in config.objects.address_groups
-                if grp.name and (_scope_str(grp.scope), grp.name) in reachable_groups
-            ]
-            changed = True
-            while changed:
-                changed = False
-                for grp in candidate_groups:
-                    sc = _scope_str(grp.scope)
-                    for member in grp.static_members or ():
-                        resolved = _lookup_match(member, sc, matched_by_scope, matched_shared)
-                        if resolved:
-                            msg = f"contains member '{member}' ({resolved})"
-                            if msg not in group_reasons[(sc, grp.name)]:
-                                group_reasons[(sc, grp.name)].append(msg)
-                            if grp.name not in matched_by_scope[sc]:
-                                record_match(grp.scope, grp.name, msg)
-                                changed = True
+                family, _sc_dep, _name_dep, _record_id = parse_node_key(dep_id)
+                if family == "address-group":
+                    reachable_groups.add(dep_id)
+        seed_set = set(seed_ids)
+        for grp in config.objects.address_groups:
+            if not grp.name:
+                continue
+            sc = _scope_str(grp.scope)
+            group_id = node_key("address-group", sc, grp.name, grp.source_record_id)
+            if group_id not in reachable_groups:
+                continue
+            for child_id, _family, field, status in graph.forward_references(group_id):
+                if field != "static_members" or status != "resolved":
+                    continue
+                if child_id not in seed_set and child_id not in reachable_groups:
+                    continue
+                _family, _scope, member_name, _record_id = parse_node_key(child_id)
+                msg = f"contains member '{member_name}' (resolved dependency)"
+                group_reasons[(sc, grp.name, grp.source_record_id)].append(msg)
+                record_match(grp.scope, grp.name, msg)
 
     for grp in config.objects.address_groups:
         sc = _scope_str(grp.scope)
-        if grp.name and (sc, grp.name) in group_reasons:
+        group_key = (sc, grp.name, grp.source_record_id)
+        if grp.name and group_key in group_reasons:
             addr_rows.append({
                 "kind": "Address Group",
                 "name": grp.name,
                 "scope": sc,
                 "value": f"{len(grp.static_members or ())} members",
                 "members": list(grp.static_members or ()),
-                "match_reason": "; ".join(dict.fromkeys(group_reasons[(sc, grp.name)])),
+                "match_reason": "; ".join(dict.fromkeys(group_reasons[group_key])),
             })
 
     # 3. NAT Rules

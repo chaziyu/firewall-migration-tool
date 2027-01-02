@@ -217,6 +217,7 @@ def _iter_indexed_objects(config: PANOSConfig) -> Iterable[PANIndexedObject]:
                     getattr(item, "source_path", ""),
                     getattr(item, "source_record_id", None),
                     True,
+                    item,
                 )
 
 

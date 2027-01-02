@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from collections.abc import Mapping
 
@@ -15,11 +15,13 @@ class PANDeviceGroupHierarchy:
     ancestors: Mapping[str, tuple[str, ...]]
     descendants: Mapping[str, tuple[str, ...]]
     issues: tuple[str, ...] = ()
+    device_groups_by_owner_name: Mapping[tuple[str | None, str], str] = field(default_factory=dict)
+    device_groups_by_name: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Accept mapping inputs as the canonical shape while preserving older
         # tuple construction at internal call sites during migration.
-        for name in ("parents", "ancestors", "descendants"):
+        for name in ("parents", "ancestors", "descendants", "device_groups_by_owner_name", "device_groups_by_name"):
             value = getattr(self, name)
             if not hasattr(value, "get"):
                 value = dict(value)
@@ -89,6 +91,14 @@ def build_scope_hierarchy(scopes: list[PANSourceScope]) -> PANDeviceGroupHierarc
         ancestors,
         {key: tuple(value) for key, value in descendants.items()},
         tuple(dict.fromkeys(issues)),
+        {
+            (_device_owner(scope), scope.name): pan_scope_identity(scope)
+            for scope in device_groups
+        },
+        {
+            name: tuple(pan_scope_identity(scope) for scope in device_groups if scope.name == name)
+            for name in {scope.name for scope in device_groups}
+        },
     )
 
 

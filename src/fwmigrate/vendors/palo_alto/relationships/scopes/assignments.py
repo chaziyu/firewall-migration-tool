@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
 from .hierarchy import PANDeviceGroupHierarchy
 
 
@@ -32,26 +32,13 @@ def assigned_device_group_identity(
     if not scope.device_group:
         return None
 
-    parents = hierarchy.parents
-
-    if scope.device_name:
-        candidate = pan_scope_identity(
-            PANSourceScope(
-                kind="device-group",
-                name=scope.device_group,
-                device_name=scope.device_name,
-                device_group=scope.device_group,
-            )
-        )
-        if candidate in parents:
+    owner = scope.device_serial or scope.device_name
+    if owner is not None:
+        candidate = hierarchy.device_groups_by_owner_name.get((owner, scope.device_group))
+        if candidate is not None:
             return candidate
 
-    prefix = f"device-group:{scope.device_group}"
-    candidates = tuple(
-        identity
-        for identity in parents
-        if identity == prefix or identity.startswith(f"{prefix}:device:")
-    )
+    candidates = hierarchy.device_groups_by_name.get(scope.device_group, ())
     return candidates[0] if len(candidates) == 1 else None
 
 

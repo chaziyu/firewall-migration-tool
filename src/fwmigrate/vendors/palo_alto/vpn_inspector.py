@@ -21,29 +21,42 @@ def _is_yes(value: Any) -> bool:
     return str(value or "").strip().lower() in {"yes", "true", "1", "disabled", "disable"}
 
 
-def _visible_object(index, family: str, name: str | None, owner, objects):
+def _visible_semantic(index, family: str, name: str | None, owner, semantic_items):
     if not name or index is None:
         return None
     candidates = index.candidates(family, name, owner.scope)
     if len(candidates) != 1:
         return None
     candidate = candidates[0]
-    matches = [item for item in objects if item.name == candidate.name and item.source_path == candidate.source_path
-               and _scope_str(item.scope) == pan_scope_identity(candidate.scope)]
+    matches = [
+        item for item in semantic_items
+        if item.name == candidate.name and item.source_path == candidate.source_path
+        and _scope_str(item.source_scope) == _scope_str(candidate.scope)
+    ]
     return matches[0] if len(matches) == 1 else None
 
 
-def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews) -> list[dict[str, Any]]:
+def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformations=None) -> list[dict[str, Any]]:
     """Build stitched 4-layer IPSec inspector rows for all PAN-OS IPSec tunnels."""
-    reference_index = derived.reference_index
-    topology_by_id = {item.topology_id: item for item in derived.interface_topology}
+    # The derived snapshot remains accepted for security-audit callers during
+    # Stage C migration; the web/reporting path supplies canonical results.
+    if isinstance(relationships, PANOSDerivedViews):
+        derived = relationships
+        relationships = derived.relationships
+        transformations = derived.transformations
+    if relationships is None:
+        raise TypeError("relationships are required")
+    if transformations is None:
+        raise TypeError("transformations are required")
+    reference_index = relationships.reference_index
+    topology_by_id = {item.topology_id: item for item in relationships.interface_topology}
     interfaces_by_id = {
         pan_topology_object_id("interface", item): item
         for item in (*config.network.interfaces, *config.network.interface_units)
     }
     gateways_by_id = {pan_topology_object_id("ike-gateway", item): item for item in config.vpn.ike_gateways}
     relationships_by_source: dict[str, list[Any]] = defaultdict(list)
-    for edge in derived.topology_relationships:
+    for edge in relationships.topology_relationships:
         relationships_by_source[edge.source_id].append(edge)
 
     routes_by_interface_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -81,7 +94,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                     })
 
     resolved_zone_refs_by_owner: dict[Any, set[tuple[str, str]]] = {}
-    for item in derived.reference_resolutions:
+    for item in relationships.reference_resolutions:
         if (
             item.owner_field in {"from_zones", "to_zones"}
             and item.status == "RESOLVED"
@@ -124,11 +137,14 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 peer_addrs.append(gw.peer_address)
             crypto_name = gw.ikev2_crypto_profile if str(gw.ike_version or "").startswith("ikev2") else gw.ikev1_crypto_profile
             crypto_name = crypto_name or gw.ikev2_crypto_profile or gw.ikev1_crypto_profile
-            ike_prof = _visible_object(reference_index, "ike-crypto-profile", crypto_name, gw, config.vpn.ike_crypto_profiles)
+            ike_prof = _visible_semantic(
+                reference_index, "ike-crypto-profile", crypto_name, gw,
+                transformations.vpn.ike_crypto_profiles,
+            )
             if ike_prof is not None:
                 weak_algos.extend(weak_crypto_findings(
-                    [*(ike_prof.encryption_algorithms or ()), *(ike_prof.authentication_algorithms or ())],
-                    ike_prof.dh_groups or (),
+                    [*ike_prof.encryption, *ike_prof.authentication],
+                    ike_prof.dh_groups,
                 ))
             local_edge = next((edge for edge in relationships_by_source.get(gateway_id, ())
                                if edge.relation_type == "ike-local-interface"), None)
@@ -152,18 +168,20 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 "peer_address": gw.peer_address,
                 "authentication_method": gw.authentication_method,
                 "ike_crypto_profile": crypto_name,
-                "ike_crypto_encryption": list(ike_prof.encryption_algorithms or ()) if ike_prof else [],
-                "ike_crypto_auth": list(ike_prof.authentication_algorithms or ()) if ike_prof else [],
-                "ike_crypto_dh": list(ike_prof.dh_groups or ()) if ike_prof else [],
+                "ike_crypto_encryption": list(ike_prof.encryption) if ike_prof else [],
+                "ike_crypto_auth": list(ike_prof.authentication) if ike_prof else [],
+                "ike_crypto_dh": list(ike_prof.dh_groups) if ike_prof else [],
                 "nat_traversal": gw.nat_traversal,
             })
 
-        ipsec_prof = _visible_object(reference_index, "ipsec-crypto-profile", tunnel.ipsec_crypto_profile,
-                                     tunnel, config.vpn.ipsec_crypto_profiles)
+        ipsec_prof = _visible_semantic(
+            reference_index, "ipsec-crypto-profile", tunnel.ipsec_crypto_profile,
+            tunnel, transformations.vpn.ipsec_crypto_profiles,
+        )
         if ipsec_prof is not None:
             weak_algos.extend(weak_crypto_findings(
-                [*(ipsec_prof.esp_encryption or ()), *(ipsec_prof.esp_authentication or ()), *(ipsec_prof.ah_authentication or ())],
-                [ipsec_prof.dh_group] if ipsec_prof.dh_group else (),
+                [*ipsec_prof.encryption, *ipsec_prof.authentication],
+                ipsec_prof.dh_groups,
             ))
 
         p2_rows = [
@@ -250,7 +268,7 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 and item.owner_field == "to_zones" and item.status == "RESOLVED"
                 and item.resolved_target_scope is not None
                 and (_scope_str(item.resolved_target_scope), item.reference_name) in bound_zone_keys
-                for item in derived.reference_resolutions
+                for item in relationships.reference_resolutions
             )
             egress_match = nat_interface_match or nat_zone_match
             if egress_match:
@@ -366,9 +384,9 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, derived: PANOSDerivedViews
                 } if tunnel.key_type == "manual" else None,
                 "ike_gateways": gw_details,
                 "ipsec_crypto_profile": tunnel.ipsec_crypto_profile,
-                "ipsec_esp_encryption": list(ipsec_prof.esp_encryption or ()) if ipsec_prof else [],
-                "ipsec_esp_authentication": list(ipsec_prof.esp_authentication or ()) if ipsec_prof else [],
-                "ipsec_dh_group": ipsec_prof.dh_group if ipsec_prof else None,
+                "ipsec_esp_encryption": list(ipsec_prof.encryption) if ipsec_prof else [],
+                "ipsec_esp_authentication": list(ipsec_prof.authentication) if ipsec_prof else [],
+                "ipsec_dh_group": ipsec_prof.dh_groups[0] if ipsec_prof and ipsec_prof.dh_groups else None,
                 "tunnel_monitor": tunnel.tunnel_monitor,
                 "tunnel_monitor_destination_ip": tunnel.tunnel_monitor_destination_ip,
             },

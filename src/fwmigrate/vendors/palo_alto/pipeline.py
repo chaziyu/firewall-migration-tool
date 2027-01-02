@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import perf_counter
 from typing import Any
 
@@ -33,6 +33,24 @@ class PaloAltoSourceResult:
     transformations: PANTransformationResult | None = None
 
     def __post_init__(self) -> None:
+        relationships = self.relationships or self.derived.relationships
+        if relationships is None:
+            relationships = build_relationship_result(self.config)
+            object.__setattr__(self, "relationships", relationships)
+        transformations = self.transformations or self.derived.transformations
+        if transformations is None:
+            transformations = build_transformation_result(self.config)
+            object.__setattr__(self, "transformations", transformations)
+        if self.derived.relationships is None or self.derived.transformations is None:
+            object.__setattr__(
+                self,
+                "derived",
+                replace(
+                    self.derived,
+                    relationships=relationships,
+                    transformations=transformations,
+                ),
+            )
         if self.config.source_accounting is None:
             self.config.source_accounting = build_source_accounting(self.config)
 

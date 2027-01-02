@@ -5,22 +5,27 @@ Stage B consolidates the existing relationship, transformation, and validation l
 ## Changes in this pass
 
 - Device-group parents, ancestor chains, and descendant chains are built once and exposed as read-only mappings. Existing report output keeps its tuple-list shape.
+- Device-group assignment lookup is precomputed by owner and name; ambiguous same-name groups without owner evidence stay unassigned.
 - The reference index now merges typed objects and source-only evidence before resolution. A typed object and its own inventory record are deduplicated by `source_record_id`; a distinct source-only child candidate remains visible alongside a typed ancestor candidate, producing `AMBIGUOUS` when precedence is not evidenced.
-- Security and NAT ordering share a per-scope rule index, avoiding repeated scans of the full rule lists for each target scope.
+- The index retains typed model references, so topology collectors no longer rescan typed collections to rematch each candidate.
+- Security and NAT ordering share a per-scope rule index. Known security-rule targets filter out non-applicable device/VSYS rules; unsupported or incomplete target evidence stays in the order with `complete=False`. Duplicate inherited defaults remain source-ordered and incomplete when override precedence is not evidenced.
+- The dependency graph uses source record IDs when available and includes confirmed (`RESOLVED`) reference edges only. Where Used now traverses that graph for nested address groups and keeps the IP interval index for IP matching; its independent address-group graph was removed.
 - Transformation construction reads `PANOSConfig` directly. The unused `PANTransformationContext` and its duplicate owner-resolution index were removed.
 - The main pipeline constructs relationship and transformation results explicitly. Validation receives both results and its rules read those results directly. A legacy `validate_panos_config(config, derived)` adapter remains for Stage C consumer migration.
+- The web VPN Inspector now reads topology and reference results from `PANRelationshipResult` and crypto semantics from `PANTransformationResult`; the security-audit call retains a derived-view adapter until Stage C.
 
 ## Safety decisions and remaining work
 
 - Effective object precedence remains conservative. The current extracted source does not provide enough evidence to choose ancestor-first or descendant-first in all Panorama cases, so multiple visible candidates remain ambiguous.
-- Device-group assignment fallback, dependency-node identity refinement, and consolidation of Where Used group traversal remain open.
-- Policy ordering is indexed by scope, but rule-target filtering, default-rule override selection, and completeness evidence still need their Stage B acceptance review.
-- Interface topology still performs domain-specific candidate matching. Moving it to canonical indexed model identities needs separate semantic parity coverage.
+- Candidate precedence remains conservative. Source evidence does not establish a universal ancestor/descendant winner or field-level default-rule override, so those cases stay ambiguous or incomplete.
+- The shared reference graph includes referenced nodes only; canonical enumeration of all unreferenced objects remains a follow-up for graph consumers that need browse-all behavior.
+- Interface topology still has domain-specific ownership rules for imports, aggregates, subinterfaces, and VRFs. The common candidate rematch is removed, but the remaining ownership contracts need broader multi-device parity coverage.
+- Where Used still has direct literal/name matching for policies, NAT, routes, and interfaces; only group dependency traversal is now canonical.
 - VPN Inspector and other reporting consumers have not all moved from `PANOSDerivedViews` to `PANTransformationResult` / `PANRelationshipResult`. The legacy derived snapshot remains during that migration.
 
 ## Verification
 
-- Palo Alto suite: 314 passed, 1 known VPN malformed-proxy case deselected.
+- Palo Alto suite: 319 passed, 1 known VPN malformed-proxy case deselected.
 - Ruff and `git diff --check`: passed.
 - Full reporting tests remain excluded because this checkout cannot import `fwmigrate.web`; legacy schema-registry tests also target removed flat config attributes.
 

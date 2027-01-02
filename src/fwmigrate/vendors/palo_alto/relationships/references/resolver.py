@@ -37,6 +37,7 @@ def resolve_reference(
     resolution = partial(
         PANReferenceResolution,
         owner_identity=source_identity(owner) if owner_identity is None else owner_identity,
+        owner_source_record_id=getattr(owner, "source_record_id", None),
     )
     if name in SPECIAL_VALUES:
         return resolution(
@@ -78,7 +79,7 @@ def resolve_reference(
             return resolution(
                 "SOURCE_ONLY", owner.name, field, name, target.family, owner.scope,
                 target.scope, target.source_path, reason, owner_family, owner_path,
-                classification="source-only-object",
+                classification="source-only-object", target_source_record_id=target.source_record_id,
             )
         return resolution(
             "RESOLVED",
@@ -93,6 +94,7 @@ def resolve_reference(
             owner_family,
             owner_path,
             classification="configured-object",
+            target_source_record_id=target.source_record_id,
         )
     if len(candidates) > 1:
         return resolution(

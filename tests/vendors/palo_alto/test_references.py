@@ -113,6 +113,32 @@ def test_source_only_child_and_typed_parent_are_selected_together():
     assert "typed and source-only" in result.resolution_reason
 
 
+def test_dependency_graph_keys_confirmed_edges_by_source_record_id_only():
+    from fwmigrate.vendors.palo_alto.relationships.dependencies.graph import build_dependency_graph, node_key
+    from fwmigrate.vendors.palo_alto.relationships.models import PANReferenceResolution
+
+    shared = PANSourceScope(kind="shared", name="shared")
+    first = PANReferenceResolution(
+        status="RESOLVED", owner_name="group", owner_field="static_members", reference_name="host",
+        expected_family="address", source_scope=shared, resolved_target_scope=shared,
+        owner_family="address-group", owner_source_record_id=11, target_source_record_id=12,
+    )
+    second = PANReferenceResolution(
+        status="RESOLVED", owner_name="group", owner_field="static_members", reference_name="host",
+        expected_family="address", source_scope=shared, resolved_target_scope=shared,
+        owner_family="address-group", owner_source_record_id=21, target_source_record_id=22,
+    )
+    ambiguous = PANReferenceResolution(
+        status="AMBIGUOUS", owner_name="group", owner_field="static_members", reference_name="host",
+        expected_family="address", source_scope=shared, owner_family="address-group",
+        owner_source_record_id=31,
+    )
+    graph = build_dependency_graph((first, second, ambiguous))
+    assert node_key("address-group", "shared:shared", "group", 11) in graph.node_ids
+    assert node_key("address-group", "shared:shared", "group", 21) in graph.node_ids
+    assert node_key("address-group", "shared:shared", "group", 31) not in graph.node_ids
+
+
 def test_sdwan_local_user_and_globalprotect_reference_semantics():
     shared = PANSourceScope(kind="shared", name="shared")
     rule_scope = PANSourceScope(kind="device-group", name="child", parent_device_group="parent")

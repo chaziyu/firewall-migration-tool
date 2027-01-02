@@ -121,6 +121,7 @@ class SourceAnalysisService:
 
             return search_paloalto_where_used(
                 entry.analysis.config, query,
+                relationships=getattr(entry.analysis, "relationships", None),
                 derived_cache=self.deps.analysis_cache, cache_key=entry.cache_key,
             )
         if vendor == "cisco_asa":

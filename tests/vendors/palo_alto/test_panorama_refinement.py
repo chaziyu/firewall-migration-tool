@@ -134,3 +134,19 @@ def test_duplicate_rematch_is_not_resolved_to_an_arbitrary_value():
     setting = build_panos_config(source).system.device_setup_settings[0]
     assert setting.rematch_sessions is None
     assert setting.config is not None
+
+
+def test_hierarchy_assignment_lookup_is_read_only_and_requires_unique_owner():
+    from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+    from fwmigrate.vendors.palo_alto.relationships.scopes import assigned_device_group_identity, build_scope_hierarchy
+
+    first = PANSourceScope(kind="device-group", name="branch", device_serial="PAN-A")
+    second = PANSourceScope(kind="device-group", name="branch", device_serial="PAN-B")
+    hierarchy = build_scope_hierarchy([first, second])
+    with pytest.raises(TypeError):
+        hierarchy.parents[pan_scope_identity(first)] = None
+
+    unknown_owner = PANSourceScope(kind="vsys", name="vsys1", device_group="branch")
+    assert assigned_device_group_identity(unknown_owner, hierarchy) is None
+    explicit_owner = PANSourceScope(kind="vsys", name="vsys1", device_serial="PAN-A", device_group="branch")
+    assert assigned_device_group_identity(explicit_owner, hierarchy) == pan_scope_identity(first)

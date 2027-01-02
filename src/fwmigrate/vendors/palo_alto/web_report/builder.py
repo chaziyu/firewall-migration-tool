@@ -540,7 +540,10 @@ def build_panos_preview(
             "policies": policies,
             "nat": nat_rows,
             "routes": routes,
-            "vpn_inspector": build_paloalto_vpn_inspector(config, analysis.derived),
+            "vpn_inspector": build_paloalto_vpn_inspector(
+                config, analysis.relationships or analysis.derived.relationships,
+                analysis.transformations or analysis.derived.transformations,
+            ),
             "vpn_tunnels": vpn_tunnels,
             "vpn_phase2": [
                 {
