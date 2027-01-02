@@ -2,7 +2,7 @@ from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from fwmigrate.vendors.palo_alto.model.firewall.security_rule import PANSecurityRule
 from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
 from fwmigrate.vendors.palo_alto.model.objects.service import PANService, PANServiceProtocol
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.validation import validate_panos_config
 
@@ -33,7 +33,8 @@ def test_validation_reports_malformed_explicit_values_without_rewriting_source()
     config = _config(address, service)
     before = config.model_dump(mode="json")
 
-    result = validate_panos_config(config, build_derived_views(config))
+    semantic = build_semantic_test_view(config)
+    result = validate_panos_config(config, semantic.relationships, semantic.transformations)
 
     assert any(issue.domain == "address" for issue in result.errors)
     assert any(issue.domain == "service" for issue in result.errors)
@@ -47,7 +48,8 @@ def test_validation_preserves_missing_policy_fields_without_treating_defaults_as
                                        "action", "source", "destination", "from_zones", "to_zones"})
 
     config = _config(missing, explicit_any)
-    result = validate_panos_config(config, build_derived_views(config))
+    semantic = build_semantic_test_view(config)
+    result = validate_panos_config(config, semantic.relationships, semantic.transformations)
 
     assert missing.action is None
     assert missing.source is None
