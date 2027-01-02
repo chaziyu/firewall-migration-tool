@@ -75,6 +75,23 @@ def test_refined_fields_and_scope_preserve_source_evidence():
     assert all("synthetic-password-hash" not in record.raw_xml for record in config.source_inventory)
 
 
+def test_template_stack_assignment_index_uses_device_membership_and_priority_order():
+    from fwmigrate.vendors.palo_alto.relationships.scopes import (
+        assigned_template_stack_identities,
+        build_scope_hierarchy,
+    )
+    from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+
+    config = build_panos_config(SOURCE)
+    managed = next(scope for scope in config.scopes if scope.kind == "vsys" and scope.device_serial == "SERIAL")
+    stack = next(scope for scope in config.panorama.scopes if scope.kind == "template_stack")
+    hierarchy = build_scope_hierarchy(config.scopes, config.panorama.scopes)
+
+    assigned = assigned_template_stack_identities(managed, hierarchy)
+    assert assigned == (pan_scope_identity(stack.scope),)
+    assert hierarchy.templates_by_stack[assigned[0]] == ("T2", "T1")
+
+
 @pytest.mark.parametrize("profile", ["full", "fast"])
 def test_refined_fields_reach_preview_and_excel(profile):
     reporter = PaloAltoSourceReporter()
@@ -164,3 +181,34 @@ def test_incomplete_device_group_chains_do_not_expose_partial_ancestors():
     hierarchy = build_scope_hierarchy(scopes)
     assert hierarchy.issues
     assert all(hierarchy.ancestors_of(pan_scope_identity(scope)) == () for scope in scopes)
+    assert all(not hierarchy.is_complete(pan_scope_identity(scope)) for scope in scopes)
+
+
+def test_missing_parent_is_not_a_root_and_incompleteness_reaches_descendants():
+    from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+    from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
+
+    root = PANSourceScope(kind="device-group", name="root")
+    broken = PANSourceScope(kind="device-group", name="broken", parent_device_group="absent")
+    child = PANSourceScope(kind="device-group", name="child", parent_device_group="broken")
+    hierarchy = build_scope_hierarchy([root, broken, child])
+
+    assert hierarchy.is_complete(pan_scope_identity(root))
+    assert not hierarchy.is_complete(pan_scope_identity(broken))
+    assert not hierarchy.is_complete(pan_scope_identity(child))
+    assert hierarchy.ancestors_of(pan_scope_identity(broken)) == ()
+    assert hierarchy.ancestors_of(pan_scope_identity(child)) == ()
+
+
+def test_reference_resolution_stays_ambiguous_when_parent_hierarchy_is_incomplete():
+    analysis = PaloAltoSourceReporter().analyze_source("""<config><devices>
+      <entry name="panorama"><device-group><entry name="child">
+        <parent-dg>missing-parent</parent-dg>
+        <address><entry name="server"><ip-netmask>192.0.2.7/32</ip-netmask></entry></address>
+        <devices><entry name="SER-A"><vsys><entry name="vsys1"><rulebase><security><rules>
+          <entry name="allow"><source><member>server</member></source></entry>
+        </rules></security></rulebase></entry></vsys></entry></devices>
+      </entry></device-group></entry></devices></config>""")
+    reference = next(item for item in analysis.relationships.reference_resolutions if item.owner_name == "allow")
+    assert reference.status == "AMBIGUOUS"
+    assert reference.reason_code == "INCOMPLETE_HIERARCHY"
