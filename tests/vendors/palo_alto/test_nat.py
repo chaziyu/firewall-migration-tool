@@ -1,7 +1,7 @@
 from tests.support.analysis import read_fixture
 
 from fwmigrate.vendors.palo_alto.model.nat.rule import PANNATRule
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 
 
@@ -77,7 +77,7 @@ def test_derived_nat_retains_source_scope_and_rulebase_position():
         <source><member>any</member></source><destination><member>any</member></destination>
       </entry>
     </rules></nat></pre-rulebase></shared></config>""")
-    derived, = build_derived_views(config).nat
+    derived, = build_semantic_test_view(config).nat
 
     assert derived.source_scope is not None
     assert derived.source_scope.kind == "shared"
