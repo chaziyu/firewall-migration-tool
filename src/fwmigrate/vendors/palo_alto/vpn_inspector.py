@@ -63,12 +63,9 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformat
     for vr in config.routing.virtual_routers:
         for route in vr.static_routes or ():
             candidates = reference_index.interface_candidates(route.interface, route.scope) if route.interface and reference_index else ()
-            if len(candidates) != 1:
+            if len(candidates) != 1 or candidates[0].model is None:
                 continue
-            target = candidates[0]
-            interface = next((item for item in (*config.network.interfaces, *config.network.interface_units)
-                              if item.name == route.interface and item.source_path == target.source_path
-                              and _scope_str(item.scope) == pan_scope_identity(target.scope)), None)
+            interface = candidates[0].model
             if interface is not None:
                 routes_by_interface_id[pan_topology_object_id("interface", interface)].append({
                     "route_id": route.name, "router": vr.name, "destination": route.destination,
@@ -80,12 +77,9 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformat
             router_label = f"{lr.name}/{vrf.name}" if vrf.name else lr.name
             for route in vrf.static_routes or ():
                 candidates = reference_index.interface_candidates(route.interface, route.scope) if route.interface and reference_index else ()
-                if len(candidates) != 1:
+                if len(candidates) != 1 or candidates[0].model is None:
                     continue
-                target = candidates[0]
-                interface = next((item for item in (*config.network.interfaces, *config.network.interface_units)
-                                  if item.name == route.interface and item.source_path == target.source_path
-                                  and _scope_str(item.scope) == pan_scope_identity(target.scope)), None)
+                interface = candidates[0].model
                 if interface is not None:
                     routes_by_interface_id[pan_topology_object_id("interface", interface)].append({
                         "route_id": route.name, "router": router_label, "destination": route.destination,
@@ -255,14 +249,10 @@ def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformat
                 continue
             nat_interface_candidates = reference_index.interface_candidates(nat.to_interface, nat.scope) if nat.to_interface and reference_index else ()
             nat_interface_match = False
-            if len(nat_interface_candidates) == 1:
-                candidate = nat_interface_candidates[0]
-                nat_interface_match = any(
-                    item.name == nat.to_interface and item.source_path == candidate.source_path
-                    and _scope_str(item.scope) == pan_scope_identity(candidate.scope)
-                    and pan_topology_object_id("interface", item) == (tunnel_interface_edge.target_id if tunnel_interface_edge else None)
-                    for item in (*config.network.interfaces, *config.network.interface_units)
-                )
+            if len(nat_interface_candidates) == 1 and nat_interface_candidates[0].model is not None:
+                nat_interface_match = pan_topology_object_id(
+                    "interface", nat_interface_candidates[0].model
+                ) == (tunnel_interface_edge.target_id if tunnel_interface_edge else None)
             nat_zone_match = any(
                 item.owner_identity == source_identity(nat)
                 and item.owner_field == "to_zones" and item.status == "RESOLVED"

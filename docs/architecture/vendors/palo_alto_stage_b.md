@@ -16,6 +16,7 @@ Stage B consolidates the existing relationship, transformation, and validation l
 - Transformation construction reads `PANOSConfig` directly. The unused `PANTransformationContext` and its duplicate owner-resolution index were removed.
 - The main pipeline constructs relationship and transformation results explicitly. Validation receives both results and its rules read those results directly. A legacy `validate_panos_config(config, derived)` adapter remains for Stage C consumer migration.
 - The web VPN Inspector now reads topology and reference results from `PANRelationshipResult` and crypto semantics from `PANTransformationResult`; the security-audit call retains a derived-view adapter until Stage C.
+- VPN Inspector route and NAT interface lookups now use the canonical indexed model directly instead of rescanning interface collections. The nested proxy-ID contract now treats unsupported XML shape as retained source-only evidence while preserving the enclosing typed tunnel.
 
 ## Safety decisions and remaining work
 
@@ -27,7 +28,7 @@ Stage B consolidates the existing relationship, transformation, and validation l
 
 ## Verification
 
-- Palo Alto suite: 322 passed, 1 known VPN malformed-proxy case deselected. Reporting and legacy schema-registry modules were excluded because this checkout cannot import `fwmigrate.web` and those schema tests still target removed flat config attributes.
+- Palo Alto suite: 323 passed. Reporting and legacy schema-registry modules were excluded because this checkout cannot import `fwmigrate.web` and those schema tests still target removed flat config attributes.
 - Ruff and `git diff --check`: passed.
 - Full reporting tests remain excluded because this checkout cannot import `fwmigrate.web`; legacy schema-registry tests also target removed flat config attributes.
 

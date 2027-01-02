@@ -118,12 +118,15 @@ def test_reference_shaped_nested_proxy_protocol_and_auto_key_profile():
     assert not config.extraction_issues
 
 
-def test_malformed_proxy_extraction_is_visible_and_does_not_hide_failure():
+def test_unsupported_proxy_shape_is_retained_as_source_only_evidence():
     config = build_panos_config("""<config><shared><network><ipsec><entry name='vpn'>
       <auto-key><proxy-id><entry name='proxy'><protocol><tcp><local-port><member>443</member></local-port></tcp></protocol></entry></proxy-id></auto-key>
     </entry></ipsec></network></shared></config>""")
-    assert config.vpn.ipsec_tunnels == []
-    assert any(issue.source_name == "vpn" and issue.domain == "ipsec_tunnel" for issue in config.extraction_issues)
+    assert [tunnel.name for tunnel in config.vpn.ipsec_tunnels] == ["vpn"]
+    proxy_records = [record for record in config.source_inventory if record.kind == "proxy-id"]
+    assert len(proxy_records) == 1
+    assert "<local-port><member>443</member></local-port>" in (proxy_records[0].raw_xml or "")
+    assert config.source_accounting.domain_statuses["ipsec_proxy_id"] == ("SOURCE_ONLY",)
 
 
 def test_ike_id_scalar_compatibility_and_unverified_subtree_preservation():
