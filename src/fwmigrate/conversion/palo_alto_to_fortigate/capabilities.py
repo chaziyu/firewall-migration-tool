@@ -99,7 +99,7 @@ def _resolve_context(ctx: RunContext) -> ResolvedRun:
     except TypeError as exc:
         raise ValueError("Invalid PAN-OS to FortiGate conversion options") from exc
     parsed, proposals = build_target_proposals(
-        ctx.config, ctx.derived, requested, planning_scope=ctx.scope,
+        ctx.config, requested, planning_scope=ctx.scope,
     )
     # The pair resolver supplies effective mappings. Source-scope and policy
     # validation below still reject ambiguous selections and source overrides.
@@ -138,7 +138,7 @@ def _build_ctx(unit_ctx: UnitContext) -> tuple[PlanningContext, FGMigrationOptio
     # PlanningContext owns mutable generated services and overlap indexes.
     # Each unit must retain its own instance.
     pctx = PlanningContext(
-        unit_ctx.config, unit_ctx.derived, parsed, scope,
+        unit_ctx.config, unit_ctx.analysis.relationships, unit_ctx.analysis.transformations, parsed, scope,
         planning_scope=unit_ctx.scope,
     )
     return pctx, parsed, list(proposals), list(findings)
@@ -336,7 +336,8 @@ class PaloAltoToFortiGateProvider:
         resolved: Any,
     ) -> AssembledOutput:
         source = getattr(analysis, "config", analysis)
-        derived = getattr(analysis, "derived", None)
+        relationships = analysis.relationships
+        transformations = analysis.transformations
         parsed, proposals, sel_scope, _ = resolved
 
         def _items(fam: str, key: str = "items") -> tuple:
@@ -371,7 +372,7 @@ class PaloAltoToFortiGateProvider:
             if isinstance(res.payload, dict):
                 all_findings.extend(res.payload.get("findings", ()))
 
-        rel_issues = getattr(derived, "relationship_issues", ()) if derived is not None else ()
+        rel_issues = relationships.relationship_issues
         scoped_items, global_issues = _scope_topology_blockers(list(all_plan_items), rel_issues, sel_scope)
         if scope != "full":
             scoped_items = [item for item in scoped_items if item.family != "manual"]
@@ -456,7 +457,7 @@ class PaloAltoToFortiGateProvider:
         rendered = renderer.render(plan, parsed)
 
         if scope == "full":
-            raw_reqs = build_mapping_requirements(source, derived, parsed)
+            raw_reqs = build_mapping_requirements(source, transformations, parsed)
         else:
             raw_reqs = [
                 {"key": "source_scope", "label": "Source device / VSYS", "choices": source_scopes(source), "value": parsed.source_scope},
@@ -509,8 +510,8 @@ class PaloAltoToFortiGateProvider:
             status = ConversionStatus.PARTIAL
 
         effective = (
-            [{**asdict(r), "identity": list(r.identity)} for r in derived.effective_values if r.identity[0] == parsed.source_scope]
-            if derived is not None and scope == "full"
+            [{**asdict(r), "identity": list(r.identity)} for r in transformations.effective_values if r.identity[0] == parsed.source_scope]
+            if scope == "full"
             else []
         )
         return AssembledOutput(

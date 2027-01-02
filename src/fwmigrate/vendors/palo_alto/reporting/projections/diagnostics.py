@@ -15,7 +15,7 @@ def project_findings(context) -> Iterable[dict[str, Any]]:
 
 
 def project_unresolved_references(context) -> Iterable[dict[str, Any]]:
-    for item in context.derived.reference_resolutions:
+    for item in context.relationships.reference_resolutions:
         if item.status not in {"UNRESOLVED", "AMBIGUOUS"}:
             continue
         yield {

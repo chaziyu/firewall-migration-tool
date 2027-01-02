@@ -10,7 +10,19 @@ from ..common.identity import report_scope_id
 
 
 def project_static_routes(context) -> Iterable[dict[str, Any]]:
-    for route in context.derived.static_routes:
+    for route in (
+        *(
+            route
+            for router in context.config.routing.virtual_routers
+            for route in router.static_routes or ()
+        ),
+        *(
+            route
+            for router in context.config.routing.logical_routers
+            for vrf in router.vrfs or ()
+            for route in vrf.static_routes or ()
+        ),
+    ):
         yield {
             "name": route.name,
             "scope": report_scope_id(route),

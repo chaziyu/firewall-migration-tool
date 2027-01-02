@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
-from collections import defaultdict
 from itertools import chain
 import json
 
 from ...identity import source_identity
-from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 from ...relationships.ordering import effective_order_index, reported_effective_order, rule_positions
 
 from .shared import (
@@ -71,7 +69,7 @@ def _vulnerability_child_rows(context: _PANExcelContext, child_attr: str) -> Ite
 
 def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     configured = {id(item) for item in context.config.firewall.security_rules}
-    order = effective_order_index(context.derived.policy_order)
+    order = effective_order_index(context.analysis.relationships.policy_order)
     for item, position in chain(rule_positions(context.config.firewall.security_rules), rule_positions(context.config.firewall.default_security_rules)):
         profile = item.profile_setting
         is_default = id(item) not in configured
@@ -112,16 +110,19 @@ def _security_policy_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]
         yield row
 
 def _nat_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    derived_by_identity = defaultdict(list)
-    for entry in context.derived.nat:
-        key = (entry.source_path, entry.name, entry.source_order, pan_scope_identity(entry.source_scope) if entry.source_scope else None, entry.rulebase_position)
-        derived_by_identity[key].append(entry)
-    order = effective_order_index(context.derived.nat_order)
+    nat_semantics = {
+        (entry.source_path, entry.name, entry.source_order): entry
+        for entry in context.analysis.transformations.nat
+    }
+    for rule in context.config.nat.rules:
+        entry = nat_semantics.get((rule.source_path, rule.name, rule.source_order))
+        if entry is None:
+            continue
+    order = effective_order_index(context.analysis.relationships.nat_order)
     for item, position in rule_positions(context.config.nat.rules):
         effective = reported_effective_order(item, order, "nat")
         source, destination, dynamic = item.source_translation, item.destination_translation, item.dynamic_destination_translation
-        matches = derived_by_identity.get((item.source_path, item.name, item.source_order, pan_scope_identity(item.scope) if item.scope else None, item.rulebase_position), ())
-        derived = matches[0] if len(matches) == 1 else None
+        derived = nat_semantics.get((item.source_path, item.name, item.source_order))
         row = _base(context, item, "nat")
         row["Unresolved References"] = _reference_evidence(context, item, "nat", unresolved_only=True)
         row["Translation Summary"] = (

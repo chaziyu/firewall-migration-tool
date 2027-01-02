@@ -38,8 +38,8 @@ class DiagnosticsService:
             elif vendor == "palo_alto":
                 from fwmigrate.vendors.palo_alto.security_audit import find_paloalto_exposure, evaluate_paloalto_posture
 
-                exposure = find_paloalto_exposure(analysis.config, analysis.derived)
-                posture = evaluate_paloalto_posture(analysis.config, analysis.derived)
+                exposure = find_paloalto_exposure(analysis.config, analysis.relationships)
+                posture = evaluate_paloalto_posture(analysis.config, analysis.relationships)
             elif vendor == "juniper_srx":
                 from fwmigrate.vendors.juniper_srx.security_audit import find_juniper_exposure, evaluate_juniper_posture
 
@@ -83,7 +83,8 @@ class DiagnosticsService:
 
             audit = build_paloalto_security_audit(
                 entry.analysis.config,
-                entry.analysis.derived,
+                entry.analysis.relationships,
+                entry.analysis.transformations,
                 overview=overview,
             )
         elif vendor == "juniper_srx":
@@ -123,7 +124,7 @@ class DiagnosticsService:
         elif vendor == "palo_alto":
             from fwmigrate.vendors.palo_alto.security_audit import find_paloalto_exposure
 
-            findings = find_paloalto_exposure(entry.analysis.config, entry.analysis.derived)
+            findings = find_paloalto_exposure(entry.analysis.config, entry.analysis.relationships)
         elif vendor == "juniper_srx":
             from fwmigrate.vendors.juniper_srx.security_audit import find_juniper_exposure
 
@@ -148,6 +149,12 @@ class DiagnosticsService:
                 entry.analysis.extracted.config,
                 entry.analysis.derived,
                 metadata=entry.analysis.extracted.source_metadata,
+            )
+        if vendor == "palo_alto":
+            return evaluate_pm_checklist(
+                vendor,
+                entry.analysis.config,
+                entry.analysis.relationships,
             )
         return evaluate_pm_checklist(
             vendor,

@@ -58,12 +58,16 @@ class _PANExcelContext:
     def engineer_audit(self):
         if self._engineer_audit is None:
             from ...security_audit import build_paloalto_security_audit
-            self._engineer_audit = build_paloalto_security_audit(self.config, self.derived)
+            self._engineer_audit = build_paloalto_security_audit(
+                self.config,
+                self.analysis.relationships,
+                self.analysis.transformations,
+            )
         return self._engineer_audit
 
     def identity_fields(self, item: Any) -> dict[str, Any]:
         if self._identity_fields is None:
-            sections = identity_projection("palo_alto", self.config, self.derived)
+            sections = identity_projection("palo_alto", self.config, self.analysis.relationships)
             self._identity_fields = {
                 id(source): patch
                 for section, patches in sections.items()
@@ -72,7 +76,10 @@ class _PANExcelContext:
         return self._identity_fields.get(id(item), {})
 
     def __post_init__(self) -> None:
-        self.management_access = InterfaceManagementAccess(self.config.network.management_profiles)
+        self.management_access = (
+            self.analysis.relationships.management_access
+            or InterfaceManagementAccess(self.config.network.management_profiles)
+        )
         objects, legacy, scopes = defaultdict(list), defaultdict(list), defaultdict(list)
         for issue in self.analysis.validation.issues:
             object_type = issue.object_type or issue.domain
@@ -92,13 +99,23 @@ class _PANExcelContext:
                 for name in (*registered_typed_collections(), "panorama_scopes")
                 for item in get_panos_collection(self.config, name)
             ]
-            typed.extend(self.derived.static_routes)
+            typed.extend(
+                route
+                for router in self.config.routing.virtual_routers
+                for route in router.static_routes or ()
+            )
+            typed.extend(
+                route
+                for router in self.config.routing.logical_routers
+                for vrf in router.vrfs or ()
+                for route in vrf.static_routes or ()
+            )
             for item in typed:
                 owner = (_scope_key(item.scope), getattr(item, "name", None))
                 self.legacy_owner_counts[(*owner, item.source_path)] += 1
                 self.legacy_name_counts[owner] += 1
         references = defaultdict(list)
-        for resolution in self.derived.reference_resolutions:
+        for resolution in self.analysis.relationships.reference_resolutions:
             references[(resolution.owner_family, resolution.owner_identity)].append(resolution)
         self.references_by_owner = {key: tuple(value) for key, value in references.items()}
         accounting = self.analysis.accounting
@@ -109,9 +126,6 @@ class _PANExcelContext:
 
     @property
     def config(self): return self.analysis.config
-
-    @property
-    def derived(self): return self.analysis.derived
 
     @property
     def validation(self): return self.analysis.validation
@@ -219,7 +233,7 @@ def _reference_evidence(context: _PANExcelContext, item: Any, family: str, *, un
 
 
 def _unresolved_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for item in context.derived.reference_resolutions:
+    for item in context.analysis.relationships.reference_resolutions:
         if item.status not in {"UNRESOLVED", "AMBIGUOUS"}: continue
         source_type, source_name = _scope(item.source_scope)
         resolved_type, resolved_name = _scope(item.resolved_target_scope)

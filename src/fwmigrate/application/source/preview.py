@@ -96,7 +96,8 @@ class SourcePreviewService:
             if certificates:
                 return certificate_metadata(vendor, config.certificates.certificates if vendor in ("fortigate", "palo_alto") else config.certificates)
             version = analysis.extracted.source_metadata.fortios_version if vendor == "fortigate" else None
-            return identity_projection(vendor, config, analysis.derived, version)
+            semantic_result = analysis.relationships if vendor == "palo_alto" else analysis.derived
+            return identity_projection(vendor, config, semantic_result, version)
 
         if entry.cache_key and not certificates:
             return self.deps.analysis_cache.get_or_build_derived(*entry.cache_key, key, build)
@@ -128,14 +129,14 @@ class SourcePreviewService:
             if vendor == "fortigate":
                 edges = fortigate_system_relationships(analysis.extracted.config, analysis.derived.references, section, object_id)
             else:
-                edges = palo_alto_management_relationships(analysis.config, analysis.derived.reference_index, section, object_id)
+                edges = palo_alto_management_relationships(analysis.config, analysis.relationships.reference_index, section, object_id)
         elif section == "routes":
             from fwmigrate.source_reporting.route_relationships import fortigate_route_relationships, palo_alto_route_relationships
             if vendor == "fortigate":
                 edges = fortigate_route_relationships(analysis.extracted.config, analysis.derived.references, object_id)
             else:
-                edges = palo_alto_route_relationships(analysis.config, analysis.derived.reference_resolutions,
-                                                      analysis.derived.topology_relationships, object_id)
+                edges = palo_alto_route_relationships(analysis.config, analysis.relationships.reference_resolutions,
+                                                      analysis.relationships.topology_relationships, object_id)
         elif vendor == "fortigate" and section == "sdwan":
             edges = fortigate_sdwan_consumers(analysis.extracted.config, analysis.derived.references, object_id)
         elif vendor == "fortigate":
@@ -144,7 +145,7 @@ class SourcePreviewService:
                 service_rows=analysis.report_context.service_rows,
             )
         else:
-            edges = palo_alto_relationships(analysis.config, analysis.derived.reference_resolutions, section, object_id)
+            edges = palo_alto_relationships(analysis.config, analysis.relationships.reference_resolutions, section, object_id)
         return {"edges": edges, "coverage": "available configured references", "source_digest": entry.source_digest}
 
     def _profiles(self, entry):
@@ -152,7 +153,8 @@ class SourcePreviewService:
         def build():
             analysis = entry.analysis
             config = analysis.extracted.config if vendor == "fortigate" else analysis.config
-            return profile_projection(vendor, config, analysis.derived,
+            semantic_result = analysis.relationships if vendor == "palo_alto" else analysis.derived
+            return profile_projection(vendor, config, semantic_result,
                                       complete=entry.collection_status in (None, "SUCCESS"))
 
         if entry.cache_key:
@@ -225,7 +227,7 @@ class SourcePreviewService:
                                 deferred_sections[key] = count
                         elif key == "services":
                             count = (len(entry.analysis.report_context.service_rows[0]) if vendor == "fortigate"
-                                     else len(entry.analysis.derived.services.services))
+                                     else len(entry.analysis.transformations.services.services))
                             if count:
                                 deferred_sections[key] = count
                         elif key == "unresolved_references":

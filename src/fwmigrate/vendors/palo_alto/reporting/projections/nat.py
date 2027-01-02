@@ -10,10 +10,10 @@ from ...relationships.ordering import effective_order_index, reported_effective_
 
 
 def project_nat_rules(context) -> Iterable[dict[str, Any]]:
-    order_idx = effective_order_index(context.derived.nat_order)
+    order_idx = effective_order_index(context.relationships.nat_order)
     derived_nat = {
         (item.source_path, item.name, item.source_order): item
-        for item in context.derived.nat
+        for item in context.transformations.nat
     }
     for rule, position in rule_positions(context.config.nat.rules):
         nat_sem = derived_nat.get((rule.source_path, rule.name, rule.source_order))

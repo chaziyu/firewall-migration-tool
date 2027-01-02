@@ -8,7 +8,7 @@ from ..planning.naming import allocate_plan_names
 from ..planning.source_scope import identity, in_scope, select_source_scope, source_scopes
 
 
-def build_target_proposals(source, derived, options, *, planning_scope='full'):
+def build_target_proposals(source, options, *, planning_scope='full'):
     requested = options if isinstance(options, FGMigrationOptions) else FGMigrationOptions(**(options or {}))
     values = deepcopy(requested.to_dict())
     proposals = []

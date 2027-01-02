@@ -9,7 +9,7 @@ from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def project_panorama_scopes(context) -> Iterable[dict[str, Any]]:
-    hierarchy = context.derived.scope_hierarchy
+    hierarchy = context.relationships.scope_hierarchy
     for scope in context.config.scopes:
         scope_id = pan_scope_identity(scope)
         yield {

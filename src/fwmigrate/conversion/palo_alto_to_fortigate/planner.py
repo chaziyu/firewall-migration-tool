@@ -53,7 +53,10 @@ class PaloAltoToFortiGatePlanner:
     source_vendor = "palo_alto"
     target_vendor = "fortigate"
 
-    def plan(self, source, derived, options=None, **kwargs):
+    def plan(self, analysis, options=None, **kwargs):
+        source = analysis.config
+        relationships = analysis.relationships
+        transformations = analysis.transformations
         planning_scope = kwargs.pop("planning_scope", "full")
         if kwargs or planning_scope not in PLANNING_SCOPES:
             raise ValueError("Invalid PAN-OS planning scope")
@@ -63,7 +66,7 @@ class PaloAltoToFortiGatePlanner:
         findings = scope_findings + profile_findings(options)
         if scope is None:
             return FGMigrationPlan(tuple(manual_inventory(source, ())), findings)
-        ctx = PlanningContext(source, derived, options, scope, planning_scope=planning_scope)
+        ctx = PlanningContext(source, relationships, transformations, options, scope, planning_scope=planning_scope)
         items = []
         if planning_scope in {"full", "addresses", "objects"}:
             items.extend(plan_addresses(ctx))
@@ -91,7 +94,7 @@ class PaloAltoToFortiGatePlanner:
                     reasons=("Default security and intrazone equivalence remains manual; generated zones explicitly deny intrazone traffic.",), disposition="BLOCK"))
         if planning_scope == "full":
             items.extend(manual_inventory(source, items, extra_represented=consumed_vpn_sources))
-        items, global_issues = _scope_topology_blockers(items, derived.relationship_issues, scope)
+        items, global_issues = _scope_topology_blockers(items, relationships.relationship_issues, scope)
         if planning_scope != "full":
             items = [item for item in items if item.family != "manual"]
         extraction_findings = classify_extraction_findings(source.extraction_issues, items, scope)

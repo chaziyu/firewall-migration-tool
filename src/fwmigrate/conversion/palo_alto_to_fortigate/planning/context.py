@@ -8,8 +8,11 @@ from fwmigrate.vendors.palo_alto.transform.effective_values import SERVICE_REFER
 
 
 class PlanningContext:
-    def __init__(self, source, derived, options, scope, *, planning_scope="full"):
-        self.source, self.derived, self.options, self.scope = source, derived, options, scope
+    def __init__(self, source, relationships, transformations, options, scope, *, planning_scope="full"):
+        self.source = source
+        self.relationships = relationships
+        self.transformations = transformations
+        self.options, self.scope = options, scope
         self.predefined_services = {}
         self.dnat_services = {}
         self.predefined_ports = predefined_service_ports(source) if planning_scope in {"full", "services", "objects"} else {}
@@ -31,7 +34,7 @@ class PlanningContext:
                 groups += tuple(source.objects.service_groups)
             group_owners = {(obj.source_path, obj.name, pan_scope_identity(obj.scope))
                             for obj in groups if in_scope(obj, scope)}
-        for reference in derived.reference_resolutions:
+        for reference in relationships.reference_resolutions:
             scope_key = pan_scope_identity(reference.source_scope) if reference.source_scope else "unscoped"
             if group_owners is not None and (reference.owner_source_path, reference.owner_name, scope_key) not in group_owners:
                 continue

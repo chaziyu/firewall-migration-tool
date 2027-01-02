@@ -7,7 +7,6 @@ from fwmigrate.vendors.palo_alto.export.excel import export_panos_excel
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_accounting import build_source_accounting
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.web_report import build_panos_preview
 
 
@@ -98,7 +97,6 @@ def test_nested_bgp_prefix_and_globalprotect_domains_match_by_owner_and_occurren
       <entry name='vsys2'><global-protect><global-protect-gateway><entry name='gw-b'><remote-user-tunnel-configs><entry name='tunnel-b'><split-tunneling><include-domains><list><entry name='corp.example'/></list></include-domains></split-tunneling></entry></remote-user-tunnel-configs></entry></global-protect-gateway></global-protect></entry>
     </vsys></entry></devices></config>"""
     config = build_panos_config(source)
-    derived = build_derived_views(config)
     prefix_records = [row for row in config.source_inventory if row.source_path.endswith("/match/address-prefix/entry")]
     domain_records = [row for row in config.source_inventory if row.source_path.endswith("/split-tunneling/include-domains/list/entry")]
     assert [row.name for row in prefix_records] == ["10.0.0.0/8"] * 3
@@ -154,7 +152,6 @@ def test_nested_children_match_source_ancestry_by_scope_occurrence_and_keep_unma
       </entry>
     </devices></config>"""
     config = build_panos_config(source)
-    derived = build_derived_views(config)
     children = [row for row in config.source_inventory if row.source_path.endswith((
         "deviceconfig/system/permitted-ip/entry", "layer3/ip/entry", "log-settings/profiles/entry/match-list/entry"))]
     accounting = build_source_accounting(config)
@@ -200,7 +197,6 @@ def test_nested_security_profile_rules_and_ipsec_gateway_refs_match_owner_scope_
       </vsys></entry>
     </devices></config>"""
     config = build_panos_config(source)
-    derived = build_derived_views(config)
     accounting = build_source_accounting(config)
     vuln_rows = [row for row in config.source_inventory if row.source_path.endswith("/profiles/vulnerability/entry/rules/entry")]
     spyware_rows = [row for row in config.source_inventory if row.source_path.endswith("/profiles/spyware/entry/rules/entry")]

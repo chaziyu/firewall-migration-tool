@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from time import perf_counter
 from typing import Any
 
@@ -12,7 +12,7 @@ from .model.common.scope import pan_scope_identity
 from .model.config import PANOSConfig
 from .relationships import build_relationship_result
 from .relationships.models import PANRelationshipResult
-from .source_accounting import PANSourceAccounting, build_source_accounting
+from .source_accounting import PANSourceAccounting
 from .source_builder import build_panos_config
 from .source_model import PANOSDerivedViews
 from .transform import build_transformation_result
@@ -22,42 +22,21 @@ from .validation.models import PANOSValidationResult
 from .xml_loader import load_pan_source
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PaloAltoSourceResult:
     """Immutable PAN-OS analysis state retained across preview, search, export, and conversion."""
 
     config: PANOSConfig
-    derived: PANOSDerivedViews
+    relationships: PANRelationshipResult
+    transformations: PANTransformationResult
     validation: PANOSValidationResult
-    relationships: PANRelationshipResult | None = None
-    transformations: PANTransformationResult | None = None
-
-    def __post_init__(self) -> None:
-        relationships = self.relationships or self.derived.relationships
-        if relationships is None:
-            relationships = build_relationship_result(self.config)
-            object.__setattr__(self, "relationships", relationships)
-        transformations = self.transformations or self.derived.transformations
-        if transformations is None:
-            transformations = build_transformation_result(self.config)
-            object.__setattr__(self, "transformations", transformations)
-        if self.derived.relationships is None or self.derived.transformations is None:
-            object.__setattr__(
-                self,
-                "derived",
-                replace(
-                    self.derived,
-                    relationships=relationships,
-                    transformations=transformations,
-                ),
-            )
-        if self.config.source_accounting is None:
-            self.config.source_accounting = build_source_accounting(self.config)
+    # Transitional read-only adapter. C6 removes it after all consumers migrate.
+    derived: PANOSDerivedViews | None = None
 
     @property
     def accounting(self) -> PANSourceAccounting:
         if self.config.source_accounting is None:
-            raise ValueError("PAN-OS source accounting was not built")
+            raise ValueError("PAN-OS source accounting must be built during extraction")
         return self.config.source_accounting
 
 
@@ -197,10 +176,10 @@ def run_panos_pipeline(source: str, *, metrics: Any = None) -> PaloAltoSourceRes
     )
     result = PaloAltoSourceResult(
         config=config,
-        derived=derived,
-        validation=validation,
         relationships=relationships,
         transformations=transformations,
+        validation=validation,
+        derived=derived,
     )
     if metrics is not None:
         from .model.config import COLLECTION_FIELD_OWNERS, get_panos_collection

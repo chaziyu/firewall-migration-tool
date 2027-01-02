@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+
 
 def extract_report_metadata(context) -> dict[str, Any]:
     """Extract canonical report header metadata from PANReportContext."""
@@ -22,7 +24,7 @@ def extract_report_metadata(context) -> dict[str, Any]:
         "hostname": config.hostname,
         "serial_numbers": tuple(serial_numbers),
         "version": config.detail_version or config.source_version,
-        "scopes": context.derived.scope_identities,
+        "scopes": tuple(pan_scope_identity(scope) for scope in config.scopes),
         "source_inventory_count": len(config.source_inventory),
         "extraction_issue_count": len(config.extraction_issues),
     }

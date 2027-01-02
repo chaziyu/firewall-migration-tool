@@ -11,7 +11,7 @@ from ...relationships.ordering import effective_order_index, reported_effective_
 
 
 def project_security_policies(context) -> Iterable[dict[str, Any]]:
-    order_idx = effective_order_index(context.derived.policy_order)
+    order_idx = effective_order_index(context.relationships.policy_order)
     for rule, position in rule_positions(context.config.firewall.security_rules):
         yield {
             "name": rule.name,

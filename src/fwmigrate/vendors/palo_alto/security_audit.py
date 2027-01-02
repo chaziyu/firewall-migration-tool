@@ -22,7 +22,8 @@ from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .exposure_context import ExposureContext
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
-from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
+from fwmigrate.vendors.palo_alto.relationships.models import PANRelationshipResult
+from fwmigrate.vendors.palo_alto.transform.models import PANTransformationResult
 from .vpn_inspector import build_paloalto_vpn_inspector
 
 _MGMT_PROTOCOLS = ("HTTP", "HTTPS", "SSH")
@@ -109,7 +110,7 @@ def _permitted_is_restricted(permitted: list[str] | None) -> bool:
 
 def find_paloalto_exposure(
     config: PANOSConfig,
-    derived: PANOSDerivedViews,
+    relationships: PANRelationshipResult,
 ) -> list[dict[str, Any]]:
     """Detect public management interface (MGT) and dataplane interface exposures."""
     findings: list[dict[str, Any]] = []
@@ -152,9 +153,9 @@ def find_paloalto_exposure(
     if not profile_map:
         return findings
 
-    context = ExposureContext(config, derived)
+    context = ExposureContext(config, relationships)
     seen: set[tuple[str, str]] = set()
-    for topo in derived.interface_topology:
+    for topo in relationships.interface_topology:
         if str(topo.link_state or "").strip().lower() == "down":
             continue
         if str(topo.parent_link_state or "").strip().lower() == "down":
@@ -213,12 +214,24 @@ def find_paloalto_exposure(
 
 def evaluate_paloalto_posture(
     config: PANOSConfig,
-    derived: PANOSDerivedViews,
+    relationships: PANRelationshipResult,
 ) -> dict[str, str]:
     """Infer PAN-OS Internet connectivity and local/syslog storage posture."""
     has_default = any(
         str(rt.destination or "").strip() in {"0.0.0.0/0", "::/0"}
-        for rt in derived.static_routes
+        for rt in (
+            *(
+                route
+                for router in config.routing.virtual_routers
+                for route in router.static_routes or ()
+            ),
+            *(
+                route
+                for router in config.routing.logical_routers
+                for vrf in router.vrfs or ()
+                for route in vrf.static_routes or ()
+            ),
+        )
     )
     has_bgp = any(
         _is_yes(vr.bgp.enable)
@@ -235,7 +248,7 @@ def evaluate_paloalto_posture(
         str(topo.link_state or "").strip().lower() != "down"
         and str(topo.parent_link_state or "").strip().lower() != "down"
         and any(is_public_ip(ip) for ip in (*topo.ipv4_addresses, *topo.ipv6_addresses))
-        for topo in derived.interface_topology
+        for topo in relationships.interface_topology
     ) or any(
         is_public_ip(sys_cfg.ip_address) or is_public_ip(sys_cfg.ipv6_address)
         for sys_cfg in config.system.system_settings
@@ -306,12 +319,14 @@ def _parse_pa_onetime_end(non_recurring: list[str] | None) -> datetime | None:
 
 def analyze_paloalto_hygiene(
     config: PANOSConfig,
+    relationships: PANRelationshipResult,
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Find unused PAN-OS objects, broad/disabled rules, and expired schedules."""
     now_dt = now or datetime.now(timezone.utc)
     referenced: set[str] = set()
+    potentially_referenced: set[tuple[str, int | None]] = set()
     used_schedules: set[str] = set()
 
     def _ref_many(items: list[str] | None) -> None:
@@ -359,23 +374,52 @@ def analyze_paloalto_hygiene(
     for sgrp in config.objects.service_groups:
         _ref_many(sgrp.members)
 
+    from .relationships.dependencies.graph import node_key
+
+    for family, objects in (
+        ("address", config.objects.addresses),
+        ("address_group", config.objects.address_groups),
+        ("service", config.objects.services),
+        ("service_group", config.objects.service_groups),
+    ):
+        for obj in objects:
+            if not obj.name:
+                continue
+            scope = pan_scope_identity(obj.scope) if obj.scope else "<unscoped>"
+            graph_id = node_key(family, scope, obj.name, obj.source_record_id)
+            graph_used = bool(relationships.dependency_graph.reverse_references(graph_id))
+            evidence_uncertain = False
+            for ref in relationships.reference_resolutions:
+                if ref.expected_family != family or ref.reference_name != obj.name:
+                    continue
+                if ref.status == "RESOLVED" and ref.target_source_record_id == obj.source_record_id:
+                    graph_used = True
+                    break
+                candidates = relationships.reference_index.visible_candidates(
+                    (family,), obj.name, ref.source_scope
+                )
+                if any(candidate.source_record_id == obj.source_record_id for candidate in candidates):
+                    evidence_uncertain = True
+            if graph_used or evidence_uncertain:
+                potentially_referenced.add((family, obj.source_record_id))
+
     unused_objects: list[dict[str, str]] = []
     for addr in config.objects.addresses:
-        if not addr.name or addr.name in referenced:
+        if not addr.name or ("address", addr.source_record_id) in potentially_referenced or (addr.source_record_id is None and addr.name in referenced):
             continue
         kind = "IP Netmask" if addr.ip_netmask else ("IP Range" if addr.ip_range else ("FQDN" if addr.fqdn else "Address"))
         val = addr.ip_netmask or addr.ip_range or addr.fqdn or addr.ip_wildcard or "-"
         unused_objects.append({"category": f"Address ({kind})", "name": addr.name, "scope": _scope_label(addr.scope), "value": val})
 
     for grp in config.objects.address_groups:
-        if not grp.name or grp.name in referenced:
+        if not grp.name or ("address_group", grp.source_record_id) in potentially_referenced or (grp.source_record_id is None and grp.name in referenced):
             continue
         kind = "Dynamic" if grp.dynamic_filter else "Static"
         val = grp.dynamic_filter or ", ".join(grp.static_members or ()) or "-"
         unused_objects.append({"category": f"Address Group ({kind})", "name": grp.name, "scope": _scope_label(grp.scope), "value": val})
 
     for svc in config.objects.services:
-        if not svc.name or svc.name.lower() in {"any", "application-default"} or svc.name in referenced:
+        if not svc.name or svc.name.lower() in {"any", "application-default"} or ("service", svc.source_record_id) in potentially_referenced or (svc.source_record_id is None and svc.name in referenced):
             continue
         proto_parts = []
         if svc.tcp and svc.tcp.port:
@@ -387,7 +431,7 @@ def analyze_paloalto_hygiene(
         unused_objects.append({"category": "Custom Service", "name": svc.name, "scope": _scope_label(svc.scope), "value": ", ".join(proto_parts) or "-"})
 
     for sgrp in config.objects.service_groups:
-        if not sgrp.name or sgrp.name in referenced:
+        if not sgrp.name or ("service_group", sgrp.source_record_id) in potentially_referenced or (sgrp.source_record_id is None and sgrp.name in referenced):
             continue
         unused_objects.append({"category": "Service Group", "name": sgrp.name, "scope": _scope_label(sgrp.scope), "value": ", ".join(sgrp.members or ()) or "-"})
 
@@ -574,18 +618,19 @@ def run_paloalto_quick_audit(
 
 def build_paloalto_security_audit(
     config: PANOSConfig,
-    derived: PANOSDerivedViews,
+    relationships: PANRelationshipResult,
+    transformations: PANTransformationResult,
     *,
     overview: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Build complete Phase 2 security audit payload for PAN-OS."""
     certificates = inspect_paloalto_certificates(config, now=now)
-    exposure = overview["exposure"] if overview is not None else find_paloalto_exposure(config, derived)
-    posture = overview["posture"] if overview is not None else evaluate_paloalto_posture(config, derived)
-    hygiene = analyze_paloalto_hygiene(config, now=now)
+    exposure = overview["exposure"] if overview is not None else find_paloalto_exposure(config, relationships)
+    posture = overview["posture"] if overview is not None else evaluate_paloalto_posture(config, relationships)
+    hygiene = analyze_paloalto_hygiene(config, relationships, now=now)
     quick_audit = run_paloalto_quick_audit(config, hygiene=hygiene)
-    vpn_health = build_paloalto_vpn_inspector(config, derived)
+    vpn_health = build_paloalto_vpn_inspector(config, relationships, transformations)
     return {
         "vendor": "palo_alto",
         "certificates": certificates,

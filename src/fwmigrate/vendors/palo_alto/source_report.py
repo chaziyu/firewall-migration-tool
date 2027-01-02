@@ -31,7 +31,10 @@ class PaloAltoSourceReporter:
         source_inventory = len(config.source_inventory)
         if source_inventory:
             counts["source_inventory"] = source_inventory
-        unresolved = len(analysis.derived.unresolved_references)
+        unresolved = sum(
+            item.status == "UNRESOLVED"
+            for item in analysis.relationships.reference_resolutions
+        )
         if unresolved:
             counts["unresolved_references"] = unresolved
         for key in (

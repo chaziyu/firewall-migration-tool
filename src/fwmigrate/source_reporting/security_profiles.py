@@ -127,7 +127,7 @@ def _pan_edges(config, resolutions):
         yield owner, section, ref.reference_name, status, matches[0] if status == "Resolved" else None
 
 
-def profile_projection(vendor, config, derived, *, complete=True):
+def profile_projection(vendor, config, semantic_result, *, complete=True):
     """Index each configured edge once. Deduplicate policies across assignment paths."""
     fg = vendor == "fortigate"
     groups = "profile_groups" if fg else "security_profile_groups"
@@ -157,7 +157,11 @@ def profile_projection(vendor, config, derived, *, complete=True):
             rows[section].append(patch)
             nodes[id(item)] = (section, item, patch, scope)
 
-    edges = _fg_edges(derived.references, owners) if fg else _pan_edges(config, derived.reference_resolutions)
+    edges = (
+        _fg_edges(semantic_result.references, owners)
+        if fg
+        else _pan_edges(config, semantic_result.reference_resolutions)
+    )
     incomplete = set()
     links = defaultdict(list)
     identity_counts = Counter(patch["object_id"] for _, _, patch, _ in nodes.values())

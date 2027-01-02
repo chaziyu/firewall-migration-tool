@@ -3,7 +3,6 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from fwmigrate.web import create_app
 from fwmigrate.source_reporting.metrics import SourceReportMetrics
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
@@ -12,16 +11,15 @@ FIXTURE = Path(__file__).parents[2] / "fixtures" / "example_palo_alto.xml"
 
 
 def test_palo_alto_source_preview_and_excel_are_registered():
-    client = create_app({"TESTING": True}).test_client()
+    client = make_client()
     source = FIXTURE.read_bytes()
 
     preview = client.post(
         "/api/preview",
         data={
             "source_vendor": "palo_alto",
-            "file": (io.BytesIO(source), "panos.xml"),
         },
-        content_type="multipart/form-data",
+        files={"file": ("panos.xml", source, "application/xml")},
     )
 
     assert preview.status_code == 200
@@ -57,6 +55,7 @@ def test_palo_alto_source_preview_and_excel_are_registered():
 
 from tests.support.analysis import analyze_source_cached, get_reporter, read_fixture
 from tests.support.workbooks import export_and_open_workbook
+from tests.support.web import make_client
 
 
 def test_palo_alto_reporter_keeps_source_result_native_and_scope_aware():
@@ -502,7 +501,6 @@ def test_pan_compact_report_addresses_protocols_and_excel_parity():
     from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
     from fwmigrate.vendors.palo_alto.model.objects.service import PANService, PANServiceProtocol
     from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceResult
-    from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
     from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationResult
 
     from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
@@ -515,7 +513,20 @@ def test_pan_compact_report_addresses_protocols_and_excel_parity():
                                  sctp=PANServiceProtocol(port="2905"))],
         ),
     )
-    analysis = PaloAltoSourceResult(config, PANOSDerivedViews(), PANOSValidationResult(()))
+    from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+    from fwmigrate.vendors.palo_alto.relationships import build_relationship_result
+    from fwmigrate.vendors.palo_alto.source_accounting import build_source_accounting
+    from fwmigrate.vendors.palo_alto.transform import build_transformation_result
+    config.source_accounting = build_source_accounting(config)
+    relationships = build_relationship_result(config)
+    transformations = build_transformation_result(config)
+    analysis = PaloAltoSourceResult(
+        config,
+        relationships,
+        transformations,
+        PANOSValidationResult(()),
+        build_derived_views(config, relationships=relationships, transformations=transformations),
+    )
     reporter = PaloAltoSourceReporter()
     preview = reporter.build_preview(analysis)["sections"]
     address = preview["addresses"][0]

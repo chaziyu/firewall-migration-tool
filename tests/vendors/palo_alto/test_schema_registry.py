@@ -20,7 +20,7 @@ from fwmigrate.vendors.palo_alto.extraction.registry import (
     registered_section_ids,
     registered_section_specs,
 )
-from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
+from fwmigrate.vendors.palo_alto.model.config import PANOSConfig, get_panos_collection
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
@@ -104,9 +104,11 @@ def test_duplicate_registration_is_rejected_without_mutating_the_registry():
     before = registered_paths()
 
     with pytest.raises(ValueError, match="already registered"):
-        register_path(PANPathSpec("address", (("new-address", "entry"),), "objects.addresses"))
+        from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
+        register_path(PANPathSpec("address", (("new-address", "entry"),), "objects.addresses", model_type=PANAddress))
     with pytest.raises(ValueError, match="already registered"):
-        register_path(PANPathSpec("new-address", (("address", "entry"),), "objects.addresses"))
+        from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
+        register_path(PANPathSpec("new-address", (("address", "entry"),), "objects.addresses", model_type=PANAddress))
 
     assert registered_paths() == before
 
@@ -265,7 +267,7 @@ def test_default_policy_conflicts_preserve_both_source_locations():
     config = build_panos_config(
         "<config><shared><default-security-rules><rules><entry name='conflict'><disable-server-response-inspection>yes</disable-server-response-inspection><option><disable-server-response-inspection>no</disable-server-response-inspection></option></entry></rules></default-security-rules></shared></config>"
     )
-    rule = config.default_security_rules[0]
+    rule = config.firewall.default_security_rules[0]
     assert rule.disable_server_response_inspection is None
     assert rule.raw_extra["conflicting-source-fields"]["disable-server-response-inspection"]["option"]["disable-server-response-inspection"] == "no"
 
@@ -293,7 +295,7 @@ def test_routing_extracts_nested_order_and_source_shapes():
 
     fixture_dir = Path(__file__).parents[2] / "fixtures" / "palo_alto"
     dynamic = build_panos_config((fixture_dir / "dynamic_routing.xml").read_text())
-    router = dynamic.virtual_routers[0]
+    router = dynamic.routing.virtual_routers[0]
     peer = router.bgp.peer_groups[0].peers[0]
     area = router.ospf.areas[0]
     rip_interface = router.rip.interfaces[0]
@@ -304,7 +306,7 @@ def test_routing_extracts_nested_order_and_source_shapes():
     assert rip_interface.raw_extra["auth-profile"] == "rip-auth"
 
     integrated = build_panos_config((fixture_dir / "integrated_firewall.xml").read_text())
-    assert [route.name for route in integrated.virtual_routers[0].static_routes] == ["default"]
+    assert [route.name for route in integrated.routing.virtual_routers[0].static_routes] == ["default"]
     assert "static_routes" not in type(integrated).model_fields
 
 
@@ -314,14 +316,14 @@ def test_nested_unknowns_stay_with_the_nearest_typed_owner():
 
     fixture_dir = Path(__file__).parents[2] / "fixtures" / "palo_alto"
     services = build_panos_config((fixture_dir / "services.xml").read_text())
-    unknown_service = next(item for item in services.services if item.name == "Unknown-Service")
+    unknown_service = next(item for item in services.objects.services if item.name == "Unknown-Service")
     assert unknown_service.udp.raw_extra["future-protocol"] == "value"
     assert "future-protocol" not in unknown_service.raw_extra
 
     routing = build_panos_config((fixture_dir / "dynamic_routing.xml").read_text())
-    peer = routing.virtual_routers[0].bgp.peer_groups[0].peers[0]
+    peer = routing.routing.virtual_routers[0].bgp.peer_groups[0].peers[0]
     assert peer.raw_extra["future-peer-field"] == {"keep": "peer-evidence"}
-    assert "future-peer-field" not in routing.virtual_routers[0].bgp.raw_extra
+    assert "future-peer-field" not in routing.routing.virtual_routers[0].bgp.raw_extra
 
 
 def test_inventory_survives_typed_extractor_failure(monkeypatch):
@@ -365,7 +367,7 @@ def test_unknown_wrapper_does_not_reinterpret_nested_known_suffix_as_typed_sourc
         "</address></future-feature></shared></config>"
     )
 
-    assert config.addresses == []
+    assert config.objects.addresses == []
     record = next(item for item in config.source_inventory if item.name == "unexpected")
     assert record.source_path.endswith("future-feature/address/entry")
 
@@ -381,7 +383,7 @@ def test_ha_path_monitoring_virtual_router_entry_is_not_typed_as_network_router(
         </high-availability></deviceconfig></entry></devices></config>"""
     )
 
-    assert config.virtual_routers == []
+    assert config.routing.virtual_routers == []
     record = next(item for item in config.source_inventory if item.name == "ha-monitor-vr")
     assert "high-availability/monitoring/path-monitoring/path-group/virtual-router/entry" in record.source_path
 
@@ -390,7 +392,7 @@ def test_registered_collections_are_unique_and_initialized():
     names = list(registered_typed_collections())
     assert len(names) == len(set(names))
     config = PANOSConfig()
-    assert all(hasattr(config, name) and isinstance(getattr(config, name), list) for name in names)
+    assert all(isinstance(get_panos_collection(config, name), list) for name in names)
 
 
 @pytest.mark.parametrize(
@@ -407,7 +409,7 @@ def test_registered_collections_are_unique_and_initialized():
 )
 def test_representative_source_paths_reach_typed_collections(xml, collection, object_name):
     config = build_panos_config(f"<config><shared>{xml}</shared></config>")
-    assert [item.name for item in getattr(config, collection)] == [object_name]
+    assert [item.name for item in get_panos_collection(config, collection)] == [object_name]
 
 
 def test_registered_typed_collections_are_unique_and_deterministic():
@@ -460,15 +462,15 @@ def test_crypto_profiles_are_counted_in_registered_source_domains():
 
 def test_source_builder_initializes_all_registered_collections():
     config = build_panos_config("<config />")
-    assert all(isinstance(getattr(config, collection), list) for collection in registered_typed_collections())
+    assert all(isinstance(get_panos_collection(config, collection), list) for collection in registered_typed_collections())
 
 
 def test_registered_source_path_reaches_expected_collection():
     config = build_panos_config(
         "<config><shared><tag><entry name='production'><color>red</color><comments>keep</comments></entry></tag></shared></config>"
     )
-    assert config.tags[0].name == "production"
-    assert config.tags[0].color == "red"
+    assert config.objects.tags[0].name == "production"
+    assert config.objects.tags[0].color == "red"
 
 
 def test_active_excel_sheets_have_headers_and_row_generation_paths():

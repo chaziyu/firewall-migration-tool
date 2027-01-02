@@ -56,12 +56,15 @@ def _write_summary(
         metadata=(("Hostname", context.config.hostname),
                   ("Serial Number", ", ".join(serial_numbers) or None),
                   ("PAN-OS Version", context.config.detail_version or context.config.source_version),
-                  ("Scopes", "\n".join(context.derived.scope_identities) or None),
+                  ("Scopes", "\n".join(scope.name for scope in context.config.scopes) or None),
                   ("Source File", context.source_name)),
         profile=profile.value.upper(),
         validation=(("Errors", len(context.validation.errors)),
                     ("Warnings", len(context.validation.warnings)),
-                    ("Unresolved References", len(context.derived.unresolved_references))),
+                    ("Unresolved References", sum(
+                        item.status == "UNRESOLVED"
+                        for item in context.analysis.relationships.reference_resolutions
+                    ))),
         inventory=((name, count, name) for name, count in row_counts.items()
                    if name not in coverage_sheets),
         coverage=(*collection_summary(context.collection_status),

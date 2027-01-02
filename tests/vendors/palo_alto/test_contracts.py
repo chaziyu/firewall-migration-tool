@@ -42,7 +42,7 @@ def test_logical_router_posture_uses_explicit_bgp_enable():
             <routing-protocol>{bgp}</routing-protocol>
           </entry></vrf></entry></logical-router>
         </network></entry></devices></config>""")
-        posture = evaluate_paloalto_posture(analysis.config, analysis.derived)
+        posture = evaluate_paloalto_posture(analysis.config, analysis.relationships)
         assert ("BGP enabled" in posture["internet_sub"]) is enabled
 
 

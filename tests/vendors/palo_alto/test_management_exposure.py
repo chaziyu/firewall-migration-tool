@@ -9,10 +9,10 @@ from fwmigrate.vendors.palo_alto.model.vpn.globalprotect import PANGlobalProtect
 from fwmigrate.vendors.palo_alto.model.nat.rule import PANNATRule
 from fwmigrate.vendors.palo_alto.model.nat.translation import PANDestinationTranslation
 from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
+from fwmigrate.vendors.palo_alto.relationships.models import PANRelationshipResult
 from fwmigrate.vendors.palo_alto.relationships.topology import PANInterfaceTopologyEntry
 from fwmigrate.vendors.palo_alto.security_audit import find_paloalto_exposure
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
-from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
 
 
 def test_loopback_public_address_is_not_public_path_and_gp_port_is_correct():
@@ -54,12 +54,12 @@ def test_loopback_public_address_is_not_public_path_and_gp_port_is_correct():
             from_zones=["Untrust"], destination=["8.8.8.8"], destination_translation=PANDestinationTranslation(
                 translated_address="1.1.1.1", translated_port="22"))]),
     )
-    derived = PANOSDerivedViews(interface_topology=tuple(
+    relationships = PANRelationshipResult(None, None, interface_topology=tuple(
         PANInterfaceTopologyEntry(interface=name, scope=pan_scope_identity(device), imported_vsys=("vsys1",),
                                   zones=("Untrust" if index == 0 else "VPN",), ipv4_addresses=(ips[index],),
                                   management_profile="mgmt")
         for index, name in enumerate(names)))
-    rows = {row["interface"]: row for row in find_paloalto_exposure(config, derived)}
+    rows = {row["interface"]: row for row in find_paloalto_exposure(config, relationships)}
     assert rows[names[0]]["severity"] == "critical"
     assert rows[names[1]]["severity"] == "critical"
     assert "HTTPS (4443)" in rows[names[1]]["display_protocols"]
@@ -74,6 +74,6 @@ def test_loopback_public_address_is_not_public_path_and_gp_port_is_correct():
     assert "Candidate admin DNAT: active-nat" in rows[names[3]]["note"]
     assert rows[names[3]]["targets"] == []
     config.firewall.security_rules[0].disabled = "yes"
-    rows = {row["interface"]: row for row in find_paloalto_exposure(config, derived)}
+    rows = {row["interface"]: row for row in find_paloalto_exposure(config, relationships)}
     assert rows[names[1]]["severity"] == "warn"
     assert "Candidate inbound allow" not in rows[names[1]]["note"]

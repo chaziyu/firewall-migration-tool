@@ -6,8 +6,8 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..common.evidence import format_review_reasons
-from ..common.identity import report_object_identity, report_scope_id
-from ...transform.objects.address import classify_address
+from ..common.identity import report_scope_id
+from ...identity import source_identity
 
 
 def project_addresses(context) -> Iterable[dict[str, Any]]:
@@ -18,16 +18,20 @@ def project_addresses(context) -> Iterable[dict[str, Any]]:
     )
     transformed = context.transformations.addresses if context.transformations is not None else {}
     for item in context.config.objects.addresses:
-        identity = report_object_identity(item)
-        semantics = transformed.get(identity) or classify_address(item)
+        identity = source_identity(item)
+        semantics = transformed.get(identity)
         yield {
             "name": item.name,
             "scope": report_scope_id(item),
             "source_path": item.source_path,
-            "address_kind": semantics.address_kind.value if hasattr(semantics.address_kind, "value") else str(semantics.address_kind),
-            "normalized_value": semantics.normalized_value,
-            "source_value": semantics.source_value,
-            "address_family": semantics.literal_ip_family,
+            "address_kind": (
+                semantics.address_kind.value
+                if semantics and hasattr(semantics.address_kind, "value")
+                else str(semantics.address_kind) if semantics else "unknown"
+            ),
+            "normalized_value": semantics.normalized_value if semantics else None,
+            "source_value": semantics.source_value if semantics else None,
+            "address_family": semantics.literal_ip_family if semantics else None,
             "interfaces": addr_interfaces.get(identity.record_key, ()),
             "review": format_review_reasons(context, item),
             "source_identity": list(identity),

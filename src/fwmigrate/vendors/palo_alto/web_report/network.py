@@ -76,7 +76,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
         for item in [*config.network.interfaces, *config.network.interface_units]
         if item.name
     }
-    topology_relationships = analysis.derived.topology_relationships
+    topology_relationships = analysis.relationships.topology_relationships
     relationships_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for edge in topology_relationships:
         edge_row = {f.name: getattr(edge, f.name) for f in fields(edge)}
@@ -87,7 +87,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
 
     interface_rows: list[dict[str, Any]] = []
     interface_depths: dict[str, int] = {}
-    for item in analysis.derived.interface_topology:
+    for item in analysis.relationships.interface_topology:
         source = interface_by_identity.get(item.source_identity)
         row = {
             **(source_row(source) if source else {"scope": item.scope}),
@@ -123,7 +123,7 @@ def build_network_rows(config, analysis, source_row, scope_fields):
         interface_depths[item.topology_id] = item.topology_depth
     topology_by_key = {
         (item.scope, item.interface): item
-        for item in analysis.derived.interface_topology
+        for item in analysis.relationships.interface_topology
     }
     vpn_tunnels = []
     topology_rows_by_id = {row["topology_id"]: row for row in interface_rows}

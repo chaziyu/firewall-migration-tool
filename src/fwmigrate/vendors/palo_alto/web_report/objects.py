@@ -40,7 +40,7 @@ def build_address_rows(config, analysis, defer_details, source_row):
     else:
         address_interfaces = address_interface_associations(config)
         address_references = palo_alto_address_references(
-            config, analysis.derived.reference_resolutions
+            config, analysis.relationships.reference_resolutions
         )
         addresses = []
         for item in config.objects.addresses:
@@ -66,7 +66,7 @@ from fwmigrate.source_reporting.object_relationships import palo_alto_group_refe
 
 def build_group_service_rows(config, analysis, source_row):
     group_references = palo_alto_group_references(
-        config, analysis.derived.reference_resolutions
+        config, analysis.relationships.reference_resolutions
     )
     address_groups = []
     for item in config.objects.address_groups:

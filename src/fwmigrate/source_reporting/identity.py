@@ -291,7 +291,7 @@ def _pan_mfa(profile):
     return {"Enabled": "External", "Disabled": "Disabled"}.get(enabled, "Unverified")
 
 
-def _palo_alto(config, derived):
+def _palo_alto(config, relationships):
     from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
     collections = {section: get_panos_collection(config, section) for section in _PAN_SECTIONS.values()}
     for section in ("user_id_agents", "user_id_settings", "password_profiles", "password_complexities"):
@@ -304,6 +304,14 @@ def _palo_alto(config, derived):
         for item in collections[section]:
             identities[source_identity(item)].append(item)
             locations[family, item.source_path, scope_key(item.scope), item.name].append(item)
+    indexed_by_record_id = {
+        item.source_record_id: item.model
+        for item in (
+            *relationships.reference_index.objects,
+            *relationships.reference_index.source_objects,
+        )
+        if item.source_record_id is not None and item.model is not None
+    }
 
     def target_at(family, path, scope, name):
         items = locations.get((family, path, scope_key(scope), name), ())
@@ -315,10 +323,14 @@ def _palo_alto(config, derived):
     for policy in config.firewall.security_rules:
         policy_owners[source_identity(policy)].append(policy)
     resolved = {}
-    for ref in derived.reference_resolutions:
+    for ref in relationships.reference_resolutions:
         owner_items = identities.get(ref.owner_identity, ())
         owner = owner_items[0] if len(owner_items) == 1 else ref
-        target = target_at(ref.expected_family, ref.target_source_path, ref.resolved_target_scope, ref.reference_name) if ref.status == "RESOLVED" else None
+        target = (
+            indexed_by_record_id.get(ref.target_source_record_id)
+            if ref.status == "RESOLVED" and ref.target_source_record_id is not None
+            else None
+        )
         if owner is ref and target is None:
             continue
         if owner is ref and ref.owner_family == "policy" and len(policy_owners.get(ref.owner_identity, ())) == 1:
@@ -331,7 +343,7 @@ def _palo_alto(config, derived):
     def pan_edge(owner, section, field, name, family):
         if not name:
             return "Unverified"
-        index = derived.reference_index
+        index = relationships.reference_index
         hits = index.candidates(family, name, owner.scope) if index else ()
         if not hits and index:
             hits = index.source_candidates(family, name, owner.scope)
@@ -381,8 +393,8 @@ def _palo_alto(config, derived):
     return projection.finish()
 
 
-def identity_projection(vendor, config, derived, version=None):
-    return _fortigate(config, derived, version) if vendor == "fortigate" else _palo_alto(config, derived)
+def identity_projection(vendor, config, semantic_result, version=None):
+    return _fortigate(config, semantic_result, version) if vendor == "fortigate" else _palo_alto(config, semantic_result)
 
 
 def certificate_metadata(vendor, certificates):

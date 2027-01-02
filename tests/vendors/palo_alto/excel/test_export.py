@@ -16,7 +16,10 @@ from fwmigrate.vendors.palo_alto.export.excel import _write_table
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
-from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
+from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from fwmigrate.vendors.palo_alto.relationships import build_relationship_result
+from fwmigrate.vendors.palo_alto.source_accounting import build_source_accounting
+from fwmigrate.vendors.palo_alto.transform import build_transformation_result
 from fwmigrate.vendors.palo_alto.validation.models import PANOSValidationIssue, PANOSValidationResult
 
 
@@ -24,6 +27,23 @@ from tests.support.analysis import read_fixture
 from tests.support.workbooks import export_and_open_workbook
 
 FIXTURES = Path(__file__).parents[3] / "fixtures" / "palo_alto"
+
+
+def _analysis_for_config(config, validation):
+    config.source_accounting = build_source_accounting(config)
+    relationships = build_relationship_result(config)
+    transformations = build_transformation_result(config)
+    return PaloAltoSourceResult(
+        config=config,
+        relationships=relationships,
+        transformations=transformations,
+        validation=validation,
+        derived=build_derived_views(
+            config,
+            relationships=relationships,
+            transformations=transformations,
+        ),
+    )
 
 
 @pytest.mark.parametrize("row_count", [0, 1, 2])
@@ -216,7 +236,10 @@ def test_validation_issues_stay_on_the_matching_native_scope(scopes, target):
     issue = PANOSValidationIssue("warning", "address", "scoped warning", source_name="duplicate",
                                  source_scope=scopes[target], scope_identity=f"{scopes[target].kind}:{scopes[target].name}", object_type="address")
     from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
-    analysis = PaloAltoSourceResult(PANOSConfig(objects=PANObjectConfig(addresses=addresses)), PANOSDerivedViews(), PANOSValidationResult((issue,)))
+    analysis = _analysis_for_config(
+        PANOSConfig(objects=PANObjectConfig(addresses=addresses)),
+        PANOSValidationResult((issue,)),
+    )
     output = BytesIO()
     PaloAltoSourceReporter().export_excel(analysis, output)
     sheet = load_workbook(BytesIO(output.getvalue()), data_only=True)["Addresses"]
@@ -265,7 +288,10 @@ def test_full_export_safely_writes_repeated_short_and_overflow_text():
         for i in range(2)
     ]
     from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
-    analysis = PaloAltoSourceResult(PANOSConfig(objects=PANObjectConfig(addresses=addresses)), PANOSDerivedViews(), PANOSValidationResult(()))
+    analysis = _analysis_for_config(
+        PANOSConfig(objects=PANObjectConfig(addresses=addresses)),
+        PANOSValidationResult(()),
+    )
     output = BytesIO()
     PaloAltoSourceReporter().export_excel(analysis, output, profile=ExcelExportProfile.FULL)
     with output:

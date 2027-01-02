@@ -40,10 +40,14 @@ def build_panos_preview(
         # Keep legacy Diagnostics rows and the structured reference evidence
         # available through the same on-demand request.
         return {
-            "rows": list(analysis.derived.unresolved_references),
+            "rows": [
+                f"{item.owner_name}.{item.owner_field}: {item.reference_name}"
+                for item in analysis.relationships.reference_resolutions
+                if item.status == "UNRESOLVED"
+            ],
             "unresolved_references": [
                 _jsonable(item)
-                for item in analysis.derived.reference_resolutions
+                for item in analysis.relationships.reference_resolutions
                 if item.status != "RESOLVED"
             ],
         }
@@ -92,7 +96,7 @@ def build_panos_preview(
     rule_rows = partial(_section_rule_rows, source_row=source_row)
 
     build_policy_rows = partial(
-        _section_build_policy_rows, config=config, rule_rows=rule_rows, derived=analysis.derived
+        _section_build_policy_rows, config=config, rule_rows=rule_rows, relationships=analysis.relationships
     )
 
     vulnerability_rows = partial(
@@ -133,7 +137,7 @@ def build_panos_preview(
         config, analysis, source_row
     )
     policies = [] if defer_details else build_policy_rows()
-    nat_rows = build_nat_rows(config, rule_rows, analysis.derived)
+    nat_rows = build_nat_rows(config, rule_rows, analysis.relationships, analysis.transformations)
     interface_rows, topology_relationships, relationships_by_id, vpn_tunnels, routes = (
         build_network_rows(config, analysis, source_row, scope_fields)
     )
@@ -325,7 +329,7 @@ def build_panos_preview(
             "lifecycle": build_paloalto_lifecycle_card(lifecycle_result),
             "vdoms": vdoms,
             "scopes": vdoms,
-            "scope_identities": list(analysis.derived.scope_identities),
+            "scope_identities": [scope.name for scope in config.scopes],
             "scope_count": len(config.scopes),
             "records": len(records),
             "source_only_count": source_only_count,
@@ -341,7 +345,13 @@ def build_panos_preview(
             "policies": len(config.firewall.security_rules),
             "default_security_rules": len(config.firewall.default_security_rules),
             "nat_rules": len(config.nat.rules),
-            "routes": len(analysis.derived.static_routes),
+            "routes": sum(
+                len(router.static_routes or ()) for router in config.routing.virtual_routers
+            ) + sum(
+                len(vrf.static_routes or ())
+                for router in config.routing.logical_routers
+                for vrf in router.vrfs or ()
+            ),
             "virtual_routers": len(config.routing.virtual_routers),
             "logical_routers": len(config.routing.logical_routers),
             "vulnerability_profiles": len(config.security.vulnerability_profiles),
@@ -367,8 +377,11 @@ def build_panos_preview(
             "sdwan_error_correction_profiles": len(
                 config.network.sdwan_error_correction_profiles
             ),
-            "unresolved_references": len(analysis.derived.unresolved_references),
-            "relationship_issues": len(analysis.derived.relationship_issues),
+            "unresolved_references": sum(
+                item.status == "UNRESOLVED"
+                for item in analysis.relationships.reference_resolutions
+            ),
+            "relationship_issues": len(analysis.relationships.relationship_issues),
             "validation_errors": len(analysis.validation.errors),
             "validation_warnings": len(analysis.validation.warnings),
             "validation": {
@@ -381,8 +394,8 @@ def build_panos_preview(
         },
         "scopes": [scope.model_dump() for scope in config.scopes],
         "scope_hierarchy": {
-            "parents": list(analysis.derived.scope_hierarchy.parents.items()) if analysis.derived.scope_hierarchy else [],
-            "ancestors": list(analysis.derived.scope_hierarchy.ancestors.items()) if analysis.derived.scope_hierarchy else [],
+            "parents": list(analysis.relationships.scope_hierarchy.parents.items()),
+            "ancestors": list(analysis.relationships.scope_hierarchy.ancestors.items()),
         },
         "extraction_coverage": coverage,
         "records_total": len(records),
@@ -410,7 +423,7 @@ def build_panos_preview(
         if defer_details
         else [
             _jsonable(item)
-            for item in analysis.derived.reference_resolutions
+            for item in analysis.relationships.reference_resolutions
             if item.status != "RESOLVED"
         ],
         "validation": [_jsonable(issue) for issue in analysis.validation.issues],
@@ -541,8 +554,7 @@ def build_panos_preview(
             "nat": nat_rows,
             "routes": routes,
             "vpn_inspector": build_paloalto_vpn_inspector(
-                config, analysis.relationships or analysis.derived.relationships,
-                analysis.transformations or analysis.derived.transformations,
+                config, analysis.relationships, analysis.transformations,
             ),
             "vpn_tunnels": vpn_tunnels,
             "vpn_phase2": [
@@ -560,7 +572,11 @@ def build_panos_preview(
             "validation": validation_rows,
             "unresolved_references": []
             if defer_details
-            else [_jsonable(item) for item in analysis.derived.unresolved_references],
+            else [
+                f"{item.owner_name}.{item.owner_field}: {item.reference_name}"
+                for item in analysis.relationships.reference_resolutions
+                if item.status == "UNRESOLVED"
+            ],
             "vulnerability_profiles": [] if defer_details else vulnerability_rows(),
         },
     }

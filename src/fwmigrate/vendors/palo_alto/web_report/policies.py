@@ -51,9 +51,9 @@ def _match_conditions(item):
     return match_conditions_text(conditions)
 
 
-def build_policy_rows(*, config, rule_rows, derived) -> list[dict[str, Any]]:
+def build_policy_rows(*, config, rule_rows, relationships) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    order = effective_order_index(derived.policy_order)
+    order = effective_order_index(relationships.policy_order)
     for item, row in zip(config.firewall.security_rules, rule_rows(config.firewall.security_rules)):
         row["object_id"] = address_object_id(
             ("palo_alto", "policy", *row["source_identity"])
@@ -69,9 +69,13 @@ def build_policy_rows(*, config, rule_rows, derived) -> list[dict[str, Any]]:
     return rows
 
 
-def build_nat_rows(config, rule_rows, derived):
+def build_nat_rows(config, rule_rows, relationships, transformations):
     nat_rows = []
-    order = effective_order_index(derived.nat_order)
+    order = effective_order_index(relationships.nat_order)
+    semantics = {
+        (item.source_path, item.name, item.source_order): item
+        for item in transformations.nat
+    }
     for item, row in zip(config.nat.rules, rule_rows(config.nat.rules)):
         source_translation = item.source_translation
         translated_addresses = []
@@ -128,6 +132,16 @@ def build_nat_rows(config, rule_rows, derived):
                 **row,
                 "policy_name": item.name,
                 "effective_order": reported_effective_order(item, order, "nat"),
+                "semantic_source_translation_mode": getattr(
+                    semantics.get((item.source_path, item.name, item.source_order)),
+                    "source_translation_mode",
+                    None,
+                ),
+                "semantic_destination_translation_mode": getattr(
+                    semantics.get((item.source_path, item.name, item.source_order)),
+                    "destination_translation_mode",
+                    None,
+                ),
                 "source_translation_display": "; ".join(source_details) or None,
                 "destination_translation_display": "; ".join(destination_details) or None,
                 "source_addresses": item.source,

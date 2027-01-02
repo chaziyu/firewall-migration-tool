@@ -16,7 +16,7 @@ def project_interfaces(context) -> Iterable[dict[str, Any]]:
         for entry in (*context.config.network.interfaces, *context.config.network.interface_units)
         if hasattr(entry, "source_identity")
     }
-    for item in context.derived.interface_topology:
+    for item in context.relationships.interface_topology:
         row: dict[str, Any] = {
             "name": item.interface,
             "scope": item.scope,

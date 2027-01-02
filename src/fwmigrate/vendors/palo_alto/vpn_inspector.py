@@ -9,7 +9,8 @@ from fwmigrate.analysis.objects.ip_match import weak_crypto_findings
 from .identity import source_identity
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
-from fwmigrate.vendors.palo_alto.source_model import PANOSDerivedViews
+from fwmigrate.vendors.palo_alto.relationships.models import PANRelationshipResult
+from fwmigrate.vendors.palo_alto.transform.models import PANTransformationResult
 from .relationships.topology import pan_topology_object_id
 
 
@@ -47,18 +48,12 @@ def _resolved_semantic(
     return matches[0] if len(matches) == 1 else None
 
 
-def build_paloalto_vpn_inspector(config: PANOSConfig, relationships, transformations=None) -> list[dict[str, Any]]:
+def build_paloalto_vpn_inspector(
+    config: PANOSConfig,
+    relationships: PANRelationshipResult,
+    transformations: PANTransformationResult,
+) -> list[dict[str, Any]]:
     """Build stitched 4-layer IPSec inspector rows for all PAN-OS IPSec tunnels."""
-    # The derived snapshot remains accepted for security-audit callers during
-    # Stage C migration; the web/reporting path supplies canonical results.
-    if isinstance(relationships, PANOSDerivedViews):
-        derived = relationships
-        relationships = derived.relationships
-        transformations = derived.transformations
-    if relationships is None:
-        raise TypeError("relationships are required")
-    if transformations is None:
-        raise TypeError("transformations are required")
     reference_index = relationships.reference_index
     resolution_lists: dict[tuple[Any, ...], list[Any]] = defaultdict(list)
     for item in relationships.reference_resolutions:

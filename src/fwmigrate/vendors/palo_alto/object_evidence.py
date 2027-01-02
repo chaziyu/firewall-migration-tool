@@ -11,8 +11,7 @@ from fwmigrate.source_reporting.object_relationships import (
     source_identity_key,
 )
 
-from .relationships.associations import address_interface_associations
-from .transform.objects.address import classify_address
+from .identity import source_identity
 
 
 def pan_edges(config, resolutions):
@@ -52,15 +51,13 @@ def pan_edges(config, resolutions):
 def address_rows(analysis):
     """Project only the fields needed for analysis, using inventory identities and semantics."""
     config = analysis.config
-    relationships = getattr(analysis.derived, "relationships", None)
-    interfaces = (
-        relationships.address_interfaces
-        if relationships is not None and relationships.address_interfaces is not None
-        else address_interface_associations(config)
-    )
+    relationships = analysis.relationships
+    interfaces = relationships.address_interfaces or {}
     for item in config.objects.addresses:
         identity = source_identity_key(item)
-        semantics = classify_address(item)
+        semantics = analysis.transformations.addresses.get(source_identity(item))
+        if semantics is None:
+            continue
         yield dict(
             object_id=address_object_id(("palo_alto", *identity)),
             name=item.name,

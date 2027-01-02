@@ -10,7 +10,6 @@ from fwmigrate.analysis.maintenance.lifecycle import evaluate_paloalto_lifecycle
 from fwmigrate.analysis.maintenance.shared import is_yes, make_pm_row, summarize_pm_rows
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from .security_audit import evaluate_paloalto_posture, find_paloalto_exposure
-from .source_model import PANOSDerivedViews
 
 # Common PAN-OS IANA / POSIX timezone strings for GMT+8
 _PA_GMT8_TOKENS = (
@@ -48,7 +47,7 @@ def _pa_extract_ntp_servers(ntp_servers: dict[str, Any] | None) -> tuple[str, st
 
 def evaluate_paloalto_pm_checklist(
     config: PANOSConfig,
-    derived: PANOSDerivedViews,
+    relationships,
     *,
     lifecycle: dict[str, Any] | None = None,
     posture: dict[str, str] | None = None,
@@ -69,8 +68,8 @@ def evaluate_paloalto_pm_checklist(
         cache_only=True,
         today=ref_today,
     )
-    pos = posture or evaluate_paloalto_posture(config, derived)
-    exp = exposure if exposure is not None else find_paloalto_exposure(config, derived)
+    pos = posture or evaluate_paloalto_posture(config, relationships)
+    exp = exposure if exposure is not None else find_paloalto_exposure(config, relationships)
 
     rows: list[PMChecklistRow] = []
 

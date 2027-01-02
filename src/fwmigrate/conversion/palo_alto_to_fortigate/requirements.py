@@ -6,7 +6,7 @@ from .options import POLICY_CHOICES
 from fwmigrate.vendors.palo_alto.transform.effective_values import effective_value
 
 
-def build_mapping_requirements(source, derived, options):
+def build_mapping_requirements(source, transformations, options):
     scope, _ = select_source_scope(source, options)
     rows = [{"key": "source_scope", "label": "Source device / VSYS", "choices": source_scopes(source), "value": options.source_scope},
             {"key": "vdom", "label": "Target VDOM", "value": options.vdom}]
@@ -46,7 +46,7 @@ def build_mapping_requirements(source, derived, options):
         for rule in source.firewall.security_rules:
             if not in_scope(rule, scope):
                 continue
-            reasons = policy_manual_reasons(rule, derived, default_rules=default_rules, source=source, scope=scope, options=options)
+            reasons = policy_manual_reasons(rule, transformations, default_rules=default_rules, source=source, scope=scope, options=options)
             refs, profile_errors = collect_rule_profile_refs(source, scope, rule)
             for kind, name in refs:
                 if (kind, name) not in seen_profiles:
@@ -60,7 +60,7 @@ def build_mapping_requirements(source, derived, options):
                 continue
             key = identity(rule, "policy")
             for field, values in POLICY_CHOICES.items():
-                if getattr(rule, field) is None and effective_value(derived, rule, field) is None:
+                if getattr(rule, field) is None and effective_value(transformations, rule, field) is None:
                     rows.append({"key": f"policy:{key}:{field}", "label": f"{rule.name}: omitted {field} — explicit target choice",
                                  "policy_key": key, "field": field, "choices": values,
                                  "value": options.policy_settings.get(key, {}).get(field)})

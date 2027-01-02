@@ -13,7 +13,7 @@ def policy_choice(ctx, obj, field):
     proposal = ctx.options.policy_settings.get(identity(obj, "policy"), {}).get(field)
     if explicit is not None and proposal is not None:
         raise ValueError("Target policy choices cannot override explicit source values")
-    effective = effective_value(ctx.derived, obj, field)
+    effective = effective_value(ctx.transformations, obj, field)
     if effective is not None and proposal is not None and proposal != effective:
         raise ValueError("Target policy choices cannot contradict verified source behavior")
     return explicit if explicit is not None else effective if effective is not None else proposal
@@ -28,7 +28,7 @@ def _validate_rule_type_zones(obj, rule_type, reasons):
             reasons.append("Interzone rule_type requires disjoint explicit source and destination zones.")
 
 
-def policy_manual_reasons(obj, derived, *, default_rules=False, source=None, scope=None, options=None):
+def policy_manual_reasons(obj, transformations, *, default_rules=False, source=None, scope=None, options=None):
     reasons = unsupported_fields(obj, {"from_zones", "to_zones", "source", "destination", "application", "service", "action", "source_user", "category",
          "negate_source", "negate_destination", "schedule", "rule_type", "log_start", "log_end", "disabled",
          "group_tag", "source_hip", "destination_hip", "profile_setting"})
@@ -44,7 +44,7 @@ def policy_manual_reasons(obj, derived, *, default_rules=False, source=None, sco
     for field, allowed in (("source_user", (["any"], "any")), ("category", (["any"], "any")), ("rule_type", ("universal", "interzone", "intrazone"))):
         value = getattr(obj, field)
         if value is None:
-            value = effective_value(derived, obj, field)
+            value = effective_value(transformations, obj, field)
         if value is not None and value not in allowed:
             reasons.append(f"Unsupported explicit {field} requires manual implementation.")
         if field == "rule_type" and value in {"intrazone", "interzone"}:
@@ -66,7 +66,7 @@ def plan_policies(ctx):
     active_preceding = []
     default_rules = any(in_scope(r, ctx.scope) for r in ctx.source.firewall.default_security_rules)
     for number, obj in enumerate(rules, 1):
-        reasons = policy_manual_reasons(obj, ctx.derived, default_rules=default_rules, source=ctx.source, scope=ctx.scope, options=ctx.options)
+        reasons = policy_manual_reasons(obj, ctx.transformations, default_rules=default_rules, source=ctx.source, scope=ctx.scope, options=ctx.options)
         for field in ("source_user", "category"):
             if policy_choice(ctx, obj, field) not in (["any"], "any"):
                 reasons.append(f"Explicit unrestricted {field} or a reviewed target choice is required.")

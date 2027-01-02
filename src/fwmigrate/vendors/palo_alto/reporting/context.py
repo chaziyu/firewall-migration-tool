@@ -1,8 +1,8 @@
-"""Shared PANReportContext uniting source models, derived views, validation, and accounting."""
+"""Shared PANReportContext over the authoritative PAN-OS analysis snapshot."""
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,19 +16,18 @@ class PANReportContext:
 
     analysis: Any
     config: Any = field(init=False)
-    derived: Any = field(init=False)
     validation: Any = field(init=False)
     accounting: Any = field(init=False)
     relationships: Any = field(init=False)
     transformations: Any = field(init=False)
     _reviews_by_identity: dict[tuple, tuple[str, ...]] = field(init=False, repr=False, compare=False)
     _reviews_by_scope_path_name: dict[tuple, tuple[str, ...]] = field(init=False, repr=False, compare=False)
+    _object_counts_by_scope_path_name: Counter = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         config = self.analysis.config
-        derived = self.analysis.derived
         validation = self.analysis.validation
-        accounting = getattr(self.analysis, "accounting", None)
+        accounting = self.analysis.accounting
         by_id: dict[tuple, list[str]] = defaultdict(list)
         by_key: dict[tuple, list[str]] = defaultdict(list)
         for issue in validation.issues:
@@ -37,14 +36,27 @@ class PANReportContext:
             if issue.scope_identity and issue.source_name:
                 by_key[(issue.scope_identity, issue.source_path, issue.source_name)].append(issue.message)
 
+        from ..extraction.registry import registered_typed_collections
+        from ..model.config import get_panos_collection
+
+        item_counts: Counter = Counter()
+        for collection in (*registered_typed_collections(), "panorama_scopes"):
+            for item in get_panos_collection(config, collection):
+                key = (
+                    self.scope_id(item),
+                    getattr(item, "source_path", None),
+                    getattr(item, "name", None),
+                )
+                item_counts[key] += 1
+
         object.__setattr__(self, "config", config)
-        object.__setattr__(self, "derived", derived)
         object.__setattr__(self, "validation", validation)
         object.__setattr__(self, "accounting", accounting)
-        object.__setattr__(self, "relationships", getattr(derived, "relationships", None))
-        object.__setattr__(self, "transformations", getattr(derived, "transformations", None))
+        object.__setattr__(self, "relationships", self.analysis.relationships)
+        object.__setattr__(self, "transformations", self.analysis.transformations)
         object.__setattr__(self, "_reviews_by_identity", {k: tuple(v) for k, v in by_id.items()})
         object.__setattr__(self, "_reviews_by_scope_path_name", {k: tuple(v) for k, v in by_key.items()})
+        object.__setattr__(self, "_object_counts_by_scope_path_name", item_counts)
 
     def scope_id(self, item: Any) -> str:
         scope = getattr(item, "scope", None)
@@ -56,6 +68,8 @@ class PANReportContext:
         if direct:
             return direct
         key = (self.scope_id(item), getattr(item, "source_path", None), getattr(item, "name", None))
+        if self._object_counts_by_scope_path_name[key] != 1:
+            return ()
         return self._reviews_by_scope_path_name.get(key, ())
 
 

@@ -7,7 +7,7 @@ from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
 
 def _topology_entry(ctx, obj):
-    return [t for t in ctx.derived.interface_topology if t.interface == obj.name and t.scope == pan_scope_identity(obj.scope)]
+    return [t for t in ctx.relationships.interface_topology if t.interface == obj.name and t.scope == pan_scope_identity(obj.scope)]
 
 
 def _valid_vsys_ownership(ctx, obj, topology, *, has_mapped_units=False):

@@ -45,9 +45,9 @@ def _sdwan_interface_binding_rows(context: _PANExcelContext) -> Iterator[dict[st
 def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     from ...relationships.topology import pan_topology_object_id
 
-    topology = {item.topology_id: item for item in context.derived.interface_topology if item.object_family == "interface"}
+    topology = {item.topology_id: item for item in context.analysis.relationships.interface_topology if item.object_family == "interface"}
     relationships_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for edge in context.derived.topology_relationships:
+    for edge in context.analysis.relationships.topology_relationships:
         payload = {"relation_type": edge.relation_type, "status": edge.status, "source_id": edge.source_id,
                    "source_name": edge.source_name, "source_scope": edge.source_scope,
                    "target_id": edge.target_id, "target_name": edge.target_name, "target_scope": edge.target_scope,
@@ -141,7 +141,7 @@ def _interface_feature_columns(item) -> dict[str, Any]:
             "LACP": _text(lacp.model_dump(exclude_none=True)) if lacp is not None else None}
 
 def _topology_relationship_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
-    for edge in context.derived.topology_relationships:
+    for edge in context.analysis.relationships.topology_relationships:
         yield {"Relationship Type": edge.relation_type, "Status": edge.status,
                "Source Kind": edge.source_kind, "Source Name": edge.source_name,
                "Source ID": edge.source_id, "Source Scope": edge.source_scope,
