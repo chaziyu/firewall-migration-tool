@@ -23,29 +23,29 @@ from fwmigrate.source_reporting.address_presentation import (
 )
 from fwmigrate.source_reporting.object_relationships import palo_alto_address_references
 
-from ..transform.objects.address import address_report_values, classify_address
-from ..identity import source_identity
-from ..relationships.associations import address_interface_associations
+from ..reporting.projections.objects import (
+    project_address_groups,
+    project_addresses,
+    project_services,
+)
 from .scopes import _scope_id
 
 
-def build_address_rows(config, analysis, defer_details, source_row):
+def build_address_rows(config, analysis, defer_details, source_row, report_context):
     address_kind_counts = defaultdict(int)
     address_scope_counts = defaultdict(int)
     if defer_details:
         addresses = []
-        for item in config.objects.addresses:
-            address_kind_counts[classify_address(item).address_kind.value] += 1
+        for item, row in zip(config.objects.addresses, project_addresses(report_context), strict=True):
+            address_kind_counts[row["address_kind"]] += 1
             address_scope_counts[_scope_id(item.scope)] += 1
     else:
-        address_interfaces = address_interface_associations(config)
         address_references = palo_alto_address_references(
             config, analysis.relationships.reference_resolutions
         )
         addresses = []
-        for item in config.objects.addresses:
-            identity = source_identity(item)
-            metadata = address_report_values(item)
+        for item, projection in zip(config.objects.addresses, project_addresses(report_context), strict=True):
+            metadata = projection["presentation"]
             obj_id = metadata["object_id"]
             scope_str = _scope_id(item.scope)
             address_kind_counts[metadata["address_kind"]] += 1
@@ -55,7 +55,7 @@ def build_address_rows(config, analysis, defer_details, source_row):
             row["name"] = item.name
             row["incoming_references"] = address_references.get(obj_id, [])
             row["associated_interface"] = (
-                ", ".join(address_interfaces.get(identity.record_key, ())) or None
+                ", ".join(projection["interfaces"]) or None
             )
             addresses.append(row)
     return addresses, address_kind_counts, address_scope_counts
@@ -64,28 +64,27 @@ def build_address_rows(config, analysis, defer_details, source_row):
 from fwmigrate.source_reporting.object_relationships import palo_alto_group_references
 
 
-def build_group_service_rows(config, analysis, source_row):
+def build_group_service_rows(config, analysis, source_row, report_context):
     group_references = palo_alto_group_references(
         config, analysis.relationships.reference_resolutions
     )
     address_groups = []
-    for item in config.objects.address_groups:
+    for item, projection in zip(config.objects.address_groups, project_address_groups(report_context), strict=True):
         edges = group_references.get((_scope_id(item.scope), item.name or ""), [])
-        dynamic = item.dynamic_filter is not None
         row = source_row(item)
         row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
-        row["members"] = item.static_members
+        row["members"] = projection["static_members"]
         row["address_family"] = None
         row["exclude_members"] = []
         row["group_type"] = (
             "dynamic"
-            if dynamic
+            if projection["dynamic_filter"] is not None
             else "static"
-            if item.static_members is not None
+            if projection["static_members"] is not None
             else "unknown"
         )
         row["relationship_members"] = edges
-        row["configured_member_count"] = len(item.static_members or ())
+        row["configured_member_count"] = len(projection["static_members"] or ())
         row["resolved_member_count"] = sum(
             edge["resolution_status"] == "resolved" for edge in edges
         )
@@ -93,15 +92,18 @@ def build_group_service_rows(config, analysis, source_row):
             edge["resolution_status"] != "resolved" for edge in edges
         )
         row["membership_completeness"] = (
-            "runtime_dependent" if dynamic else "source_configured"
+            "runtime_dependent" if projection["dynamic_filter"] is not None else "source_configured"
         )
         address_groups.append(row)
     services = []
-    for item in config.objects.services:
-        protocols = [(name, getattr(item, name)) for name in ("tcp", "udp", "sctp") if getattr(item, name) is not None]
+    for item, projection in zip(config.objects.services, project_services(report_context), strict=True):
+        protocols = [
+            (semantic["protocol"], getattr(item, semantic["protocol"]))
+            for semantic in projection["protocols"]
+        ]
         row = source_row(item)
         row["object_id"] = address_object_id(("palo_alto", *row["source_identity"]))
-        row["protocol"] = ", ".join(name for name, _ in protocols) or None
+        row["protocol"] = ", ".join(semantic["protocol"] for semantic in projection["protocols"]) or None
         for field in ("port", "source_port"):
             row[field] = (
                 getattr(protocols[0][1], field) if len(protocols) == 1 else

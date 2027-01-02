@@ -11,11 +11,12 @@ from ...sanitization import sanitize_panos_attributes
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
 from ...source_report import PaloAltoSourceResult
-from ...extraction.registry import registered_typed_collections
 from ...identity import source_identity, source_identity_text
 from ...relationships.associations import InterfaceManagementAccess
 from fwmigrate.source_reporting.identity import identity_projection
 from fwmigrate.source_reporting.cell_values import has_reported_value
+from ...reporting.context import PANReportContext
+from ...reporting.projections.collections import project_source_item
 
 
 def _scope_id(scope: PANSourceScope | None) -> str:
@@ -40,12 +41,8 @@ class _PANExcelContext:
     analysis: PaloAltoSourceResult
     source_name: str | None = None
     collection_status: str | None = None
-    validation_by_object: dict[tuple, tuple[Any, ...]] = field(init=False)
-    validation_legacy: dict[tuple, tuple[Any, ...]] = field(init=False)
-    legacy_owner_counts: Counter = field(init=False)
-    legacy_name_counts: Counter = field(init=False)
+    report_context: PANReportContext = field(init=False, repr=False)
     references_by_owner: dict[tuple, tuple[Any, ...]] = field(init=False)
-    validation_by_scope: dict[str, tuple[Any, ...]] = field(init=False)
     typed_paths: set[str] = field(init=False)
     source_domains: Counter = field(init=False)
     extracted_domains: Counter = field(init=False)
@@ -76,44 +73,11 @@ class _PANExcelContext:
         return self._identity_fields.get(id(item), {})
 
     def __post_init__(self) -> None:
+        self.report_context = PANReportContext(self.analysis)
         self.management_access = (
             self.analysis.relationships.management_access
             or InterfaceManagementAccess(self.config.network.management_profiles)
         )
-        objects, legacy, scopes = defaultdict(list), defaultdict(list), defaultdict(list)
-        for issue in self.analysis.validation.issues:
-            object_type = issue.object_type or issue.domain
-            if issue.source_identity:
-                objects[(object_type, issue.source_identity)].append(issue)
-            elif issue.source_name is not None:
-                legacy[(object_type, _scope_key(issue.source_scope), issue.source_name, issue.source_path)].append(issue)
-            scopes[_scope_key(issue.source_scope)].append(issue)
-        self.validation_by_object = {key: tuple(value) for key, value in objects.items()}
-        self.validation_legacy = {key: tuple(value) for key, value in legacy.items()}
-        self.validation_by_scope = {key: tuple(value) for key, value in scopes.items()}
-        self.legacy_owner_counts = Counter()
-        self.legacy_name_counts = Counter()
-        if legacy:
-            typed = [
-                item
-                for name in (*registered_typed_collections(), "panorama_scopes")
-                for item in get_panos_collection(self.config, name)
-            ]
-            typed.extend(
-                route
-                for router in self.config.routing.virtual_routers
-                for route in router.static_routes or ()
-            )
-            typed.extend(
-                route
-                for router in self.config.routing.logical_routers
-                for vrf in router.vrfs or ()
-                for route in vrf.static_routes or ()
-            )
-            for item in typed:
-                owner = (_scope_key(item.scope), getattr(item, "name", None))
-                self.legacy_owner_counts[(*owner, item.source_path)] += 1
-                self.legacy_name_counts[owner] += 1
         references = defaultdict(list)
         for resolution in self.analysis.relationships.reference_resolutions:
             references[(resolution.owner_family, resolution.owner_identity)].append(resolution)
@@ -131,13 +95,7 @@ class _PANExcelContext:
     def validation(self): return self.analysis.validation
 
     def issues_for(self, item: Any, object_type: str) -> tuple[Any, ...]:
-        exact = self.validation_by_object.get((object_type, source_identity(item)), ()) if self.validation_by_object else ()
-        if not self.validation_legacy:
-            return exact
-        scope, name, path = _scope_key(getattr(item, "scope", None)), getattr(item, "name", None), item.source_path
-        legacy = self.validation_legacy.get((object_type, scope, name, path), ()) if self.legacy_owner_counts[(scope, name, path)] == 1 else ()
-        fallback = self.validation_legacy.get((object_type, scope, name, None), ()) if self.legacy_name_counts[(scope, name)] == 1 else ()
-        return (*exact, *legacy, *fallback)
+        return self.report_context.findings_for(item)
 
 def _scope_key(scope: PANSourceScope | None) -> tuple | str:
     if scope is None:
@@ -192,15 +150,17 @@ def _owner_columns(item: Any, *, scope=None) -> dict[str, Any]:
 
 def _simple_rows(context: _PANExcelContext, items: Iterable[Any], object_type: str, fields: dict[str, str]) -> Iterator[dict[str, Any]]:
     for item in items:
+        projection = project_source_item(context.report_context, item)
         row = _base(context, item, object_type)
-        row.update({header: _text(getattr(item, attribute, None)) for header, attribute in fields.items()})
+        row.update({header: _text(projection.get(attribute)) for header, attribute in fields.items()})
         yield row
 
 def _object_rows(context: _PANExcelContext, items: Iterable[Any], object_type: str, fields: dict[str, str]) -> Iterator[dict[str, Any]]:
     for item in items:
+        projection = project_source_item(context.report_context, item)
         row = _base(context, item, object_type)
         for header, attribute in fields.items():
-            row[header] = _text(getattr(item, attribute, None))
+            row[header] = _text(projection.get(attribute))
         yield row
 
 def _child_rows(context: _PANExcelContext, parents: Iterable[Any], child_attr: str, object_type: str, fields: dict[str, str], parent_header: str = "Profile", parent_attribute: str = "name") -> Iterator[dict[str, Any]]:

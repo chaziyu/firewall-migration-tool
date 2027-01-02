@@ -7,18 +7,19 @@ from typing import Any
 
 from ..common.evidence import format_review_reasons
 from ..common.identity import report_scope_id
+from ...identity import source_identity
 
 
 def project_interfaces(context) -> Iterable[dict[str, Any]]:
     mgmt = context.relationships.management_access if context.relationships is not None else None
     source_by_id = {
-        entry.source_identity: entry
+        source_identity(entry): entry
         for entry in (*context.config.network.interfaces, *context.config.network.interface_units)
-        if hasattr(entry, "source_identity")
     }
     for item in context.relationships.interface_topology:
         row: dict[str, Any] = {
             "name": item.interface,
+            "source_identity": list(item.source_identity),
             "scope": item.scope,
             "kind": item.kind,
             "parent": item.parent,
@@ -26,6 +27,7 @@ def project_interfaces(context) -> Iterable[dict[str, Any]]:
             "virtual_routers": item.virtual_routers,
             "imported_vsys": item.imported_vsys,
             "aggregate": item.aggregate,
+            "physical_interfaces": item.physical_interfaces,
             "attached_tunnels": item.attached_tunnels,
             "ipv4_addresses": item.ipv4_addresses,
             "ipv6_addresses": item.ipv6_addresses,

@@ -114,12 +114,12 @@ def classify_address(item) -> AddressSemantics:
     )
 
 
-def address_report_values(item):
+def address_report_values(item, semantics=None):
     """Canonical presentation of every configured variant and stable ownership."""
     from fwmigrate.source_reporting.address_presentation import project_address
     from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 
-    semantics = classify_address(item)
+    semantics = semantics or classify_address(item)
     types = [label for field, label in PAN_ADDRESS_TYPE_MAP.items() if getattr(item, field) is not None]
     return {
         **project_address(

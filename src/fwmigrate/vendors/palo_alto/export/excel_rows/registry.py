@@ -25,6 +25,7 @@ from .objects import (
     _address_rows,
     _schedule_rows,
     _service_rows,
+    _tag_rows,
 )
 from .policies import (
     _anti_spyware_rows,
@@ -55,7 +56,7 @@ ROW_BUILDERS: dict[str, Callable[[_PANExcelContext], Iterable[dict[str, Any]]]] 
     "Review Summary": _review_summary_rows,
     **{name: (lambda c, name=name: audit_rows(c.engineer_audit, name)) for name in ENGINEER_HEADERS if name != "Address Analysis"},
     "Address Analysis": lambda c: address_analysis_rows(_address_rows(c)),
-    "Tags": lambda c: _simple_rows(c, c.config.objects.tags, "tag", {"Color": "color", "Comments": "comments"}),
+    "Tags": _tag_rows,
     "Addresses": _address_rows, "Address Groups": _address_group_rows, "Services": _service_rows,
     "Service Groups": lambda c: _simple_rows(c, c.config.objects.service_groups, "service-group", {"Members": "members", "Tags": "tags", "Description": "description", "Disable Override": "disable_override"}),
     "Schedules": _schedule_rows, "Security Policies": _security_policy_rows, "NAT Rules": _nat_rows, "Interfaces": _interface_rows,

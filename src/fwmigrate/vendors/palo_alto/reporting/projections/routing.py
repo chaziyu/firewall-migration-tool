@@ -7,6 +7,7 @@ from typing import Any
 
 from ..common.evidence import format_review_reasons
 from ..common.identity import report_scope_id
+from ...identity import source_identity
 
 
 def project_static_routes(context) -> Iterable[dict[str, Any]]:
@@ -26,6 +27,9 @@ def project_static_routes(context) -> Iterable[dict[str, Any]]:
         yield {
             "name": route.name,
             "scope": report_scope_id(route),
+            "source_identity": list(source_identity(route)),
+            "source_path": route.source_path,
+            "source_order": route.source_order,
             "router_type": route.router_type,
             "router_name": route.router_name,
             "vrf_name": route.vrf_name,
@@ -34,7 +38,11 @@ def project_static_routes(context) -> Iterable[dict[str, Any]]:
             "nexthop": route.nexthop,
             "nexthop_ip_address": route.nexthop_ip_address,
             "interface": route.interface,
+            "address_family": route.address_family,
+            "admin_distance": route.admin_distance,
             "metric": route.metric,
+            "route_table": route.route_table,
+            "bfd_profile": route.bfd_profile,
             "review": format_review_reasons(context, route),
         }
 

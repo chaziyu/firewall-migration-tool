@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .certificates import project_certificates
+from .collections import project_source_collection
 from .diagnostics import (
     project_findings,
     project_source_inventory,
@@ -18,6 +19,7 @@ from .objects import (
     project_addresses,
     project_schedules,
     project_services,
+    project_tags,
 )
 from .panorama import project_panorama_scopes
 from .routing import project_static_routes
@@ -35,6 +37,7 @@ __all__ = [
     "project_ike_gateways",
     "project_interfaces",
     "project_local_users",
+    "project_source_collection",
     "project_log_profiles",
     "project_nat_rules",
     "project_panorama_scopes",
@@ -42,6 +45,7 @@ __all__ = [
     "project_security_policies",
     "project_security_profile_groups",
     "project_services",
+    "project_tags",
     "project_source_inventory",
     "project_static_routes",
     "project_summary",

@@ -14,6 +14,9 @@ from .shared import (
     _reference_evidence,
     _text,
 )
+from ...identity import source_identity
+from ...reporting.projections.network import project_interfaces
+from ...reporting.projections.routing import project_static_routes
 
 
 def _virtual_router_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
@@ -46,6 +49,10 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     from ...relationships.topology import pan_topology_object_id
 
     topology = {item.topology_id: item for item in context.analysis.relationships.interface_topology if item.object_family == "interface"}
+    projected = {
+        tuple(row["source_identity"]): row
+        for row in project_interfaces(context.report_context)
+    }
     relationships_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for edge in context.analysis.relationships.topology_relationships:
         payload = {"relation_type": edge.relation_type, "status": edge.status, "source_id": edge.source_id,
@@ -60,19 +67,20 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for unit in context.config.network.interface_units:
         units_by_parent[(_scope_key(unit.scope), unit.parent)].append(unit)
     for item in context.config.network.interfaces:
+        semantic = projected[tuple(source_identity(item))]
         view = topology.get(pan_topology_object_id("interface", item))
         row = _base(context, item, "interface")
         row.update({"Device": item.scope.device_name if item.scope else None,
                     "Device Serial": item.scope.device_serial if item.scope else None,
                     "Device Group": item.scope.device_group if item.scope else None,
                     "Template Stack": item.scope.template_stack if item.scope else None})
-        row.update({"Kind": view.kind if view else item.interface_family, "Aggregate Interface": view.aggregate if view else item.aggregate_group,
-                    "Topology Path": _text(view.path if view else (item.name,)), "Physical Interfaces": _text(view.physical_interfaces if view else ()),
-                    "Attached Tunnels": _text(view.attached_tunnels if view else ()),
+        row.update({"Kind": semantic["kind"], "Aggregate Interface": semantic["aggregate"],
+                    "Topology Path": _text(view.path if view else (item.name,)), "Physical Interfaces": _text(semantic["physical_interfaces"]),
+                    "Attached Tunnels": _text(semantic["attached_tunnels"]),
                     "Layer": _text(item.mode), "IPv4 Addresses": _text(item.ipv4_addresses),
-                    "IPv6 Addresses": _text(address.address for address in item.ipv6_addresses or ()), "Imported VSYS": _text(view.imported_vsys if view else ()),
-                    "Zone": _text(view.zones if view else ()), "Virtual Router": _text(view.virtual_routers if view else ()),
-                    "Topology Issues": _text(view.issues if view else ()), "Description": item.comment,
+                    "IPv6 Addresses": _text(address.address for address in item.ipv6_addresses or ()), "Imported VSYS": _text(semantic["imported_vsys"]),
+                    "Zone": _text(semantic["zones"]), "Virtual Router": _text(semantic["virtual_routers"]),
+                    "Topology Issues": _text(semantic["issues"]), "Description": item.comment,
                     "Topology ID": view.topology_id if view else None,
                     "Topology Parent ID": view.topology_parent_id if view else None,
                     "Topology Child Count": view.topology_child_count if view else None,
@@ -85,18 +93,19 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
         yield row
         for unit in units_by_parent.get((_scope_key(item.scope), item.name), ()):
             if unit.parent == item.name:
+                unit_semantic = projected[tuple(source_identity(unit))]
                 unit_view = topology.get(pan_topology_object_id("interface", unit))
                 unit_row = _base(context, unit, "interface")
                 unit_row.update({"Device": unit.scope.device_name if unit.scope else None,
                                  "Device Serial": unit.scope.device_serial if unit.scope else None,
                                  "Device Group": unit.scope.device_group if unit.scope else None,
                                  "Template Stack": unit.scope.template_stack if unit.scope else None})
-                unit_row.update({"Kind": unit_view.kind if unit_view else unit.interface_family or item.interface_family, "Parent Interface": unit.parent,
-                                 "Aggregate Interface": unit_view.aggregate if unit_view else None, "Topology Path": _text(unit_view.path if unit_view else (unit.name,)),
-                                 "Physical Interfaces": _text(unit_view.physical_interfaces if unit_view else ()), "Attached Tunnels": _text(unit_view.attached_tunnels if unit_view else ()), "Layer": _text(item.mode),
+                unit_row.update({"Kind": unit_semantic["kind"], "Parent Interface": unit.parent,
+                                 "Aggregate Interface": unit_semantic["aggregate"], "Topology Path": _text(unit_view.path if unit_view else (unit.name,)),
+                                 "Physical Interfaces": _text(unit_semantic["physical_interfaces"]), "Attached Tunnels": _text(unit_semantic["attached_tunnels"]), "Layer": _text(item.mode),
                                  "IPv4 Addresses": _text(unit.ipv4_addresses), "IPv6 Addresses": _text(address.address for address in unit.ipv6_addresses or ()),
-                                 "Imported VSYS": _text(unit_view.imported_vsys if unit_view else ()), "Zone": _text(unit_view.zones if unit_view else ()),
-                                 "Virtual Router": _text(unit_view.virtual_routers if unit_view else ()), "Topology Issues": _text(unit_view.issues if unit_view else ())})
+                                 "Imported VSYS": _text(unit_semantic["imported_vsys"]), "Zone": _text(unit_semantic["zones"]),
+                                 "Virtual Router": _text(unit_semantic["virtual_routers"]), "Topology Issues": _text(unit_semantic["issues"])})
                 unit_row.update({"Topology ID": unit_view.topology_id if unit_view else None,
                                  "Topology Parent ID": unit_view.topology_parent_id if unit_view else None,
                                  "Topology Child Count": unit_view.topology_child_count if unit_view else None,
@@ -110,18 +119,19 @@ def _interface_rows(context: _PANExcelContext) -> Iterator[dict[str, Any]]:
     for unit in context.config.network.interface_units:
         if unit.parent and (_scope_key(unit.scope), unit.parent) in parents:
             continue
+        semantic = projected[tuple(source_identity(unit))]
         unit_view = topology.get(pan_topology_object_id("interface", unit))
         row = _base(context, unit, "interface")
         row.update({"Device": unit.scope.device_name if unit.scope else None,
                     "Device Serial": unit.scope.device_serial if unit.scope else None,
                     "Device Group": unit.scope.device_group if unit.scope else None,
                     "Template Stack": unit.scope.template_stack if unit.scope else None})
-        row.update({"Kind": unit_view.kind if unit_view else unit.interface_family, "Parent Interface": unit.parent,
-                    "Aggregate Interface": unit_view.aggregate if unit_view else None, "Topology Path": _text(unit_view.path if unit_view else (unit.name,)),
-                    "Physical Interfaces": _text(unit_view.physical_interfaces if unit_view else ()), "Attached Tunnels": _text(unit_view.attached_tunnels if unit_view else ()), "IPv4 Addresses": _text(unit.ipv4_addresses),
+        row.update({"Kind": semantic["kind"], "Parent Interface": unit.parent,
+                    "Aggregate Interface": semantic["aggregate"], "Topology Path": _text(unit_view.path if unit_view else (unit.name,)),
+                    "Physical Interfaces": _text(semantic["physical_interfaces"]), "Attached Tunnels": _text(semantic["attached_tunnels"]), "IPv4 Addresses": _text(unit.ipv4_addresses),
                     "IPv6 Addresses": _text(address.address for address in unit.ipv6_addresses or ()),
-                    "Imported VSYS": _text(unit_view.imported_vsys if unit_view else ()), "Zone": _text(unit_view.zones if unit_view else ()),
-                    "Virtual Router": _text(unit_view.virtual_routers if unit_view else ()), "Topology Issues": _text(unit_view.issues if unit_view else ())})
+                    "Imported VSYS": _text(semantic["imported_vsys"]), "Zone": _text(semantic["zones"]),
+                    "Virtual Router": _text(semantic["virtual_routers"]), "Topology Issues": _text(semantic["issues"])})
         row.update({"Topology ID": unit_view.topology_id if unit_view else None,
                     "Topology Parent ID": unit_view.topology_parent_id if unit_view else None,
                     "Topology Child Count": unit_view.topology_child_count if unit_view else None,
@@ -151,16 +161,21 @@ def _topology_relationship_rows(context: _PANExcelContext) -> Iterator[dict[str,
                "Target Path": edge.target_path, "Reason": edge.reason}
 
 def _route_rows(context: _PANExcelContext, logical: bool) -> Iterator[dict[str, Any]]:
+    projected = {
+        tuple(row["source_identity"]): row
+        for row in project_static_routes(context.report_context)
+    }
     for router in context.config.routing.logical_routers if logical else context.config.routing.virtual_routers:
         groups = ((vrf.name, vrf.static_routes or ()) for vrf in router.vrfs or ()) if logical else ((None, router.static_routes or ()),)
         for vrf, routes in groups:
             for item in routes:
+                semantic = projected[tuple(source_identity(item))]
                 row = _base(context, item, "route")
                 row["Reference Evidence"] = _reference_evidence(context, item, "static-route")
-                row.update({"Logical Router" if logical else "Virtual Router": router.name, "VRF": vrf, "Route Name": item.name,
-                            "Source Order": item.source_order, "Address Family": item.address_family, "Destination": item.destination,
-                            "Next Hop Type": item.nexthop_type, "Next Hop": item.nexthop_ip_address or item.nexthop, "Interface": item.interface,
-                            "Admin Distance": item.admin_distance, "Metric": item.metric, "Route Table": item.route_table, "BFD Profile": item.bfd_profile,
+                row.update({"Logical Router" if logical else "Virtual Router": semantic["router_name"], "VRF": semantic["vrf_name"], "Route Name": semantic["name"],
+                            "Source Order": semantic["source_order"], "Address Family": semantic["address_family"], "Destination": semantic["destination"],
+                            "Next Hop Type": semantic["nexthop_type"], "Next Hop": semantic["nexthop_ip_address"] or semantic["nexthop"], "Interface": semantic["interface"],
+                            "Admin Distance": semantic["admin_distance"], "Metric": semantic["metric"], "Route Table": semantic["route_table"], "BFD Profile": semantic["bfd_profile"],
                             "Path Monitor Enabled": item.path_monitor.enabled if item.path_monitor else None,
                             "Path Monitor Failure Condition": item.path_monitor.failure_condition if item.path_monitor else None,
                             "Path Monitor Hold Time": item.path_monitor.hold_time if item.path_monitor else None})

@@ -7,7 +7,11 @@ from fwmigrate.source_reporting.route_relationships import pan_router_id
 from fwmigrate.source_reporting.system_relationships import pan_management_id
 
 from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
+from ..identity import source_identity
 from ..relationships.topology import pan_topology_object_id
+from ..reporting.projections.collections import project_source_collection
+from ..reporting.projections.network import project_interfaces
+from ..reporting.projections.routing import project_static_routes
 
 
 _REPORT_SECTION_TO_COLLECTION = {
@@ -25,13 +29,16 @@ def source_rows_with_relationships(
     config,
     relationship_section_families,
     relationships_by_id,
-    source_row,
+    report_context,
 ) -> list[dict[str, Any]]:
     family = relationship_section_families.get(section_name)
     collection_name = _REPORT_SECTION_TO_COLLECTION.get(section_name, section_name)
     result = []
-    for i, item in enumerate(get_panos_collection(config, collection_name)):
-        row = source_row(item)
+    for i, (item, row) in enumerate(zip(
+        get_panos_collection(config, collection_name),
+        project_source_collection(report_context, collection_name),
+        strict=True,
+    )):
         if section_name == "management_profiles":
             row["object_id"] = pan_management_id(item)
         if section_name in ("virtual_routers", "logical_routers"):
@@ -65,12 +72,19 @@ from fwmigrate.source_reporting.route_relationships import (
     pan_route_id,
 )
 
-from ..identity import source_identity
 from ..relationships.associations import InterfaceManagementAccess
 from .scopes import _scope_id
 
 
-def build_network_rows(config, analysis, source_row, scope_fields):
+def build_network_rows(config, analysis, source_row, scope_fields, report_context):
+    interface_projection = {
+        tuple(row["source_identity"]): row
+        for row in project_interfaces(report_context)
+    }
+    route_projection = {
+        tuple(row["source_identity"]): row
+        for row in project_static_routes(report_context)
+    }
     interface_by_identity = {
         source_identity(item): item
         for item in [*config.network.interfaces, *config.network.interface_units]
@@ -89,19 +103,20 @@ def build_network_rows(config, analysis, source_row, scope_fields):
     interface_depths: dict[str, int] = {}
     for item in analysis.relationships.interface_topology:
         source = interface_by_identity.get(item.source_identity)
+        semantic = interface_projection.get(tuple(item.source_identity), {})
         row = {
             **(source_row(source) if source else {"scope": item.scope}),
             "name": item.interface,
             "display_name": item.interface,
-            "kind": item.kind,
+            "kind": semantic.get("kind", item.kind),
             "object_family": item.object_family,
-            "ip": item.ipv4_addresses,
-            "zone": item.zones,
+            "ip": semantic.get("ipv4_addresses", item.ipv4_addresses),
+            "zone": semantic.get("zones", item.zones),
             "parent": item.parent,
             **management_access.fields(source),
-            "virtual_routers": item.virtual_routers,
-            "imported_vsys": item.imported_vsys,
-            "aggregate": item.aggregate,
+            "virtual_routers": semantic.get("virtual_routers", item.virtual_routers),
+            "imported_vsys": semantic.get("imported_vsys", item.imported_vsys),
+            "aggregate": semantic.get("aggregate", item.aggregate),
             "declared_aggregate": item.declared_aggregate,
             "aggregate_members": item.aggregate_members,
             "physical_interfaces": item.physical_interfaces,
@@ -113,8 +128,8 @@ def build_network_rows(config, analysis, source_row, scope_fields):
             "topology_child_count": item.topology_child_count,
             "topology_depth": item.topology_depth,
             "topology_relation_type": item.parent_relation,
-            "topology_issues": item.issues,
-            "review": item.issues,
+            "topology_issues": semantic.get("issues", item.issues),
+            "review": semantic.get("issues", item.issues),
             "topology_relationships": relationships_by_id.get(item.topology_id, []),
         }
         if source is not None:
@@ -252,39 +267,41 @@ def build_network_rows(config, analysis, source_row, scope_fields):
     routes = []
     for ri, router in enumerate(config.routing.virtual_routers):
         for si, item in enumerate(router.static_routes or ()):
+            semantic = route_projection[tuple(source_identity(item))]
             routes.append(
                 {
                     **source_row(item),
                     "object_id": pan_route_id(router, item, ri, si),
-                    "route_id": item.name,
-                    "destination": item.destination,
-                    "gateway": item.nexthop_ip_address or item.nexthop,
-                    "device": item.interface,
+                    "route_id": semantic["name"],
+                    "destination": semantic["destination"],
+                    "gateway": semantic["nexthop_ip_address"] or semantic["nexthop"],
+                    "device": semantic["interface"],
                     "distance": item.admin_distance,
                     "status": "EXTRACTED",
                     **scope_fields(router),
-                    "router_type": "virtual-router",
-                    "router": router.name,
-                    "vrf": None,
+                    "router_type": semantic["router_type"],
+                    "router": semantic["router_name"],
+                    "vrf": semantic["vrf_name"],
                 }
             )
     for ri, router in enumerate(config.routing.logical_routers):
         for vi, vrf in enumerate(router.vrfs or ()):
             for si, item in enumerate(vrf.static_routes or ()):
+                semantic = route_projection[tuple(source_identity(item))]
                 routes.append(
                     {
                         **source_row(item),
                         "object_id": pan_route_id(router, item, ri, si, vi),
-                        "route_id": item.name,
-                        "destination": item.destination,
-                        "gateway": item.nexthop_ip_address or item.nexthop,
-                        "device": item.interface,
+                        "route_id": semantic["name"],
+                        "destination": semantic["destination"],
+                        "gateway": semantic["nexthop_ip_address"] or semantic["nexthop"],
+                        "device": semantic["interface"],
                         "distance": item.admin_distance,
                         "status": "EXTRACTED",
                         **scope_fields(router),
-                        "router_type": "logical-router",
-                        "router": router.name,
-                        "vrf": vrf.name,
+                        "router_type": semantic["router_type"],
+                        "router": semantic["router_name"],
+                        "vrf": semantic["vrf_name"],
                     }
                 )
     return (

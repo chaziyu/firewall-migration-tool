@@ -1,6 +1,7 @@
 """Project existing identity relationships into native PAN-OS worksheets."""
 
 from fwmigrate.vendors.palo_alto.model.config import get_panos_collection
+from ...reporting.projections.collections import project_source_item
 from .shared import _base, _reference_evidence, _text
 
 
@@ -14,8 +15,9 @@ def _references(edges):
 
 def identity_rows(context, section, family, fields):
     for item in get_panos_collection(context.config, section):
+        projection = project_source_item(context.report_context, item)
         row = _base(context, item, family)
-        row.update({header: _text(getattr(item, attr, None)) for header, attr in fields.items()})
+        row.update({header: _text(projection.get(attr)) for header, attr in fields.items()})
         if section in {"globalprotect_portals", "globalprotect_gateways"}:
             row["Reference Evidence"] = _reference_evidence(context, item, family)
             yield row

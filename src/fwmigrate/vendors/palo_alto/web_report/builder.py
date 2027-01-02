@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import defaultdict
 from functools import partial
 from typing import Any
 
@@ -11,6 +10,7 @@ from fwmigrate.source_reporting.address_presentation import (
 from fwmigrate.source_reporting.lifecycle import build_paloalto_lifecycle_card
 
 from ..identity import source_identity
+from ..reporting.builder import build_report_dataset
 from ..source_report import PaloAltoSourceResult
 from ..vpn_inspector import build_paloalto_vpn_inspector
 from .network import build_network_rows
@@ -22,10 +22,8 @@ from .objects import build_inventory_rows as _section_build_inventory_rows
 from .policies import build_nat_rows
 from .policies import build_policy_rows as _section_build_policy_rows
 from .policies import rule_rows as _section_rule_rows
-from .scopes import _scope_id
 from .scopes import scope_fields as _section_scope_fields
 from .shared import _PREVIEW_RECORD_LIMIT, _jsonable
-from .shared import review as _section_review
 from .shared import source_row as _section_source_row
 from .system import vulnerability_rows as _section_vulnerability_rows
 
@@ -54,19 +52,7 @@ def build_panos_preview(
 
     config = analysis.config
     records = config.source_inventory
-    identity_reviews = defaultdict(list)
-    reviews: dict[tuple[str, str | None, str | None], list[str]] = defaultdict(list)
-    review_fallbacks: dict[tuple[str, str | None], list[str]] = defaultdict(list)
-    for issue in analysis.validation.issues:
-        scope_id = _scope_id(issue.source_scope)
-        if issue.source_identity:
-            identity_reviews[issue.source_identity].append(issue.message)
-        else:
-            reviews[(scope_id, issue.source_path, issue.source_name)].append(
-                issue.message
-            )
-        if issue.source_path is None:
-            review_fallbacks[(scope_id, issue.source_name)].append(issue.message)
+    report_context = build_report_dataset(analysis).context
 
     scope_cache: dict[int, dict[str, Any]] = {}
 
@@ -84,12 +70,8 @@ def build_panos_preview(
 
         return {"rows": list(inventory_diagnostic_rows(build_inventory_rows()))}
 
-    review = partial(
-        _section_review,
-        identity_reviews=identity_reviews,
-        review_fallbacks=review_fallbacks,
-        reviews=reviews,
-    )
+    def review(item, _identity, _scope_id):
+        return list(report_context.review_reasons(item))
 
     source_row = partial(_section_source_row, review=review, scope_fields=scope_fields)
 
@@ -129,17 +111,17 @@ def build_panos_preview(
         return {"rows": build_policy_rows()}
 
     addresses, address_kind_counts, address_scope_counts = build_address_rows(
-        config, analysis, defer_details, source_row
+        config, analysis, defer_details, source_row, report_context
     )
     if detail_section == "addresses":
         return {"rows": addresses}
     address_groups, services, service_groups = build_group_service_rows(
-        config, analysis, source_row
+        config, analysis, source_row, report_context
     )
     policies = [] if defer_details else build_policy_rows()
     nat_rows = build_nat_rows(config, rule_rows, analysis.relationships, analysis.transformations)
     interface_rows, topology_relationships, relationships_by_id, vpn_tunnels, routes = (
-        build_network_rows(config, analysis, source_row, scope_fields)
+        build_network_rows(config, analysis, source_row, scope_fields, report_context)
     )
     validation_rows = [
         {
@@ -177,7 +159,7 @@ def build_panos_preview(
         config=config,
         relationship_section_families=relationship_section_families,
         relationships_by_id=relationships_by_id,
-        source_row=source_row,
+        report_context=report_context,
     )
     object_counts = {
         "interfaces": len(config.network.interfaces) + len(config.network.interface_units),

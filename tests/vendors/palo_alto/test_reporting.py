@@ -75,6 +75,36 @@ def test_palo_alto_reporter_keeps_source_result_native_and_scope_aware():
     workbook.close()
 
 
+def test_shared_report_registry_covers_each_registered_typed_collection():
+    from fwmigrate.vendors.palo_alto.extraction.registry import registered_typed_collections
+    from fwmigrate.vendors.palo_alto.reporting.registry import REPORT_SECTIONS
+
+    specs_by_id = {spec.section_id: spec for spec in REPORT_SECTIONS}
+    collection_aliases = {
+        "ipsec_tunnels": "vpn_tunnels",
+        "log_forwarding_profiles": "log_profiles",
+    }
+    assert {
+        collection_aliases.get(collection, collection)
+        for collection in registered_typed_collections()
+    } <= set(specs_by_id)
+    web_keys = [spec.web_key for spec in REPORT_SECTIONS if spec.web_key]
+    assert len(web_keys) == len(set(web_keys))
+
+
+def test_generic_source_projection_preserves_identity_and_unknown_fields():
+    from fwmigrate.vendors.palo_alto.reporting.builder import build_report_dataset
+
+    analysis = PaloAltoSourceReporter().analyze_source("""<config><shared>
+      <local-user-group><entry name="future-group"><future-value>keep-me</future-value></entry></local-user-group>
+    </shared></config>""")
+    dataset = build_report_dataset(analysis)
+    rows = dataset.section_rows("local_user_groups")
+    assert rows[0]["name"] == "future-group"
+    assert rows[0]["source_identity"]
+    assert rows[0]["additional_settings"]["future-value"] == "keep-me"
+
+
 def test_palo_alto_preview_exposes_interface_tree_and_vpn_attachment():
     source = """<config><devices><entry name='fw'><network><interface>
       <ethernet><entry name='ethernet1/1'><layer3><aggregate-group>ae1</aggregate-group><units><entry name='ethernet1/1.10'/></units></layer3></entry></ethernet>
