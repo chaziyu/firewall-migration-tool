@@ -6,7 +6,7 @@ from functools import partial
 
 from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
 from ...identity import source_identity
-from ..scopes import scope_device_identity
+from ..scopes import assigned_device_group_identity, scope_device_identity
 from .index import ReferenceIndex
 from .models import (
     PANReferenceResolution,
@@ -67,6 +67,36 @@ def resolve_reference(
             reason_code="EXTRACTION_INCOMPLETE",
         )
 
+    if owner.scope is not None:
+        scope_identity = pan_scope_identity(owner.scope)
+        assigned = (
+            assigned_device_group_identity(owner.scope, index.hierarchy)
+            if owner.scope.kind == "vsys" and owner.scope.device_group
+            else scope_identity if owner.scope.kind == "device-group" else None
+        )
+        hierarchy_unknown = (
+            owner.scope.kind == "vsys"
+            and bool(owner.scope.device_group)
+            and assigned is None
+        ) or (
+            assigned is not None
+            and not index.hierarchy.is_complete(assigned)
+        )
+        if hierarchy_unknown:
+            return resolution(
+                "AMBIGUOUS",
+                owner.name,
+                field,
+                name,
+                families[0],
+                owner.scope,
+                resolution_reason="device-group assignment or inheritance hierarchy is incomplete",
+                owner_family=owner_family,
+                owner_source_path=owner_path,
+                classification="incomplete-scope",
+                reason_code="INCOMPLETE_HIERARCHY",
+            )
+
     # Explicit visible source state takes precedence over predefined PAN-OS tokens.
     candidates = index.visible_candidates(families, name, owner.scope)
     if len(candidates) == 1:
@@ -110,20 +140,7 @@ def resolve_reference(
             owner_family=owner_family,
             owner_source_path=owner_path,
             classification="ambiguous",
-        )
-
-    if len(candidates) > 1:
-        return resolution(
-            "AMBIGUOUS",
-            owner.name,
-            field,
-            name,
-            families[0],
-            owner.scope,
-            resolution_reason="multiple visible candidates across typed and source-only evidence; precedence is not explicitly extracted",
-            owner_family=owner_family,
-            owner_source_path=owner_path,
-            classification="ambiguous",
+            reason_code="OBJECT_PRECEDENCE_UNKNOWN",
         )
 
     if families[0] == "address" and is_address_literal(name):
@@ -228,7 +245,11 @@ def resolve_interface_reference(
 ) -> PANReferenceResolution:
     """Resolve an interface reference by scope visibility or explicit VSYS import."""
     owner_path = getattr(owner, "source_path", None)
-    resolution = partial(PANReferenceResolution, owner_identity=source_identity(owner))
+    resolution = partial(
+        PANReferenceResolution,
+        owner_identity=source_identity(owner),
+        owner_source_record_id=getattr(owner, "source_record_id", None),
+    )
     if name == "any":
         return resolution(
             "SOURCE_ONLY",
@@ -258,6 +279,7 @@ def resolve_interface_reference(
             owner_family,
             owner_path,
             classification="configured-object",
+            target_source_record_id=getattr(target, "source_record_id", None),
         )
     if len(direct) > 1:
         return resolution(
