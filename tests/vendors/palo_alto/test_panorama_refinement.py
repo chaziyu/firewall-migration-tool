@@ -150,3 +150,17 @@ def test_hierarchy_assignment_lookup_is_read_only_and_requires_unique_owner():
     assert assigned_device_group_identity(unknown_owner, hierarchy) is None
     explicit_owner = PANSourceScope(kind="vsys", name="vsys1", device_serial="PAN-A", device_group="branch")
     assert assigned_device_group_identity(explicit_owner, hierarchy) == pan_scope_identity(first)
+
+
+def test_incomplete_device_group_chains_do_not_expose_partial_ancestors():
+    from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
+    from fwmigrate.vendors.palo_alto.relationships.scopes import build_scope_hierarchy
+
+    scopes = [
+        PANSourceScope(kind="device-group", name="a", parent_device_group="b"),
+        PANSourceScope(kind="device-group", name="b", parent_device_group="a"),
+        PANSourceScope(kind="device-group", name="child", parent_device_group="a"),
+    ]
+    hierarchy = build_scope_hierarchy(scopes)
+    assert hierarchy.issues
+    assert all(hierarchy.ancestors_of(pan_scope_identity(scope)) == () for scope in scopes)

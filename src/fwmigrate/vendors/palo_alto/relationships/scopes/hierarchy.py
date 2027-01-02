@@ -46,6 +46,7 @@ def build_scope_hierarchy(scopes: list[PANSourceScope]) -> PANDeviceGroupHierarc
     device_groups = [scope for scope in scopes if scope.kind == "device-group"]
     by_owner_name = {(_device_owner(scope), scope.name): scope for scope in device_groups}
     parents: dict[str, str | None] = {}
+    conflicting: set[str] = set()
     issues: list[str] = []
 
     for scope in device_groups:
@@ -61,6 +62,7 @@ def build_scope_hierarchy(scopes: list[PANSourceScope]) -> PANDeviceGroupHierarc
                 parent_identity = pan_scope_identity(parent_scope)
         if identity in parents and parents[identity] != parent_identity:
             issues.append(f"conflicting parent declarations for device-group {identity}")
+            conflicting.add(identity)
         parents[identity] = parent_identity
 
     ancestors: dict[str, tuple[str, ...]] = {}
@@ -68,17 +70,23 @@ def build_scope_hierarchy(scopes: list[PANSourceScope]) -> PANDeviceGroupHierarc
         chain: list[str] = []
         current = parents[identity]
         seen = {identity}
+        complete = identity not in conflicting
         while current:
             if current in seen:
                 issues.append(f"device-group hierarchy cycle at {current}")
+                complete = False
                 break
             chain.append(current)
             seen.add(current)
+            if current in conflicting:
+                complete = False
+                break
             if current not in parents:
                 issues.append(f"missing parent device-group {current} for {identity}")
+                complete = False
                 break
             current = parents[current]
-        ancestors[identity] = tuple(chain)
+        ancestors[identity] = tuple(chain) if complete else ()
 
     descendants: dict[str, list[str]] = {identity: [] for identity in parents}
     for child, chain in ancestors.items():

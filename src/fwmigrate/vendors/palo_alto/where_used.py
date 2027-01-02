@@ -43,38 +43,39 @@ def _get_pa_ip_index(config: PANOSConfig, derived_cache=None, cache_key=None) ->
     return _build()
 
 
-def _is_inheritable_scope(scope: PANSourceScope | None) -> bool:
-    if scope is None:
-        return True
-    return scope.kind in {"shared", "device-group"}
-
-
-def _lookup_match(
-    ref: str,
-    scope: str,
-    matched_by_scope: dict[str, dict[str, str]],
-    matched_shared: dict[str, str],
-) -> str | None:
-    return matched_by_scope.get(scope, {}).get(ref) or matched_shared.get(ref)
-
-
 def _match_refs(
     query: ParsedQuery,
     refs: list[str] | tuple[str, ...] | None,
-    scope: str,
-    matched_by_scope: dict[str, dict[str, str]],
-    matched_shared: dict[str, str],
+    *,
+    owner: Any,
+    field: str,
+    resolution_index: dict[tuple[Any, ...], tuple[Any, ...]],
+    matched_source_record_ids: set[int],
 ) -> list[str]:
     reasons: list[str] = []
     for ref in refs or ():
-        resolved = _lookup_match(ref, scope, matched_by_scope, matched_shared)
-        if resolved:
-            reasons.append(f"object '{ref}' ({resolved})")
-        else:
-            ip_hit = query_matches_ip_text(query, ref) if ("." in ref or ":" in ref) else None
-            direct = ip_hit or query_matches_name(query, ref)
-            if direct:
-                reasons.append(f"'{ref}' ({direct})")
+        owner_id = getattr(owner, "source_record_id", None)
+        owner_key = ("record", owner_id) if owner_id is not None else ("identity", source_identity(owner))
+        resolutions = resolution_index.get((*owner_key, field, ref), ())
+        resolved_hit = next(
+            (
+                item
+                for item in resolutions
+                if item.status == "RESOLVED"
+                and item.target_source_record_id in matched_source_record_ids
+            ),
+            None,
+        )
+        if resolved_hit is not None:
+            reasons.append(f"object '{ref}' (resolved dependency)")
+            continue
+
+        # A configured object name with a known non-resolved relationship must
+        # not turn into a false Where Used hit through name-only matching.
+        ip_hit = query_matches_ip_text(query, ref) if ("." in ref or ":" in ref) else None
+        direct = ip_hit or (None if resolutions else query_matches_name(query, ref))
+        if direct:
+            reasons.append(f"'{ref}' ({direct})")
     return reasons
 
 
@@ -106,17 +107,24 @@ def search_paloalto_where_used(
             if derived_cache is not None and cache_key is not None
             else build()
         )
+    resolution_index: dict[tuple[Any, ...], list[Any]] = defaultdict(list)
+    for item in relationships.reference_resolutions:
+        owner_key = (
+            ("record", item.owner_source_record_id)
+            if item.owner_source_record_id is not None
+            else ("identity", item.owner_identity)
+        )
+        resolution_index[(*owner_key, item.owner_field, item.reference_name)].append(item)
+    canonical_resolution_index = {key: tuple(items) for key, items in resolution_index.items()}
     query = parse_where_used_query(query_text)
     matched_by_scope: dict[str, dict[str, str]] = defaultdict(dict)
-    matched_shared: dict[str, str] = {}
+    matched_source_record_ids: set[int] = set()
 
     def record_match(scope_obj: PANSourceScope | None, name: str | None, reason: str) -> None:
         if not name:
             return
         sc = _scope_str(scope_obj)
         matched_by_scope[sc].setdefault(name, reason)
-        if _is_inheritable_scope(scope_obj):
-            matched_shared.setdefault(name, reason)
 
     # 1. Direct address matches
     addr_rows: list[dict[str, Any]] = []
@@ -149,6 +157,8 @@ def search_paloalto_where_used(
         if reasons:
             reason_text = "; ".join(dict.fromkeys(reasons))
             record_match(addr.scope, addr.name, reason_text)
+            if addr.source_record_id is not None:
+                matched_source_record_ids.add(addr.source_record_id)
             addr_rows.append({
                 "kind": "Address",
                 "name": addr.name,
@@ -165,6 +175,8 @@ def search_paloalto_where_used(
         if grp.name and (r := query_matches_name(query, grp.name)):
             group_reasons[(sc, grp.name, grp.source_record_id)].append(r)
             record_match(grp.scope, grp.name, r)
+            if grp.source_record_id is not None:
+                matched_source_record_ids.add(grp.source_record_id)
 
     matched_names = {scope: set(names) for scope, names in matched_by_scope.items()}
     seed_ids = [
@@ -229,7 +241,10 @@ def search_paloalto_where_used(
         if nat.name and (r := query_matches_name(query, nat.name)):
             reasons.append(f"nat rule name: {r}")
         for label, refs in (("source", nat.source), ("destination", nat.destination)):
-            for reason in _match_refs(query, refs, sc, matched_by_scope, matched_shared):
+            for reason in _match_refs(
+                query, refs, owner=nat, field=label, resolution_index=canonical_resolution_index,
+                matched_source_record_ids=matched_source_record_ids,
+            ):
                 reasons.append(f"{label}: {reason}")
         translated_refs: list[str] = []
         st = nat.source_translation
@@ -243,7 +258,10 @@ def search_paloalto_where_used(
             translated_refs.append(nat.destination_translation.translated_address)
         if nat.dynamic_destination_translation and nat.dynamic_destination_translation.translated_addresses:
             translated_refs.extend(nat.dynamic_destination_translation.translated_addresses)
-        for reason in _match_refs(query, translated_refs, sc, matched_by_scope, matched_shared):
+        for reason in _match_refs(
+            query, translated_refs, owner=nat, field="translated_address", resolution_index=canonical_resolution_index,
+            matched_source_record_ids=matched_source_record_ids,
+        ):
             reasons.append(f"translated: {reason}")
         if reasons:
             nat_rows.append({
@@ -277,7 +295,10 @@ def search_paloalto_where_used(
         if rule.name and (r := query_matches_name(query, rule.name)):
             reasons.append(f"rule name: {r}")
         for label, refs in (("source", rule.source), ("destination", rule.destination)):
-            for reason in _match_refs(query, refs, sc, matched_by_scope, matched_shared):
+            for reason in _match_refs(
+                query, refs, owner=rule, field=label, resolution_index=canonical_resolution_index,
+                matched_source_record_ids=matched_source_record_ids,
+            ):
                 reasons.append(f"{label}: {reason}")
         for ref in rule.application or ():
             if reason := query_matches_name(query, ref):

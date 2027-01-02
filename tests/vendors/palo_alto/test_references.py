@@ -139,19 +139,6 @@ def test_dependency_graph_keys_confirmed_edges_by_source_record_id_only():
     assert node_key("address-group", "shared:shared", "group", 31) not in graph.node_ids
 
 
-def test_dependency_graph_keeps_unreferenced_indexed_objects_as_nodes():
-    from fwmigrate.vendors.palo_alto.model.objects.config import PANObjectConfig
-    from fwmigrate.vendors.palo_alto.relationships.dependencies.graph import build_dependency_graph, node_key
-    from fwmigrate.vendors.palo_alto.relationships.references.index import build_reference_index
-
-    shared = PANSourceScope(kind="shared", name="shared")
-    config = PANOSConfig(objects=PANObjectConfig(addresses=[
-        PANAddress(name="unreferenced", source_path="config/shared/address/entry", scope=shared, source_record_id=90)
-    ]))
-    graph = build_dependency_graph((), build_reference_index(config))
-    assert node_key("address", "shared:shared", "unreferenced", 90) in graph.node_ids
-
-
 def test_sdwan_local_user_and_globalprotect_reference_semantics():
     shared = PANSourceScope(kind="shared", name="shared")
     rule_scope = PANSourceScope(kind="device-group", name="child", parent_device_group="parent")

@@ -52,27 +52,10 @@ class PANDependencyGraph:
 
 def build_dependency_graph(
     resolutions: Sequence[PANReferenceResolution],
-    reference_index=None,
 ) -> PANDependencyGraph:
     """Construct a single CSR ReferenceGraphIndex from resolved PAN-OS references."""
     nodes: dict[str, tuple[str, str, str, str, bool]] = {}
     edges: list[tuple[str, str, str, str, str]] = []
-
-    if reference_index is not None:
-        typed_record_ids = {
-            item.source_record_id for item in reference_index.objects
-            if item.source_record_id is not None
-        }
-        for item in reference_index.objects:
-            scope = pan_scope_identity(item.scope) if item.scope else "<unscoped>"
-            object_id = node_key(item.family, scope, item.name, item.source_record_id)
-            nodes[object_id] = (object_id, scope, item.family, item.name, True)
-        for item in reference_index.source_objects:
-            if item.source_record_id is not None and item.source_record_id in typed_record_ids:
-                continue
-            scope = pan_scope_identity(item.scope) if item.scope else "<unscoped>"
-            object_id = node_key(item.family, scope, item.name, item.source_record_id)
-            nodes.setdefault(object_id, (object_id, scope, item.family, item.name, False))
 
     for res in resolutions:
         # Only confirmed references become dependency edges. Source-only,
