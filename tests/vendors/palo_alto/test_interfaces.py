@@ -7,7 +7,7 @@ from tests.support.analysis import read_fixture
 
 from fwmigrate.vendors.palo_alto.export.excel import export_panos_excel
 from fwmigrate.vendors.palo_alto.model.network.interface import PANInterface, PANInterfaceImport
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.relationships.topology import build_topology_relationships, pan_topology_object_id
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
@@ -67,7 +67,7 @@ def test_interface_topology_preserves_aggregate_units_and_ipsec_tunnel_attachmen
       <ipsec><entry name='vpn1'><tunnel-interface>tunnel.1</tunnel-interface></entry></ipsec>
     </interface></network><vsys><entry name='vsys1'><import><network><interface><member>ethernet1/1</member><member>ethernet1/1.10</member><member>tunnel.1</member></interface></network></import></entry></vsys></entry></devices></config>""")
 
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
     by_name = {
         (item.scope, item.interface): item
         for item in derived.interface_topology
@@ -136,7 +136,7 @@ def test_interfaces_preserve_parent_aggregate_and_tunnel_relationships():
       <ipsec><entry name='vpn'><tunnel-interface>tunnel.1</tunnel-interface></entry></ipsec>
     </interface></network></entry></devices></config>"""
     config = build_panos_config(source)
-    topology = build_derived_views(config).interface_topology
+    topology = build_semantic_test_view(config).interface_topology
     by_interface = {item.interface: item for item in topology}
     scope = config.network.interfaces[0].scope
     assert by_interface["ethernet1/1.10"].parent == "ethernet1/1"
@@ -157,7 +157,7 @@ def test_absent_router_import_is_unknown_but_explicit_exclusion_is_reported(rout
       {router_import}</network></import></entry></vsys></entry></devices></config>"""
     config = build_panos_config(source)
     before = config.model_dump()
-    topology = build_derived_views(config).interface_topology[0]
+    topology = build_semantic_test_view(config).interface_topology[0]
     assert ("virtual-router member is not imported into this VSYS" in topology.issues) is warning
     assert topology.virtual_routers == ("vr",)
     assert config.model_dump() == before
@@ -175,7 +175,7 @@ def test_topology_ids_edges_child_counts_and_physical_ancestry_are_stable():
       <tunnel><units><entry name='tunnel.10'/></units></tunnel>
     </interface></network></entry></devices></config>"""
     config = build_panos_config(source)
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
     by_name = {row.interface: row for row in derived.interface_topology}
     ae = by_name['ae1']
     member = by_name['ethernet1/1']
@@ -194,7 +194,7 @@ def test_topology_ids_edges_child_counts_and_physical_ancestry_are_stable():
     assert member.topology_child_count == 2
     assert (ae.topology_depth, member.topology_depth, physical_unit.topology_depth) == (0, 1, 2)
     assert len({row.topology_id for row in derived.interface_topology}) == len(derived.interface_topology)
-    assert derived.interface_topology == build_derived_views(build_panos_config(source)).interface_topology
+    assert derived.interface_topology == build_semantic_test_view(build_panos_config(source)).interface_topology
     assert any(edge.relation_type == 'aggregate-membership' and edge.status == 'RESOLVED'
                and edge.source_id == member.topology_id and edge.target_id == ae.topology_id
                for edge in derived.topology_relationships)
@@ -220,7 +220,7 @@ def test_aggregate_ambiguity_and_duplicate_names_are_not_last_write_wins():
       <aggregate-ethernet><entry name='ae1'><layer3/></entry><entry name='ae1'><layer2/></entry></aggregate-ethernet>
     </interface></network></entry></devices></config>"""
     config = build_panos_config(source)
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
     member, first_ae, second_ae = derived.interface_topology
     edge = next(edge for edge in derived.topology_relationships if edge.relation_type == 'aggregate-membership')
 
@@ -240,7 +240,7 @@ def test_ipsec_edges_resolve_gateway_endpoint_and_logical_tunnel_independently()
       <ipsec><entry name='vpn-a'><tunnel-interface>tunnel.10</tunnel-interface><auto-key><ike-gateway><member>ike-a</member></ike-gateway></auto-key></entry></ipsec>
     </network></entry></devices></config>"""
     config = build_panos_config(source)
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
     by_name = {row.interface: row for row in derived.interface_topology}
     edges = {(edge.relation_type, edge.status, edge.target_name) for edge in derived.topology_relationships}
 
@@ -265,7 +265,7 @@ def test_manual_ipsec_and_globalprotect_tunnel_endpoints_are_explicit_scoped_edg
       </network><network><tunnel><global-protect-gateway><entry name='gp-gateway'><tunnel-interface>tunnel.20</tunnel-interface></entry></global-protect-gateway></tunnel></network>
       </entry></devices></config>"""
     config = build_panos_config(source)
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
     by_relation = {(edge.relation_type, edge.status, edge.target_name) for edge in derived.topology_relationships}
 
     manual = config.vpn.ipsec_tunnels[0]
@@ -299,7 +299,7 @@ def test_gateway_endpoint_requires_visible_scope_or_explicit_vsys_import(importe
       </interface></network><vsys><entry name='vsys1'>{imported}<network><ike><gateway>
       <entry name='ike-a'><local-address><interface>ethernet1/1</interface></local-address></entry>
       </gateway></ike></network></entry></vsys></entry></devices></config>"""
-    derived = build_derived_views(build_panos_config(source))
+    derived = build_semantic_test_view(build_panos_config(source))
     edge = next(edge for edge in derived.topology_relationships if edge.relation_type == "ike-local-interface")
     assert edge.status == status
 
@@ -318,7 +318,7 @@ def test_vlan_virtual_wire_gre_routing_sdwan_and_ha_edges_preserve_configured_sc
       <logical-router><entry name='lr'><vrf><entry name='blue'><interface><member>ethernet1/2</member></interface></entry></vrf></entry></logical-router>
       </network><deviceconfig><high-availability><interface><ha1><port>ha1-a</port></ha1><ha2><port>ha2-a</port></ha2></interface></high-availability></deviceconfig>
       </entry></devices></config>"""
-    derived = build_derived_views(build_panos_config(source))
+    derived = build_semantic_test_view(build_panos_config(source))
     relations = {(edge.relation_type, edge.status, edge.source_name, edge.target_name) for edge in derived.topology_relationships}
 
     for expected in (
@@ -357,7 +357,7 @@ def test_multiple_gateways_and_shared_ipsec_tunnel_interface_keep_all_actual_edg
       </network></entry></devices></config>"""
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(source)
-    edges = analysis.derived.topology_relationships
+    edges = analysis.relationships.topology_relationships
     ike_edges = [edge for edge in edges if edge.relation_type == "ipsec-ike-gateway"]
     endpoint_edges = [edge for edge in edges if edge.relation_type == "ike-local-interface"]
     assert {(edge.source_name, edge.target_name, edge.status) for edge in ike_edges} == {
