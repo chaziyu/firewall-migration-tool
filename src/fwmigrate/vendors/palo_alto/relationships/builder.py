@@ -25,7 +25,7 @@ def build_relationship_result(
     topology, topology_relationships = build_topology_relationships(config, index)
     policy_order = build_policy_order(config, hierarchy)
     nat_order = build_nat_order(config, hierarchy)
-    dependency_graph = build_dependency_graph(resolutions) if include_dependency_graph else None
+    dependency_graph = build_dependency_graph(resolutions, index) if include_dependency_graph else None
 
     scopes = {pan_scope_identity(scope): scope for scope in config.scopes}
     relationship_issues = [PANRelationshipIssue("scope", message) for message in hierarchy.issues]
