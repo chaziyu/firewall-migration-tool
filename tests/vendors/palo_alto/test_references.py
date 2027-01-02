@@ -27,7 +27,7 @@ from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
 from fwmigrate.vendors.palo_alto.model.common.source_identity import PANSourceRecord
 from fwmigrate.vendors.palo_alto.model.security.profiles import PANSecurityProfileGroup
 from fwmigrate.vendors.palo_alto.validation.validator import validate_panos_config
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
 
 
@@ -36,7 +36,7 @@ def test_reference_resolution_reports_missing_references_without_repairing_sourc
       <entry name='missing-reference'><source><member>missing-x</member></source></entry>
     </rules></security></rulebase></shared></config>""")
     rule = result.config.firewall.security_rules[0]
-    relationship = next(item for item in result.derived.reference_resolutions if item.reference_name == "missing-x")
+    relationship = next(item for item in result.relationships.reference_resolutions if item.reference_name == "missing-x")
     assert rule.source == ["missing-x"]
     assert relationship.status == "UNRESOLVED"
     assert any(item.severity == "error" and "missing-x" in item.message for item in result.validation.issues)
@@ -53,7 +53,7 @@ def test_predefined_edls_and_vulnerability_profiles_remain_source_only():
       <profile-setting><profiles><vulnerability><member>default</member></vulnerability></profiles></profile-setting>
     </entry></rules></security></rulebase></shared></config>"""
     analysis = PaloAltoSourceReporter().analyze_source(source)
-    references = {item.reference_name: item for item in analysis.derived.reference_resolutions}
+    references = {item.reference_name: item for item in analysis.relationships.reference_resolutions}
     for name in ('panw-highrisk-ip-list', 'panw-known-ip-list', 'panw-bulletproof-ip-list', 'panw-torexit-ip-list', 'default', 'strict'):
         assert references[name].status == "SOURCE_ONLY"
         assert "predefined" in references[name].resolution_reason
@@ -64,12 +64,12 @@ def test_predefined_edls_and_vulnerability_profiles_remain_source_only():
     assert analysis.config.objects.addresses == []
     explicit = source.replace('<shared>', '<shared><address><entry name="panw-bulletproof-ip-list"><ip-netmask>192.0.2.0/24</ip-netmask></entry></address><profiles><vulnerability><entry name="default"/></vulnerability></profiles>')
     analysis = PaloAltoSourceReporter().analyze_source(explicit)
-    references = {item.reference_name: item for item in analysis.derived.reference_resolutions}
+    references = {item.reference_name: item for item in analysis.relationships.reference_resolutions}
     assert references['panw-bulletproof-ip-list'].status == 'RESOLVED'
     assert references['default'].status == 'RESOLVED'
     ambiguous = explicit.replace('<address>', '<address><entry name="panw-bulletproof-ip-list"><ip-netmask>198.51.100.0/24</ip-netmask></entry>', 1)
     analysis = PaloAltoSourceReporter().analyze_source(ambiguous)
-    assert next(item for item in analysis.derived.reference_resolutions if item.reference_name == 'panw-bulletproof-ip-list').status == 'AMBIGUOUS'
+    assert next(item for item in analysis.relationships.reference_resolutions if item.reference_name == 'panw-bulletproof-ip-list').status == 'AMBIGUOUS'
 
 
 def test_source_only_target_is_reviewed_but_missing_target_is_error():
@@ -80,8 +80,8 @@ def test_source_only_target_is_reviewed_but_missing_target_is_error():
     resolutions, _ = resolve_references(config)
     assert [(item.reference_name, item.status) for item in resolutions] == [("visible", "SOURCE_ONLY"), ("missing", "UNRESOLVED")]
     assert resolutions[0].reason_code == "EXTRACTION_INCOMPLETE"
-    derived = build_derived_views(config)
-    issues = validate_panos_config(config, derived).issues
+    derived = build_semantic_test_view(config)
+    issues = validate_panos_config(config, derived.relationships, derived.transformations).issues
     assert any(item.severity == "warning" and "visible" in item.message for item in issues)
     assert any(item.severity == "error" and "missing" in item.message for item in issues)
 
@@ -251,7 +251,7 @@ def test_country_regions_are_source_only_and_explicit_region_source_wins():
 
     resolutions = {
         item.reference_name: item
-        for item in result.derived.reference_resolutions
+        for item in result.relationships.reference_resolutions
         if item.owner_name == "region-policy" and item.owner_field == "source"
     }
     assert resolutions["US"].status == "SOURCE_ONLY"
@@ -328,7 +328,7 @@ def test_selected_reference_edges_include_direct_profiles_tags_users_and_interfa
 
     found = {
         (item.owner_family, item.owner_name, item.owner_field, item.reference_name): item
-        for item in result.derived.reference_resolutions
+        for item in result.relationships.reference_resolutions
     }
     assert found[("address-group", "ag", "tags", "tag-a")].status == "RESOLVED"
     assert found[("service", "svc", "tags", "tag-a")].status == "RESOLVED"
@@ -355,7 +355,7 @@ FIXTURES = Path(__file__).parents[2] / "fixtures" / "palo_alto"
 def test_relationship_views_preserve_source_and_extract_firewall_topology():
     config = build_panos_config((FIXTURES / "integrated_firewall.xml").read_text())
     before = config.model_dump(mode="json")
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
 
     assert config.model_dump(mode="json") == before
     assert {zone.name for zone in config.network.zones} == {"trust", "untrust"}
@@ -369,7 +369,7 @@ def test_relationship_views_preserve_source_and_extract_firewall_topology():
 
 def test_panorama_shadowing_and_effective_order_are_explicitly_ambiguous():
     config = build_panos_config((FIXTURES / "integrated_panorama.xml").read_text())
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
 
     assert any(item.family == "address" and item.name == "shadowed" for item in derived.shadowing)
     assert any(item.status == "AMBIGUOUS" and item.reference_name == "shadowed" for item in derived.reference_resolutions)
@@ -384,7 +384,7 @@ def test_derived_views_are_non_mutating_for_required_fixtures():
     for name in ("integrated_panorama.xml", "integrated_firewall.xml", "phase94_production.xml"):
         config = build_panos_config((FIXTURES / name).read_text())
         before = config.model_dump(mode="json")
-        build_derived_views(config)
+        build_semantic_test_view(config)
         assert config.model_dump(mode="json") == before
 
 
@@ -398,7 +398,7 @@ def test_literals_predefined_services_tags_and_interface_units_are_classified_fr
       <application><member>any</member></application><tag><member>production</member></tag><action>allow</action></entry></rules></security></rulebase>
       </entry></vsys></entry></devices></config>""")
 
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
     status = {(item.owner_field, item.reference_name): item.status for item in derived.reference_resolutions}
 
     assert config.objects.tags[0].name == "production"
@@ -425,14 +425,14 @@ def test_vsys_interface_imports_use_device_ownership_and_report_real_missing_imp
       <member>ethernet1/1</member><member>tunnel.1</member><member>ethernet1/99</member>
       </interface></network></import></entry></vsys></entry></devices></config>""")
     before = config.model_dump(mode="json")
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
 
     assert config.model_dump(mode="json") == before
     assert not any(item.message == "imported interface was not found in device network configuration" and item.source_name != "ethernet1/99" for item in derived.relationship_issues)
     missing = [item for item in derived.relationship_issues if item.source_name == "ethernet1/99"]
     assert len(missing) == 1
     assert missing[0].field == "interfaces"
-    validation = validate_panos_config(config, derived)
+    validation = validate_panos_config(config, derived.relationships, derived.transformations)
     warnings = [item for item in validation.warnings if item.source_name == "ethernet1/99"]
     assert len(warnings) == 1
     assert warnings[0].scope_identity.endswith(":device:fw")
@@ -449,7 +449,7 @@ def test_interface_topology_does_not_cross_managed_device_boundaries():
           <zone><entry name='zone-b'><network><layer3><member>ethernet1/1</member></layer3></network></entry></zone>
         </entry></vsys></entry>
     </devices></config>""")
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
 
     fw_a = next(item for item in derived.interface_topology if item.scope == "device:fw-a:device:fw-a")
     fw_b = next(item for item in derived.interface_topology if item.scope == "device:fw-b:device:fw-b")
@@ -467,7 +467,7 @@ def test_zone_membership_without_same_device_vsys_import_is_reported():
         <network><layer3><member>ethernet1/1</member></layer3></network>
       </entry></zone></entry></vsys>
     </entry></devices></config>""")
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
 
     interface = next(item for item in derived.interface_topology if item.interface == "ethernet1/1")
     assert interface.zones == ()
@@ -489,7 +489,7 @@ def test_panorama_policy_order_uses_hierarchy_not_device_group_xml_position():
         </entry>
       </device-group></entry></devices>
     </config>""")
-    derived = build_derived_views(config)
+    derived = build_semantic_test_view(config)
 
     child = [
         item.rule_name for item in derived.policy_order
@@ -524,7 +524,7 @@ def test_template_and_template_stack_owners_remain_distinct():
     }
     assert len({pan_scope_identity(item.scope) for item in interfaces}) == 3
     assert {record.scope.kind for record in config.source_inventory if record.source_path.endswith("ethernet/entry")} == {"template", "template-stack"}
-    topology = build_derived_views(config).interface_topology
+    topology = build_semantic_test_view(config).interface_topology
     assert len([item for item in topology if item.interface == "ethernet1/1"]) == 3
 
 
@@ -538,7 +538,7 @@ def test_same_named_vsys_on_different_devices_have_distinct_scope_identity():
     assert addresses[0].scope.vsys == addresses[1].scope.vsys == "vsys1"
     assert {item.scope.device_serial for item in addresses} == {"serial-a", "serial-b"}
     assert pan_scope_identity(addresses[0].scope) != pan_scope_identity(addresses[1].scope)
-    resolutions = {item.owner_name: item for item in build_derived_views(config).reference_resolutions if item.owner_family == "policy" and item.owner_field == "source"}
+    resolutions = {item.owner_name: item for item in build_semantic_test_view(config).reference_resolutions if item.owner_family == "policy" and item.owner_field == "source"}
     assert resolutions["rule-a"].status == resolutions["rule-b"].status == "RESOLVED"
     assert resolutions["rule-a"].resolved_target_scope.device_serial == "serial-a"
     assert resolutions["rule-b"].resolved_target_scope.device_serial == "serial-b"
@@ -584,7 +584,7 @@ def test_managed_vsys_resolves_device_group_ancestor_and_shared_objects():
 
     resolutions = {
         item.reference_name: item
-        for item in build_derived_views(config).reference_resolutions
+        for item in build_semantic_test_view(config).reference_resolutions
         if item.owner_name == "local-rule" and item.owner_field == "source"
     }
 
