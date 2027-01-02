@@ -42,6 +42,7 @@ def test_security_policy_order_filters_known_rule_targets_and_keeps_unknown_inco
     assert "targeted" in [entry.rule_name for entry in a]
     assert "targeted" not in [entry.rule_name for entry in b]
     assert next(entry for entry in a if entry.rule_name == "unknown-target").complete is False
+    assert next(entry for entry in a if entry.rule_name == "unknown-target").reason == "rule target applicability is unknown"
 
 
 def test_default_rule_order_is_incomplete_when_inherited_override_is_not_evidenced():
@@ -64,6 +65,7 @@ def test_default_rule_order_is_incomplete_when_inherited_override_is_not_evidenc
     child_entries = [entry for entry in entries if entry.target_scope == pan_scope_identity(child)]
     assert len(child_entries) == 2
     assert all(not entry.complete for entry in child_entries)
+    assert all(entry.reason == "default-rule override precedence is unknown" for entry in child_entries)
     assert all(entry.effective_order in {3, 8} for entry in child_entries)
 
 
@@ -96,6 +98,7 @@ def test_policy_order_distinguishes_standalone_vsys_from_unknown_panorama_assign
     )
     assert len(managed_entries) == 1
     assert not managed_entries[0].complete
+    assert managed_entries[0].reason == "device-group assignment is unresolved"
 
 
 def test_security_and_default_policy_values_are_extracted_from_source():

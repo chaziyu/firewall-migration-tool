@@ -55,7 +55,7 @@ def build_nat_order(
     )
     entries = build_rule_order(config, hierarchy, [("nat", rule) for rule in rules], [])
     return tuple(
-        replace(entry, complete=False)
+        replace(entry, complete=False, reason=entry.reason or "NAT ordering evidence is incomplete")
         if uncertain or not entry.target_scope.startswith(("device-group:", "vsys:"))
         else entry
         for entry in entries

@@ -61,6 +61,7 @@ class PANReferenceResolution:
     classification: ReferenceClassification = "configured-object"
     owner_source_record_id: int | None = None
     target_source_record_id: int | None = None
+    reason_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

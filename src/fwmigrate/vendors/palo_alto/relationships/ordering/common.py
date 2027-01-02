@@ -23,6 +23,7 @@ class PANPolicyOrderEntry:
     effective_order: int
     rule_kind: str
     complete: bool = True
+    reason: str | None = None
 
 
 def ordered_rules(items):
@@ -170,6 +171,11 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
             or not has_device_group_hierarchy
         )
         is_complete = not hierarchy.issues and assignment_known
+        target_reasons: list[str] = []
+        if hierarchy.issues:
+            target_reasons.append("device-group hierarchy evidence is incomplete")
+        if target.kind == "vsys" and assigned is None and has_device_group_hierarchy:
+            target_reasons.append("device-group assignment is unresolved")
         applicable: list[tuple[str, object, bool]] = []
         for kind, rule in selected:
             target_match = _rule_target_applies(rule, target) if kind == "security" else True
@@ -190,6 +196,19 @@ def build_rule_order(config, hierarchy: PANDeviceGroupHierarchy, primary, defaul
                 offset if is_complete and target_known and (kind != "default" or default_name_counts[rule.name] == 1) else rule.source_order or offset,
                 kind,
                 is_complete and target_known and (kind != "default" or default_name_counts[rule.name] == 1),
+                "; ".join(
+                    dict.fromkeys(
+                        [
+                            *target_reasons,
+                            *(["rule target applicability is unknown"] if not target_known else []),
+                            *(
+                                ["default-rule override precedence is unknown"]
+                                if kind == "default" and default_name_counts[rule.name] != 1
+                                else []
+                            ),
+                        ]
+                    )
+                ) or None,
             )
             for offset, (kind, rule, target_known) in enumerate(applicable, 1)
         )
@@ -235,7 +254,10 @@ def reported_effective_order(item, index, kind):
     return prefix + "; ".join(
         f"{entry.target_scope}: {entry.effective_order} (configured scope order)"
         if entry.complete
-        else f"{entry.target_scope}: not determined (incomplete; source-only; source order retained)"
+        else (
+            f"{entry.target_scope}: not determined (incomplete: "
+            f"{entry.reason or 'ordering evidence is incomplete'}; source-only; source order retained)"
+        )
         for entry in entries
     )
 

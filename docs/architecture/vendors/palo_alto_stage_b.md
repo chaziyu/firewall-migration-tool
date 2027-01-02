@@ -15,6 +15,7 @@ Stage B consolidates the existing relationship, transformation, and validation l
 - Where Used indexes the canonical reference resolutions once per query and uses owner record identity plus resolved target record identity for policy and NAT source/destination references. Unresolved or ambiguous names are not promoted to confirmed matches; literal IP matching remains available.
 - Transformation construction reads `PANOSConfig` directly. The unused `PANTransformationContext` and its duplicate owner-resolution index were removed.
 - The main pipeline constructs relationship and transformation results explicitly. Validation receives both results and its rules read those results directly. A legacy `validate_panos_config(config, derived)` adapter remains for Stage C consumer migration.
+- Network-address reference review uses a structured `reason_code` on the canonical resolution result; validation no longer classifies the finding by parsing diagnostic text.
 - The web VPN Inspector now reads topology and reference results from `PANRelationshipResult` and crypto semantics from `PANTransformationResult`; the security-audit call retains a derived-view adapter until Stage C.
 - VPN Inspector route and NAT interface lookups now use the canonical indexed model directly instead of rescanning interface collections. The nested proxy-ID contract now treats unsupported XML shape as retained source-only evidence while preserving the enclosing typed tunnel.
 

@@ -134,7 +134,8 @@ def test_named_network_addresses_remain_source_only_review_without_mutating_sour
     }]
     assert len(references) == 3
     assert all(item.status == "SOURCE_ONLY" for item in references)
-    assert all(item.resolution_reason.startswith("NETWORK_ADDRESS_OBJECT_REVIEW:") for item in references)
+    assert all(item.reason_code == "NETWORK_ADDRESS_REVIEW" for item in references)
+    assert all("require review" in item.resolution_reason for item in references)
     assert not validation.errors
     assert len(validation.warnings) == 3
     assert all("named network address" in item.message for item in validation.warnings)
@@ -167,7 +168,7 @@ def test_literal_network_values_keep_the_existing_validation_path():
     source = source.replace('<ip-address>next-hop</ip-address>', '<ip-address>192.0.2.254</ip-address>')
     analysis = PaloAltoSourceReporter().analyze_source(source)
     assert not analysis.validation.issues
-    assert not any(item.resolution_reason.startswith("NETWORK_ADDRESS_OBJECT_REVIEW:") for item in analysis.derived.reference_resolutions)
+    assert not any(item.reason_code == "NETWORK_ADDRESS_REVIEW" for item in analysis.derived.reference_resolutions)
 
 
 def test_same_device_objects_require_review_and_other_devices_cannot_satisfy_them():

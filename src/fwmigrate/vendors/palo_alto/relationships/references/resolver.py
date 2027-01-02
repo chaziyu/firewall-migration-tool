@@ -441,6 +441,7 @@ def append_network_address_reference(
             owner_source_path=owner.source_path,
             owner_identity=source_identity(owner),
             classification="ambiguous" if len(candidates) > 1 else "source-only-object",
+            reason_code="NETWORK_ADDRESS_REVIEW",
         )
     )
 

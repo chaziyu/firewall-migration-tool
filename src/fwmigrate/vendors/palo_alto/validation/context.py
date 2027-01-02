@@ -24,7 +24,7 @@ class PANValidationContext:
         net_refs = frozenset(
             (item.owner_identity, item.owner_field, item.reference_name)
             for item in resolutions
-            if item.resolution_reason.startswith("NETWORK_ADDRESS_OBJECT_REVIEW:")
+            if item.reason_code == "NETWORK_ADDRESS_REVIEW"
         )
         disabled = {source_identity(tunnel): tunnel.disabled for tunnel in self.config.vpn.ipsec_tunnels}
         object.__setattr__(self, "network_address_references", net_refs)
