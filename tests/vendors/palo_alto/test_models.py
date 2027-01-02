@@ -134,29 +134,29 @@ def test_documented_effective_values_do_not_become_explicit_source():
     analysis = PaloAltoSourceReporter().analyze_source(_omitted_effective_source())
     rule = analysis.config.firewall.security_rules[0]
     before = analysis.config.model_dump()
-    assert effective_value(analysis.derived, rule, "rule_type") == "universal"
-    assert effective_value(analysis.derived, rule, "log_start") == "no"
-    assert effective_value(analysis.derived, rule, "log_end") == "yes"
-    assert effective_value(analysis.derived, rule, "source_user") == "any"
-    assert effective_value(analysis.derived, rule, "schedule") == "always"
-    assert effective_value(analysis.derived, rule, "category") is None
+    assert effective_value(analysis.transformations, rule, "rule_type") == "universal"
+    assert effective_value(analysis.transformations, rule, "log_start") == "no"
+    assert effective_value(analysis.transformations, rule, "log_end") == "yes"
+    assert effective_value(analysis.transformations, rule, "source_user") == "any"
+    assert effective_value(analysis.transformations, rule, "schedule") == "always"
+    assert effective_value(analysis.transformations, rule, "category") is None
     assert rule.log_end is None and "log_end" not in rule.explicit_fields
     assert analysis.config.model_dump() == before
-    assert all(row.version == "11.1.0" and row.reference.startswith("https://docs.paloaltonetworks.com/") for row in analysis.derived.effective_values)
+    assert all(row.version == "11.1.0" and row.reference.startswith("https://docs.paloaltonetworks.com/") for row in analysis.transformations.effective_values)
 
 
 @pytest.mark.parametrize("version", ["", "10.2.0", "11.2.0", "11.10.0", "unknown"])
 def test_unknown_versions_have_no_effective_values(version):
     analysis = PaloAltoSourceReporter().analyze_source(_omitted_effective_source().replace('version="11.1.0"', f'version="{version}"'))
-    assert analysis.derived.effective_values == ()
+    assert analysis.transformations.effective_values == ()
 
 
 def test_explicit_values_and_managed_sources_are_not_defaulted():
     reporter = PaloAltoSourceReporter()
     analysis = reporter.analyze_source(EFFECTIVE_VALUES_SOURCE)
-    assert effective_value(analysis.derived, analysis.config.firewall.security_rules[0], "log_end") is None
+    assert effective_value(analysis.transformations, analysis.config.firewall.security_rules[0], "log_end") is None
     managed = reporter.analyze_source(_omitted_effective_source().replace("<devices>", '<template><entry name="managed"/></template><devices>'))
-    assert not managed.derived.effective_values
+    assert not managed.transformations.effective_values
 
 
 def test_explicit_unparsed_leaf_is_not_treated_as_an_omission():
