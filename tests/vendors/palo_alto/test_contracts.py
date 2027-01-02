@@ -51,7 +51,7 @@ def test_virtual_and_logical_routes_reach_validation_and_excel():
       <virtual-router><entry name='vr1'><routing-table><ip><static-route><entry name='r1'><destination>10.0.0.0/8</destination><nexthop><next-vr>vr2</next-vr></nexthop><admin-dist>10</admin-dist><bfd><profile>b1</profile></bfd><path-monitor><enable>yes</enable><monitor-destinations><entry name='target'><destination>192.0.2.1</destination></entry></monitor-destinations></path-monitor></entry></static-route></ip></routing-table></entry></virtual-router>
       <logical-router><entry name='lr1'><vrf><entry name='v1'><routing-table><ip><static-route><entry name='r2'><destination>bad-route</destination><nexthop><next-lr>lr2</next-lr></nexthop></entry></static-route></ip></routing-table></entry></vrf></entry></logical-router>
     </network></entry></devices></config>""")
-    vr_route, lr_route = analysis.derived.static_routes
+    vr_route, lr_route = build_semantic_test_view(analysis.config).static_routes
     assert (vr_route.nexthop_type, vr_route.nexthop, vr_route.admin_distance, vr_route.bfd_profile) == ("next-vr", "vr2", "10", "b1")
     assert vr_route.path_monitor.targets[0].destination == "192.0.2.1"
     assert (lr_route.nexthop_type, lr_route.nexthop) == ("next-lr", "lr2")
@@ -95,9 +95,10 @@ def test_inventory_and_workbook_show_source_only_records_without_invalid_sheet_n
 from hashlib import sha256
 from pathlib import Path
 
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views, validate_panos_config
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.model.common.scope import pan_scope_identity
+from fwmigrate.vendors.palo_alto.validation import validate_panos_config
 
 
 FIXTURE = Path(__file__).parents[2] / "fixtures" / "palo_alto" / "all_targets_explicit.xml"
@@ -136,7 +137,7 @@ def test_all_target_fixture_has_explicit_native_policy_and_topology_evidence():
 
     assert not any(item.disabled != "yes" for item in config.nat.rules)
     assert analysis.validation is not None
-    assert analysis.derived is not None
+    assert analysis.relationships is not None and analysis.transformations is not None
 
 
 def test_source_contract_preserves_scope_order_missing_values_unknown_xml_and_redacts_secrets():
@@ -164,8 +165,8 @@ def test_source_contract_preserves_scope_order_missing_values_unknown_xml_and_re
     assert any("[REDACTED]" in item.raw_xml for item in config.source_inventory)
     assert any("future-settings" in item.source_path for item in config.source_inventory)
 
-    derived = build_derived_views(config)
-    validation = validate_panos_config(config, derived)
+    derived = build_semantic_test_view(config)
+    validation = validate_panos_config(config, derived.relationships, derived.transformations)
     assert any(issue.domain == "address" for issue in validation.errors)
 
 
