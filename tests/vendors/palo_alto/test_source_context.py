@@ -1,10 +1,11 @@
 from pathlib import Path
 
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views, validate_panos_config
+from tests.support.palo_alto_semantics import build_semantic_test_view
 from fwmigrate.vendors.palo_alto.source_builder import build_panos_config
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope, pan_scope_identity
 from fwmigrate.vendors.palo_alto.model.common.source_identity import PANSourceRecord
 from fwmigrate.vendors.palo_alto.source_report import PaloAltoSourceReporter
+from fwmigrate.vendors.palo_alto.validation import validate_panos_config
 
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
@@ -124,7 +125,8 @@ def test_failed_typed_extraction_preserves_inventory_and_later_objects():
     assert issue.source_path == records["malformed"].source_path
     assert issue.source_order == records["malformed"].source_order
     assert "not-a-scalar" in issue.message
-    validation = validate_panos_config(config, build_derived_views(config))
+    semantic = build_semantic_test_view(config)
+    validation = validate_panos_config(config, semantic.relationships, semantic.transformations)
     assert any(item.severity == "warning" and item.domain == "extraction" and item.source_name == "malformed" for item in validation.issues)
 
 
