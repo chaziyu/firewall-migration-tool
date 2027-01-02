@@ -16,7 +16,6 @@ from fwmigrate.vendors.palo_alto.export.excel import _write_table
 from fwmigrate.vendors.palo_alto.model.config import PANOSConfig
 from fwmigrate.vendors.palo_alto.model.objects.address import PANAddress
 from fwmigrate.vendors.palo_alto.model.common.scope import PANSourceScope
-from fwmigrate.vendors.palo_alto.pipeline import build_derived_views
 from fwmigrate.vendors.palo_alto.relationships import build_relationship_result
 from fwmigrate.vendors.palo_alto.source_accounting import build_source_accounting
 from fwmigrate.vendors.palo_alto.transform import build_transformation_result
@@ -38,11 +37,6 @@ def _analysis_for_config(config, validation):
         relationships=relationships,
         transformations=transformations,
         validation=validation,
-        derived=build_derived_views(
-            config,
-            relationships=relationships,
-            transformations=transformations,
-        ),
     )
 
 
